@@ -1,5 +1,5 @@
 import { getValidMergeTargets } from './merging';
-import { nextStep } from './pathing';
+import { chooseEnemyStep } from './pathing';
 import { simulateNextEnemyPhase } from './rules';
 import { getEmptyDeployCells, getRollAvailability } from './supply';
 import type { GameState, Pos } from './types';
@@ -65,7 +65,7 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
     return {
       enemyId: enemy.id,
       countdown: enemy.countdown,
-      nextStep: nextStep(state, enemy.pos),
+      nextStep: chooseEnemyStep(state, enemy),
       actsNextAction,
       preview: actsNextAction ? (previews.get(enemy.id) ?? null) : null,
     };

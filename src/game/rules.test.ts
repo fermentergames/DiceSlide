@@ -13,8 +13,15 @@ import { getEmptyDeployCells, getRollAvailability } from './supply';
 import type { Enemy, GameEvent, GameState, PlayerDie, Pos } from './types';
 import { WAVES } from './waves';
 
-function makeEnemy(id: number, pos: Pos, value = 3, speed = 2, countdown = speed): Enemy {
-  return { id, kind: 'grunt', pos, value, speed, countdown };
+function makeEnemy(
+  id: number,
+  pos: Pos,
+  value = 3,
+  speed = 2,
+  countdown = speed,
+  kind: Enemy['kind'] = 'runner',
+): Enemy {
+  return { id, kind, pos, value, speed, countdown };
 }
 
 function makeDie(id: number, pos: Pos, value: number): PlayerDie {
@@ -717,6 +724,31 @@ describe('collisions and the Core', () => {
     expect(result.state.phase).toBe('defeat');
     expect(eventTypes(result.events)).toContain('defeat');
     expect(dispatch(result.state, { type: 'wait' }).changed).toBe(false);
+  });
+});
+
+describe('hunter enemy behavior', () => {
+  it('pursues and attacks a weaker die instead of heading to the Core', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 0 }, 1)],
+      enemies: [makeEnemy(1, { c: 1, r: 0 }, 2, 1, 1, 'grunt')],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.dice).toHaveLength(0);
+    expect(result.state.enemies[0]).toMatchObject({ pos: { c: 2, r: 0 }, value: 1 });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({ type: 'battle', attacker: 'enemy', outcome: 'enemyWins' }),
+    );
+  });
+
+  it('points hunter intent arrows at prey even before the enemy acts', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 0 }, 1)],
+      enemies: [makeEnemy(1, { c: 1, r: 0 }, 2, 1, 2, 'grunt')],
+    });
+    const intents = getEnemyIntents(state);
+    expect(intents[0]?.nextStep).toEqual({ c: 2, r: 0 });
+    expect(intents[0]?.preview).toBeNull();
   });
 });
 

@@ -3,7 +3,7 @@ import { findAttackPair } from './combat';
 import { expandArena, findDieAt, findEnemyAt, getCorePos, isSamePos, keyOf } from './grid';
 import { findMergePair, getMergedValue } from './merging';
 import { canMoveDie } from './movement';
-import { computeDistanceField, nextStep } from './pathing';
+import { chooseEnemyStep, computeDistanceField } from './pathing';
 import { rollDie } from './rng';
 import { canRoll, isValidPlacementCell } from './supply';
 import type {
@@ -221,7 +221,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       continue;
     }
 
-    const target = nextStep(state, enemy.pos);
+    const target = chooseEnemyStep(state, enemy);
     if (!target) {
       continue;
     }

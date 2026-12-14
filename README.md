@@ -55,11 +55,13 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ### Enemy roster and waves
 
-| Enemy | Speed (turns between moves) | Value | Look |
-| --- | --- | --- | --- |
-| Grunt | 2 | 2 | Coral round blob |
-| Runner | 1 | 1 | Blue egg |
-| Brute | 3 | 6 | Purple square with ears |
+| Enemy | Speed (turns between moves) | Value | Behavior | Look |
+| --- | --- | --- | --- | --- |
+| Grunt | 2 | 2 | Hunts weaker dice (currently value 1) before heading to the Core | Coral round blob |
+| Runner | 1 | 1 | Core-focused | Blue egg |
+| Brute | 3 | 6 | Hunts any weaker die before heading to the Core | Purple square with ears |
+
+Hunters (Grunts and Brutes) choose the nearest player die they would **strictly beat** (enemy value > die value) and path directly toward it, even when the Core is closer. If no beatable die exists, they fall back to their Core route. Enemy and die values change through combat, so what each hunter can beat updates dynamically. Runners ignore prey and beeline for the Core.
 
 - **Wave 1 (3×5):** 3 Grunts. Clearing it triggers the expansion.
 - **Wave 2 (5×6):** 4 Grunts + 2 Runners.
@@ -88,7 +90,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
 - **Rules core:** a pure reducer `dispatch(state, action) -> { state, events, changed }` in [src/game/rules.ts](./src/game/rules.ts). Seeded RNG ([rng.ts](./src/game/rng.ts)) makes rolls, tests, and replays deterministic.
 - **Modules:**
   - [grid.ts](./src/game/grid.ts) — geometry, deploy cells, Core placement, expansion transform.
-  - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra to the Core and deterministic next-step tie-breaks.
+  - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra for Core routes plus multi-goal hunter fields; deterministic next-step tie-breaks.
   - [merging.ts](./src/game/merging.ts) — row/column swipe-merge validation and nearest-target lookup.
   - [movement.ts](./src/game/movement.ts) — one-step swipe moves and valid empty neighbors.
   - [combat.ts](./src/game/combat.ts) — player-initiated attack validation and adjacent enemy targets.

@@ -18,12 +18,14 @@ export interface EnemyStats {
   name: string;
   speed: number;
   value: number;
+  /** Hunters pursue and attack any player die they would strictly beat, before heading to the Core. */
+  huntsDice: boolean;
 }
 
 export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
-  grunt: { name: 'Grunt', speed: 2, value: 2 },
-  runner: { name: 'Runner', speed: 1, value: 1 },
-  brute: { name: 'Brute', speed: 3, value: 6 },
+  grunt: { name: 'Grunt', speed: 2, value: 2, huntsDice: true },
+  runner: { name: 'Runner', speed: 1, value: 1, huntsDice: false },
+  brute: { name: 'Brute', speed: 3, value: 6, huntsDice: true },
 };
 
 export const GRID_PRESETS: Record<GridPresetName, GridSize> = {

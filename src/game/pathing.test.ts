@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE, GRID_PRESETS } from './balance';
 import { getCorePos } from './grid';
-import { computeDistanceField, distanceToCore, nextStep } from './pathing';
+import { chooseEnemyStep, computeDistanceField, distanceToCore, nextStep } from './pathing';
 import { createInitialState } from './rules';
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
 
-function makeEnemy(id: number, pos: Pos, value = 3, speed = 2, countdown = speed): Enemy {
-  return { id, kind: 'grunt', pos, value, speed, countdown };
+function makeEnemy(
+  id: number,
+  pos: Pos,
+  value = 3,
+  speed = 2,
+  countdown = speed,
+  kind: Enemy['kind'] = 'runner',
+): Enemy {
+  return { id, kind, pos, value, speed, countdown };
 }
 
 function makeDie(id: number, pos: Pos, value: number): PlayerDie {
@@ -84,5 +91,31 @@ describe('pathfinding', () => {
     });
     expect(nextStep(state, { c: 1, r: 0 })).toEqual({ c: 1, r: 1 });
     expect(distanceToCore(state, { c: 1, r: 0 })).toBe(4);
+  });
+
+  it('lets hunter enemies step toward strictly weaker dice instead of the Core', () => {
+    const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1)] });
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 2, 2, 2, 'grunt');
+    expect(chooseEnemyStep(state, grunt)).toEqual({ c: 1, r: 0 });
+    const brute = makeEnemy(2, { c: 0, r: 0 }, 6, 3, 3, 'brute');
+    expect(chooseEnemyStep(state, brute)).toEqual({ c: 1, r: 0 });
+  });
+
+  it('ignores equal or stronger dice and keeps non-hunters Core-focused', () => {
+    const equalState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 2)] });
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 2, 2, 2, 'grunt');
+    expect(chooseEnemyStep(equalState, grunt)).toEqual(nextStep(equalState, grunt.pos));
+
+    const runnerState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1)] });
+    const runner = makeEnemy(2, { c: 0, r: 0 }, 2, 1, 1, 'runner');
+    expect(chooseEnemyStep(runnerState, runner)).toEqual(nextStep(runnerState, runner.pos));
+  });
+
+  it('picks the nearest beatable die when a hunter has several prey', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 3, r: 0 }, 1), makeDie(2, { c: 0, r: 2 }, 1)],
+    });
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 2, 2, 2, 'grunt');
+    expect(chooseEnemyStep(state, grunt)).toEqual({ c: 0, r: 1 });
   });
 });
