@@ -67,7 +67,7 @@ export function createInitialState(seed: number = BALANCE.startingSeed): GameSta
     core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
     dice: [],
     enemies: [],
-    pips: BALANCE.startingPips,
+    energy: BALANCE.startingEnergy,
     pendingRoll: null,
     actionsTaken: 0,
     waveIndex: 0,
@@ -283,7 +283,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
 
 function completeAction(state: GameState, events: GameEvent[]): void {
   state.actionsTaken += 1;
-  state.pips = Math.min(BALANCE.maxPips, state.pips + BALANCE.pipPerAction);
+  state.energy = Math.min(BALANCE.maxEnergy, state.energy + BALANCE.energyPerAction);
   runEnemyPhase(state, events);
   if (state.phase === 'playing' && state.enemies.length === 0) {
     // A player-initiated attack can clear the last enemy before the enemy phase runs.
@@ -296,7 +296,7 @@ function handleRollDie(state: GameState): ReducerResult {
     return unchanged(state);
   }
   const next = structuredClone(state);
-  next.pips -= BALANCE.deployCost;
+  next.energy -= BALANCE.deployCost;
   const roll = rollDie(next.rngState);
   next.rngState = roll.state;
   next.pendingRoll = { value: roll.value };

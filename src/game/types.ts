@@ -59,7 +59,7 @@ export interface GameState {
   core: CoreState;
   dice: PlayerDie[];
   enemies: Enemy[];
-  pips: number;
+  energy: number;
   pendingRoll: PendingRoll | null;
   actionsTaken: number;
   waveIndex: number;

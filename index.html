@@ -50,8 +50,8 @@
       </header>
 
       <section class="hud" aria-label="Game status">
-        <div class="stat stat-core">
-          <span class="stat-label">Core</span>
+        <div class="stat stat-hp">
+          <span class="stat-label">HP</span>
           <div class="stat-row">
             <div class="hp-bar" role="presentation">
               <span id="hp-fill" class="hp-fill"></span>
@@ -66,13 +66,6 @@
             <span id="actions-value" class="stat-sub">0 turns</span>
           </div>
         </div>
-        <div class="stat stat-pips">
-          <span class="stat-label">Pips</span>
-          <div class="stat-row">
-            <span class="pip-dot" aria-hidden="true"></span>
-            <span id="pips-value" class="stat-value">4</span>
-          </div>
-        </div>
       </section>
 
       <main class="board-wrap" id="board-wrap">
@@ -83,14 +76,24 @@
         <div id="banner" class="banner" aria-live="polite"></div>
       </main>
 
+      <section class="energy-row" aria-label="Energy">
+        <div class="stat stat-energy">
+          <span class="stat-label">Energy</span>
+          <div class="stat-row">
+            <span class="energy-dot" aria-hidden="true"></span>
+            <span id="energy-value" class="stat-value">4</span>
+            <span id="energy-max" class="energy-max">/ 5</span>
+          </div>
+        </div>
+      </section>
+
       <footer class="controls">
         <button id="deploy-btn" class="btn btn-primary" type="button">
           <span class="btn-main" id="deploy-main">Deploy</span>
-          <span class="btn-sub" id="deploy-sub">2 pips · roll a die</span>
+          <span class="btn-sub" id="deploy-sub">2 energy · roll a die</span>
         </button>
         <button id="wait-btn" class="btn btn-secondary" type="button">
           <span class="btn-main">Wait</span>
-          <span class="btn-sub">+1 pip</span>
         </button>
       </footer>
 

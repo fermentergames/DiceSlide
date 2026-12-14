@@ -2,7 +2,7 @@ import { BALANCE } from './balance';
 import { findDieAt, findEnemyAt, getDeployCells, isDeployCell, isSamePos } from './grid';
 import type { GameState, Pos } from './types';
 
-export type RollBlockReason = 'notPlaying' | 'pendingRoll' | 'pips' | 'zoneFull';
+export type RollBlockReason = 'notPlaying' | 'pendingRoll' | 'energy' | 'zoneFull';
 
 export interface RollAvailability {
   ok: boolean;
@@ -27,8 +27,8 @@ export function getRollAvailability(state: GameState): RollAvailability {
   if (state.pendingRoll !== null) {
     return { ok: false, reason: 'pendingRoll' };
   }
-  if (state.pips < BALANCE.deployCost) {
-    return { ok: false, reason: 'pips' };
+  if (state.energy < BALANCE.deployCost) {
+    return { ok: false, reason: 'energy' };
   }
   if (getEmptyDeployCells(state).length === 0) {
     return { ok: false, reason: 'zoneFull' };

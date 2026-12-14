@@ -38,7 +38,7 @@ describe('setup and RNG', () => {
     expect(state.grid).toEqual({ cols: 5, rows: 6 });
     expect(state.core).toEqual({ pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp });
     expect(state.enemies).toHaveLength(3);
-    expect(state.pips).toBe(BALANCE.startingPips);
+    expect(state.energy).toBe(BALANCE.startingEnergy);
     expect(state.waveIndex).toBe(0);
     expect(state.phase).toBe('playing');
   });
@@ -77,12 +77,12 @@ describe('setup and RNG', () => {
   });
 });
 
-describe('deploying and pips', () => {
+describe('deploying and energy', () => {
   it('rolls first without ticking the clock, then places and ticks once', () => {
     const state = makeState({ enemies: [idleEnemy()] });
     const rolled = dispatch(state, { type: 'rollDie' });
     expect(rolled.changed).toBe(true);
-    expect(rolled.state.pips).toBe(BALANCE.startingPips - BALANCE.deployCost);
+    expect(rolled.state.energy).toBe(BALANCE.startingEnergy - BALANCE.deployCost);
     expect(rolled.state.pendingRoll?.value).toBeGreaterThanOrEqual(1);
     expect(rolled.state.pendingRoll?.value).toBeLessThanOrEqual(6);
     expect(rolled.state.actionsTaken).toBe(0);
@@ -93,7 +93,7 @@ describe('deploying and pips', () => {
     expect(placed.state.pendingRoll).toBeNull();
     expect(placed.state.dice).toHaveLength(1);
     expect(placed.state.dice[0]?.value).toBe(rolled.state.pendingRoll?.value);
-    expect(placed.state.pips).toBe(BALANCE.startingPips - BALANCE.deployCost + BALANCE.pipPerAction);
+    expect(placed.state.energy).toBe(BALANCE.startingEnergy - BALANCE.deployCost + BALANCE.energyPerAction);
     expect(placed.state.actionsTaken).toBe(1);
     expect(placed.state.enemies[0]?.countdown).toBe(2);
   });
@@ -128,10 +128,10 @@ describe('deploying and pips', () => {
     expect(result.changed).toBe(false);
   });
 
-  it('blocks rolling without pips, with a pending roll, or when the zone is full', () => {
-    const pips = makeState({ pips: 1 });
-    expect(getRollAvailability(pips)).toEqual({ ok: false, reason: 'pips' });
-    expect(dispatch(pips, { type: 'rollDie' }).changed).toBe(false);
+  it('blocks rolling without energy, with a pending roll, or when the zone is full', () => {
+    const lowEnergy = makeState({ energy: 1 });
+    expect(getRollAvailability(lowEnergy)).toEqual({ ok: false, reason: 'energy' });
+    expect(dispatch(lowEnergy, { type: 'rollDie' }).changed).toBe(false);
 
     const pending = makeState({ pendingRoll: { value: 3 } });
     expect(getRollAvailability(pending)).toEqual({ ok: false, reason: 'pendingRoll' });
@@ -144,14 +144,14 @@ describe('deploying and pips', () => {
     expect(getRollAvailability(full)).toEqual({ ok: false, reason: 'zoneFull' });
     const result = dispatch(full, { type: 'rollDie' });
     expect(result.changed).toBe(false);
-    expect(result.state.pips).toBe(full.pips);
+    expect(result.state.energy).toBe(full.energy);
   });
 
-  it('wait grants a pip, caps at max, and ticks enemies', () => {
-    const state = makeState({ pips: BALANCE.maxPips, enemies: [idleEnemy()] });
+  it('wait grants energy, caps at max, and ticks enemies', () => {
+    const state = makeState({ energy: BALANCE.maxEnergy, enemies: [idleEnemy()] });
     const result = dispatch(state, { type: 'wait' });
     expect(result.changed).toBe(true);
-    expect(result.state.pips).toBe(BALANCE.maxPips);
+    expect(result.state.energy).toBe(BALANCE.maxEnergy);
     expect(result.state.actionsTaken).toBe(1);
     expect(result.state.enemies[0]?.countdown).toBe(2);
 
@@ -171,7 +171,7 @@ describe('targeted swipe-merge', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice).toHaveLength(1);
     expect(result.state.dice[0]).toMatchObject({ id: 2, pos: { c: 2, r: 4 }, value: 3 });
-    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
     expect(result.state.actionsTaken).toBe(1);
     expect(result.state.enemies[0]?.countdown).toBe(2);
     expect(eventTypes(result.events)).toContain('diceMerged');
@@ -221,7 +221,7 @@ describe('targeted swipe-merge', () => {
 });
 
 describe('one-step movement', () => {
-  it('moves a die into an empty neighbor, earns a pip, and ticks the clock', () => {
+  it('moves a die into an empty neighbor, earns energy, and ticks the clock', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 4 }, 3)],
       enemies: [idleEnemy()],
@@ -229,7 +229,7 @@ describe('one-step movement', () => {
     const result = dispatch(state, { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 2, r: 3 } });
     expect(result.changed).toBe(true);
     expect(result.state.dice).toEqual([{ id: 1, pos: { c: 2, r: 3 }, value: 3 }]);
-    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
     expect(result.state.actionsTaken).toBe(1);
     expect(result.state.enemies[0]?.countdown).toBe(2);
     expect(result.events).toContainEqual({
@@ -321,7 +321,7 @@ describe('attacking enemies', () => {
     expect(result.state.dice).toEqual([{ id: 1, pos: { c: 2, r: 2 }, value: 3 }]);
     expect(result.state.enemies.some((enemy) => enemy.id === 2)).toBe(false);
     expect(result.state.enemies.find((enemy) => enemy.id === 3)?.countdown).toBe(2);
-    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
     expect(result.state.actionsTaken).toBe(1);
     expect(result.events).toContainEqual({
       type: 'battle',
@@ -368,7 +368,7 @@ describe('attacking enemies', () => {
         dieTo: null,
       }),
     );
-    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
     expect(result.state.actionsTaken).toBe(1);
   });
 
@@ -696,7 +696,7 @@ describe('waves, expansion, and victory', () => {
     expect(result.state.enemies).toHaveLength(WAVES[2]?.spawns.length ?? 0);
     expect(result.state.enemies.some((enemy) => enemy.kind === 'brute')).toBe(true);
     expect(result.state.core.hp).toBe(BALANCE.coreHp);
-    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
 
     // Deploy zone expands with the arena: 7 * 2 - 1.
     const deployCells = getDeployCells(result.state.grid, result.state.core.pos);

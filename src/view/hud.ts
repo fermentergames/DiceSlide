@@ -71,7 +71,8 @@ export class Hud {
   private readonly hpValue: HTMLElement;
   private readonly waveValue: HTMLElement;
   private readonly actionsValue: HTMLElement;
-  private readonly pipsValue: HTMLElement;
+  private readonly energyValue: HTMLElement;
+  private readonly energyMax: HTMLElement;
   private readonly banner: HTMLElement;
   private readonly tip: HTMLElement;
   private readonly modal: HTMLElement;
@@ -95,7 +96,8 @@ export class Hud {
     this.hpValue = getById('hp-value');
     this.waveValue = getById('wave-value');
     this.actionsValue = getById('actions-value');
-    this.pipsValue = getById('pips-value');
+    this.energyValue = getById('energy-value');
+    this.energyMax = getById('energy-max');
     this.banner = getById('banner');
     this.tip = getById('tip');
     this.modal = getById('modal');
@@ -135,7 +137,8 @@ export class Hud {
     this.hpValue.textContent = String(state.core.hp);
     this.waveValue.textContent = `${state.waveIndex + 1} / ${WAVES.length}`;
     this.actionsValue.textContent = `${state.actionsTaken} ${state.actionsTaken === 1 ? 'turn' : 'turns'}`;
-    this.pipsValue.textContent = String(state.pips);
+    this.energyValue.textContent = String(state.energy);
+    this.energyMax.textContent = `/ ${BALANCE.maxEnergy}`;
 
     const playing = state.phase === 'playing';
     const pending = state.pendingRoll !== null;
@@ -148,7 +151,7 @@ export class Hud {
       this.deployBtn.classList.add('is-placing');
     } else {
       this.deployMain.textContent = 'Deploy';
-      this.deploySub.textContent = `${BALANCE.deployCost} pips · roll a die`;
+      this.deploySub.textContent = `${BALANCE.deployCost} energy · roll a die`;
       this.deployBtn.disabled = !playing || this.busy || !roll.ok;
       this.deployBtn.classList.remove('is-placing');
     }
@@ -164,8 +167,8 @@ export class Hud {
       this.tip.textContent = `Tap a highlighted mint cell to place your ${state.pendingRoll.value}.`;
     } else if (roll.reason === 'zoneFull') {
       this.tip.textContent = 'Deploy zone is full — merge dice to make room.';
-    } else if (state.pips < BALANCE.deployCost) {
-      this.tip.textContent = 'Not enough pips — merge or wait to earn more.';
+    } else if (state.energy < BALANCE.deployCost) {
+      this.tip.textContent = 'Not enough energy — merge or wait to earn more.';
     } else {
       this.tip.textContent = 'Drag equal dice to merge, into an empty cell to move, or into an enemy to attack.';
     }
@@ -248,11 +251,11 @@ export class Hud {
   showHelp(): void {
     const list = makeEl('ol', 'rules-list');
     list.append(
-      ruleItem('Deploy:', `press Deploy (${BALANCE.deployCost} pips) to roll a die, then tap a mint cell to place it.`),
+      ruleItem('Deploy:', `press Deploy (${BALANCE.deployCost} energy) to roll a die, then tap a mint cell to place it.`),
       ruleItem('Move, merge, attack:', 'swipe a die one cell: into an empty cell to move, into an equal die to merge (the destination goes up 1, so two 2s make a 3), or into an enemy to attack. Each costs one turn.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
       ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),
-      ruleItem('Goal:', 'clear all three waves. The board grows before Wave 3. Merging, moving, attacking, placing, and waiting each earn 1 pip.'),
+      ruleItem('Goal:', 'clear all three waves. The board grows before Wave 3. Merging, moving, attacking, placing, and waiting each earn 1 energy.'),
     );
     this.showModal({
       title: 'How to play',

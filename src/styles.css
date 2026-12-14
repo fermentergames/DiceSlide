@@ -163,7 +163,7 @@ button:focus-visible {
 
 .hud {
   display: grid;
-  grid-template-columns: 1.45fr 1.25fr 0.8fr;
+  grid-template-columns: 1.35fr 1fr;
   gap: 8px;
   flex: 0 0 auto;
 }
@@ -178,16 +178,12 @@ button:focus-visible {
   border-radius: 16px;
 }
 
-.stat-core {
+.stat-hp {
   background: var(--coral-soft);
 }
 
 .stat-wave {
   background: #fff1c7;
-}
-
-.stat-pips {
-  background: #e2f4e9;
 }
 
 .stat-label {
@@ -241,13 +237,40 @@ button:focus-visible {
   transition: width 200ms ease;
 }
 
-.pip-dot {
+.energy-row {
+  display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.stat-energy {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #fff1c7;
+}
+
+.stat-energy .stat-row {
+  gap: 6px;
+}
+
+.energy-dot {
   width: 13px;
   height: 13px;
   flex: 0 0 auto;
   border: 2px solid var(--ink);
   border-radius: 50%;
   background: var(--sunny);
+}
+
+.energy-max {
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .board-wrap {

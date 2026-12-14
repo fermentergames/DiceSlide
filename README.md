@@ -28,12 +28,12 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ## How to play
 
-- **Deploy:** Press **Deploy** (costs 2 pips). A d6 rolls and its value is shown; tap any highlighted mint cell to place it. Placing completes your turn.
-- **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the deploy zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 pip.
+- **Deploy:** Press **Deploy** (costs 2 energy). A d6 rolls and its value is shown; tap any highlighted mint cell to place it. Placing completes your turn.
+- **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the deploy zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 energy.
 - **Merge:** Drag/swipe a die toward an **equal** orthogonally adjacent die. The destination die goes up by 1 (two 2s become a 3; two 6s become a 7); the source cell empties. Swiping toward an occupied, unequal, diagonal, or out-of-bounds cell does nothing. No free or multi-cell sliding.
-- **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 pip.
-- **Wait:** Skip your turn to gain 1 pip.
-- **Pips:** Start at 4, cap at 10, and gain +1 after every completed action (merge, move, attack, placement, or wait).
+- **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 energy.
+- **Wait:** Skip your turn to gain 1 energy.
+- **Energy:** Start at 4, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Energy is shown at the bottom of the screen.
 - **Enemy clock:** Every merge, move, attack, placement, or wait increments the turn counter. Each enemy has a countdown chip; it ticks down by 1 on each turn and the enemy acts when it hits 0. Arrows preview each enemy's next move, and enemies with a pulsing coral chip (`1`) will act after your next turn. The preview accounts for the full upcoming enemy phase.
 - **Combat:** Enemies walk toward the Core via the cheapest route. Empty cells cost 1, cells with a player die cost 4, so enemies prefer open detours but will push through dice when that is cheaper or the only way. Clashes happen when an enemy steps into a die, or when you swipe a die into an enemy:
 
@@ -72,7 +72,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
 
 | Knob | Current value |
 | --- | --- |
-| Starting pips / cap / gain per action | 4 / 10 / +1 |
+| Starting energy / cap / gain per action | 4 / 5 / +1 |
 | Deploy cost | 2 |
 | Die sides | d6 |
 | Core HP | 10 |
@@ -91,7 +91,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
   - [merging.ts](./src/game/merging.ts) — targeted swipe-merge validation and partners.
   - [movement.ts](./src/game/movement.ts) — one-step swipe moves and valid empty neighbors.
   - [combat.ts](./src/game/combat.ts) — player-initiated attack validation and adjacent enemy targets.
-  - [supply.ts](./src/game/supply.ts) — roll/placement validity, empty deploy cells, pip gating.
+  - [supply.ts](./src/game/supply.ts) — roll/placement validity, empty deploy cells, energy gating.
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase intent previews.
   - [waves.ts](./src/game/waves.ts) — wave data and stage labels.
 - **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, dice, enemies, Core, arrows, countdown chips, ghosts, particles, and floaters from state + events. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, help, restart confirm, and end modal. [input.ts](./src/view/input.ts) handles pointer drag/swipe and placement taps. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds with a mute toggle.

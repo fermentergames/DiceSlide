@@ -1,9 +1,9 @@
 import type { EnemyKind, GridPresetName, GridSize } from './types';
 
 export const BALANCE = {
-  startingPips: 4,
-  maxPips: 10,
-  pipPerAction: 1,
+  startingEnergy: 4,
+  maxEnergy: 5,
+  energyPerAction: 1,
   deployCost: 2,
   coreHp: 10,
   dieSides: 6,
