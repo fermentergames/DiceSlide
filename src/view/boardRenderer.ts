@@ -1143,6 +1143,19 @@ export class BoardRenderer {
     ctx.arc(bodyCx + baseSize * 0.16, bodyCy - baseSize * 0.03, pupilR, 0, Math.PI * 2);
     ctx.fill();
 
+    const eyeY = bodyCy - baseSize * 0.05;
+    const leftEyeX = bodyCx - baseSize * 0.16;
+    const rightEyeX = bodyCx + baseSize * 0.16;
+    ctx.strokeStyle = COLORS.ink;
+    ctx.lineWidth = Math.max(1.8, baseSize * 0.072);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(leftEyeX - eyeR * 0.95, eyeY - eyeR * 1.6);
+    ctx.lineTo(leftEyeX + eyeR * 0.9, eyeY - eyeR * 0.95);
+    ctx.moveTo(rightEyeX + eyeR * 0.95, eyeY - eyeR * 1.6);
+    ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.95);
+    ctx.stroke();
+
     const badgeW = baseSize * (value >= 10 ? 0.6 : 0.44);
     const badgeH = baseSize * 0.29;
     const badgeX = cx - badgeW / 2;
