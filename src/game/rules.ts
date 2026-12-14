@@ -1,4 +1,5 @@
 import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
+import { findAttackPair } from './combat';
 import { expandArena, findDieAt, findEnemyAt, getCorePos, isSamePos, keyOf } from './grid';
 import { findMergePair } from './merging';
 import { canMoveDie } from './movement';
@@ -76,39 +77,30 @@ export function createInitialState(seed: number = BALANCE.startingSeed): GameSta
   return state;
 }
 
-function resolveBattle(state: GameState, enemy: Enemy, die: PlayerDie, events: GameEvent[]): void {
+function resolveClash(
+  state: GameState,
+  die: PlayerDie,
+  enemy: Enemy,
+  attacker: 'enemy' | 'die',
+  events: GameEvent[],
+): void {
   const enemyValue = enemy.value;
   const dieValue = die.value;
   const enemyPos: Pos = { ...enemy.pos };
   const diePos: Pos = { ...die.pos };
 
-  if (enemyValue > dieValue) {
-    const remaining = enemyValue - dieValue;
-    enemy.value = remaining;
-    enemy.pos = { ...diePos };
-    removeDieById(state, die.id);
-    events.push({
-      type: 'battle',
-      enemyId: enemy.id,
-      enemyPos,
-      enemyValue,
-      enemyAfter: remaining,
-      enemyTo: diePos,
-      dieId: die.id,
-      diePos,
-      dieValue,
-      dieAfter: 0,
-      outcome: 'enemyWins',
-    });
-    return;
-  }
-
-  if (enemyValue < dieValue) {
+  if (dieValue > enemyValue) {
     const remaining = dieValue - enemyValue;
     die.value = remaining;
     removeEnemyById(state, enemy.id);
+    let dieTo: Pos | null = null;
+    if (attacker === 'die') {
+      die.pos = { ...enemyPos };
+      dieTo = { ...enemyPos };
+    }
     events.push({
       type: 'battle',
+      attacker,
       enemyId: enemy.id,
       enemyPos,
       enemyValue,
@@ -118,7 +110,35 @@ function resolveBattle(state: GameState, enemy: Enemy, die: PlayerDie, events: G
       diePos,
       dieValue,
       dieAfter: remaining,
+      dieTo,
       outcome: 'dieWins',
+    });
+    return;
+  }
+
+  if (dieValue < enemyValue) {
+    const remaining = enemyValue - dieValue;
+    enemy.value = remaining;
+    removeDieById(state, die.id);
+    let enemyTo: Pos | null = null;
+    if (attacker === 'enemy') {
+      enemy.pos = { ...diePos };
+      enemyTo = { ...diePos };
+    }
+    events.push({
+      type: 'battle',
+      attacker,
+      enemyId: enemy.id,
+      enemyPos,
+      enemyValue,
+      enemyAfter: remaining,
+      enemyTo,
+      dieId: die.id,
+      diePos,
+      dieValue,
+      dieAfter: 0,
+      dieTo: null,
+      outcome: 'enemyWins',
     });
     return;
   }
@@ -127,6 +147,7 @@ function resolveBattle(state: GameState, enemy: Enemy, die: PlayerDie, events: G
   removeEnemyById(state, enemy.id);
   events.push({
     type: 'battle',
+    attacker,
     enemyId: enemy.id,
     enemyPos,
     enemyValue,
@@ -136,6 +157,7 @@ function resolveBattle(state: GameState, enemy: Enemy, die: PlayerDie, events: G
     diePos,
     dieValue,
     dieAfter: 0,
+    dieTo: null,
     outcome: 'tie',
   });
 }
@@ -225,7 +247,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
 
     const targetDie = findDieAt(state.dice, target);
     if (targetDie) {
-      resolveBattle(state, enemy, targetDie, events);
+      resolveClash(state, targetDie, enemy, 'enemy', events);
       if (state.enemies.some((candidate) => candidate.id === enemy.id)) {
         enemy.countdown = enemy.speed;
       }
@@ -263,6 +285,10 @@ function completeAction(state: GameState, events: GameEvent[]): void {
   state.actionsTaken += 1;
   state.pips = Math.min(BALANCE.maxPips, state.pips + BALANCE.pipPerAction);
   runEnemyPhase(state, events);
+  if (state.phase === 'playing' && state.enemies.length === 0) {
+    // A player-initiated attack can clear the last enemy before the enemy phase runs.
+    advanceAfterClear(state, events);
+  }
 }
 
 function handleRollDie(state: GameState): ReducerResult {
@@ -359,6 +385,25 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
   return { state: next, events, changed: true };
 }
 
+function handleAttackEnemy(state: GameState, from: Pos, to: Pos): ReducerResult {
+  const pair = findAttackPair(state, from, to);
+  if (!pair) {
+    return unchanged(state);
+  }
+
+  const next = structuredClone(state);
+  const die = findDieAt(next.dice, pair.diePos);
+  const enemy = findEnemyAt(next.enemies, pair.enemyPos);
+  if (!die || !enemy) {
+    return unchanged(state);
+  }
+
+  const events: GameEvent[] = [];
+  resolveClash(next, die, enemy, 'die', events);
+  completeAction(next, events);
+  return { state: next, events, changed: true };
+}
+
 function handleWait(state: GameState): ReducerResult {
   if (state.phase !== 'playing' || state.pendingRoll !== null) {
     return unchanged(state);
@@ -383,6 +428,8 @@ export function dispatch(state: GameState, action: GameAction): ReducerResult {
       return handleSwipeMerge(state, action.from, action.to);
     case 'moveDie':
       return handleMoveDie(state, action.from, action.to);
+    case 'attackEnemy':
+      return handleAttackEnemy(state, action.from, action.to);
     case 'wait':
       return handleWait(state);
   }

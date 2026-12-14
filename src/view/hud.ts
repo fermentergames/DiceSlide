@@ -167,7 +167,7 @@ export class Hud {
     } else if (state.pips < BALANCE.deployCost) {
       this.tip.textContent = 'Not enough pips — merge or wait to earn more.';
     } else {
-      this.tip.textContent = 'Drag equal dice together to merge, or into an empty cell to move one step.';
+      this.tip.textContent = 'Drag equal dice to merge, into an empty cell to move, or into an enemy to attack.';
     }
   }
 
@@ -249,10 +249,10 @@ export class Hud {
     const list = makeEl('ol', 'rules-list');
     list.append(
       ruleItem('Deploy:', `press Deploy (${BALANCE.deployCost} pips) to roll a die, then tap a mint cell to place it.`),
-      ruleItem('Move & merge:', 'swipe a die one cell toward an empty cell to move it, or toward an equal die to merge it (the destination doubles). Either costs one turn.'),
-      ruleItem('Clock:', 'every merge, move, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
-      ruleItem('Combat:', 'the higher value wins and loses the smaller value; ties remove both. An enemy reaching the Core deals its value as damage.'),
-      ruleItem('Goal:', 'clear all three waves. The board grows before Wave 3. Merging, moving, placing, and waiting each earn 1 pip.'),
+      ruleItem('Move, merge, attack:', 'swipe a die one cell: into an empty cell to move, into an equal die to merge (destination doubles), or into an enemy to attack. Each costs one turn.'),
+      ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
+      ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),
+      ruleItem('Goal:', 'clear all three waves. The board grows before Wave 3. Merging, moving, attacking, placing, and waiting each earn 1 pip.'),
     );
     this.showModal({
       title: 'How to play',

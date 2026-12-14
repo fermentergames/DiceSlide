@@ -3,7 +3,12 @@ import { BALANCE, GRID_PRESETS } from './balance';
 import { getCorePos, getDeployCells } from './grid';
 import { rollDie } from './rng';
 import { createInitialState, dispatch } from './rules';
-import { getEnemyIntents, getMergeHighlights, getValidMoveTargets } from './selectors';
+import {
+  getEnemyIntents,
+  getMergeHighlights,
+  getValidAttackTargets,
+  getValidMoveTargets,
+} from './selectors';
 import { getEmptyDeployCells, getRollAvailability } from './supply';
 import type { Enemy, GameEvent, GameState, PlayerDie, Pos } from './types';
 import { WAVES } from './waves';
@@ -301,6 +306,171 @@ describe('one-step movement', () => {
   });
 });
 
+describe('attacking enemies', () => {
+  it('advances a winning die into the enemy cell with the difference', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 5)],
+      enemies: [makeEnemy(2, { c: 2, r: 2 }, 2, 2, 2), idleEnemy(3)],
+    });
+    const result = dispatch(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toEqual([{ id: 1, pos: { c: 2, r: 2 }, value: 3 }]);
+    expect(result.state.enemies.some((enemy) => enemy.id === 2)).toBe(false);
+    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.countdown).toBe(2);
+    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.actionsTaken).toBe(1);
+    expect(result.events).toContainEqual({
+      type: 'battle',
+      attacker: 'die',
+      enemyId: 2,
+      enemyPos: { c: 2, r: 2 },
+      enemyValue: 2,
+      enemyAfter: 0,
+      enemyTo: null,
+      dieId: 1,
+      diePos: { c: 2, r: 3 },
+      dieValue: 5,
+      dieAfter: 3,
+      dieTo: { c: 2, r: 2 },
+      outcome: 'dieWins',
+    });
+  });
+
+  it('keeps a winning defending enemy in its cell with the difference', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 2)],
+      enemies: [makeEnemy(2, { c: 2, r: 2 }, 5, 2, 2), idleEnemy(3)],
+    });
+    const result = dispatch(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toHaveLength(0);
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)).toMatchObject({
+      pos: { c: 2, r: 2 },
+      value: 3,
+      countdown: 1,
+    });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'battle',
+        attacker: 'die',
+        outcome: 'enemyWins',
+        enemyAfter: 3,
+        enemyTo: null,
+        dieAfter: 0,
+        dieTo: null,
+      }),
+    );
+    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.actionsTaken).toBe(1);
+  });
+
+  it('removes both on a tie', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 3)],
+      enemies: [makeEnemy(2, { c: 2, r: 2 }, 3, 2, 2), idleEnemy(3)],
+    });
+    const result = dispatch(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toHaveLength(0);
+    expect(result.state.enemies.some((enemy) => enemy.id === 2)).toBe(false);
+    expect(result.state.enemies.some((enemy) => enemy.id === 3)).toBe(true);
+    expect(result.events).toContainEqual(
+      expect.objectContaining({ type: 'battle', attacker: 'die', outcome: 'tie' }),
+    );
+  });
+
+  it('rejects diagonal, non-adjacent, empty-target, die-target, empty-source, and pending-roll attacks', () => {
+    const base = () =>
+      makeState({
+        dice: [makeDie(1, { c: 2, r: 3 }, 5), makeDie(4, { c: 3, r: 3 }, 2)],
+        enemies: [makeEnemy(2, { c: 2, r: 2 }, 3, 2, 2)],
+      });
+    const cases: Array<[Pos, Pos, string]> = [
+      [{ c: 2, r: 3 }, { c: 3, r: 3 }, 'occupied by a die'],
+      [{ c: 2, r: 3 }, { c: 2, r: 4 }, 'an empty cell'],
+      [{ c: 2, r: 3 }, { c: 1, r: 2 }, 'diagonal'],
+      [{ c: 2, r: 3 }, { c: 2, r: 1 }, 'more than one cell away'],
+      [{ c: 2, r: 3 }, { c: 9, r: 9 }, 'out of bounds'],
+    ];
+
+    for (const [from, to, label] of cases) {
+      const state = base();
+      const result = dispatch(state, { type: 'attackEnemy', from, to });
+      expect(result.changed, label).toBe(false);
+      expect(result.state, label).toBe(state);
+      expect(result.state.actionsTaken).toBe(0);
+      expect(result.state.enemies[0]?.countdown).toBe(2);
+    }
+
+    const emptySource = makeState({
+      dice: [],
+      enemies: [makeEnemy(2, { c: 2, r: 2 }, 3, 2, 2)],
+    });
+    expect(
+      dispatch(emptySource, {
+        type: 'attackEnemy',
+        from: { c: 2, r: 3 },
+        to: { c: 2, r: 2 },
+      }).changed,
+    ).toBe(false);
+
+    const pending = base();
+    pending.pendingRoll = { value: 4 };
+    expect(
+      dispatch(pending, { type: 'attackEnemy', from: { c: 2, r: 3 }, to: { c: 2, r: 2 } }).changed,
+    ).toBe(false);
+  });
+
+  it('lists adjacent enemies as attack targets', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 5)],
+      enemies: [
+        makeEnemy(2, { c: 2, r: 2 }, 3, 2, 2),
+        makeEnemy(3, { c: 1, r: 3 }, 2, 2, 2),
+      ],
+    });
+    expect(getValidAttackTargets(state, { c: 2, r: 3 })).toEqual([
+      { c: 1, r: 3 },
+      { c: 2, r: 2 },
+    ]);
+
+    const pending = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 5)],
+      enemies: [makeEnemy(2, { c: 2, r: 2 }, 3, 2, 2)],
+      pendingRoll: { value: 4 },
+    });
+    expect(getValidAttackTargets(pending, { c: 2, r: 3 })).toEqual([]);
+  });
+
+  it('triggers the next wave when an attack clears the wave', () => {
+    const state = makeState({
+      waveIndex: 0,
+      dice: [makeDie(1, { c: 2, r: 2 }, 5)],
+      enemies: [makeEnemy(2, { c: 2, r: 1 }, 3, 2, 2)],
+    });
+    const result = dispatch(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 1 },
+    });
+    expect(result.state.waveIndex).toBe(1);
+    expect(result.state.enemies).toHaveLength(WAVES[1]?.spawns.length ?? 0);
+    expect(result.state.dice).toEqual([{ id: 1, pos: { c: 2, r: 1 }, value: 2 }]);
+  });
+});
+
 describe('enemy clock and intents', () => {
   it('moves a speed-2 enemy only after every second action', () => {
     const state = makeState({ enemies: [makeEnemy(1, { c: 2, r: 0 }, 3, 2, 2)] });
@@ -391,6 +561,7 @@ describe('collisions and the Core', () => {
     expect(result.state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
     expect(result.events).toContainEqual({
       type: 'battle',
+      attacker: 'enemy',
       enemyId: 1,
       enemyPos: { c: 2, r: 3 },
       enemyValue: 3,
@@ -400,6 +571,7 @@ describe('collisions and the Core', () => {
       diePos: { c: 2, r: 4 },
       dieValue: 5,
       dieAfter: 2,
+      dieTo: null,
       outcome: 'dieWins',
     });
   });

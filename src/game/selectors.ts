@@ -77,6 +77,7 @@ export function getMergeHighlights(state: GameState, from: Pos): Pos[] {
 }
 
 export { getValidMoveTargets } from './movement';
+export { getValidAttackTargets } from './combat';
 
 export { getRollAvailability };
 export type { RollAvailability, RollBlockReason } from './supply';

@@ -204,6 +204,9 @@ function handleSwipe(from: Pos, to: Pos): void {
     result = dispatch(state, { type: 'moveDie', from, to });
   }
   if (!result.changed) {
+    result = dispatch(state, { type: 'attackEnemy', from, to });
+  }
+  if (!result.changed) {
     return;
   }
   applyResult(prev, result);

@@ -4,7 +4,7 @@ A friendly, portrait-first dice merging grid defense prototype: **2048-style mer
 
 **Play in the browser:** https://fermentergames.github.io/DiceSlide/
 
-Deploy rolled dice into the mint zone around your Core, swipe equal dice together to merge them (or swipe a die into an empty cell to reposition it one step), and hold off three telegraphed waves of number-bearing enemies. The arena grows before Wave 3.
+Deploy rolled dice into the mint zone around your Core, swipe equal dice together to merge them, move them into empty cells, or swipe them into enemies to attack. Hold off three telegraphed waves of number-bearing enemies — the arena grows before Wave 3.
 
 Pushes to `main` automatically test, build, and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](./.github/workflows/deploy.yml).
 
@@ -31,16 +31,17 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 - **Deploy:** Press **Deploy** (costs 2 pips). A d6 rolls and its value is shown; tap any highlighted mint cell to place it. Placing completes your turn.
 - **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the deploy zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 pip.
 - **Merge:** Drag/swipe a die toward an **equal** orthogonally adjacent die. The destination die doubles in value; the source cell empties. Swiping toward an occupied, unequal, diagonal, or out-of-bounds cell does nothing. No free or multi-cell sliding.
+- **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 pip.
 - **Wait:** Skip your turn to gain 1 pip.
-- **Pips:** Start at 4, cap at 10, and gain +1 after every completed action (merge, move, placement, or wait).
-- **Enemy clock:** Every merge, move, placement, or wait increments the turn counter. Each enemy has a countdown chip; it ticks down by 1 on each turn and the enemy acts when it hits 0. Arrows preview each enemy's next move, and enemies with a pulsing coral chip (`1`) will act after your next turn. The preview accounts for the full upcoming enemy phase.
-- **Combat:** Enemies walk toward the Core via the cheapest route. Empty cells cost 1, cells with a player die cost 4, so enemies prefer open detours but will push through dice when that is cheaper or the only way. When an enemy steps into a die:
+- **Pips:** Start at 4, cap at 10, and gain +1 after every completed action (merge, move, attack, placement, or wait).
+- **Enemy clock:** Every merge, move, attack, placement, or wait increments the turn counter. Each enemy has a countdown chip; it ticks down by 1 on each turn and the enemy acts when it hits 0. Arrows preview each enemy's next move, and enemies with a pulsing coral chip (`1`) will act after your next turn. The preview accounts for the full upcoming enemy phase.
+- **Combat:** Enemies walk toward the Core via the cheapest route. Empty cells cost 1, cells with a player die cost 4, so enemies prefer open detours but will push through dice when that is cheaper or the only way. Clashes happen when an enemy steps into a die, or when you swipe a die into an enemy:
 
   | Situation | Result |
   | --- | --- |
-  | Enemy > die | Die is removed; enemy loses the die's value and moves into the cell |
-  | Enemy = die | Both are removed |
-  | Enemy < die | Enemy is removed; die stays and loses the enemy's value |
+  | Higher die | Enemy is removed; die survives with the difference. If the die attacked, it advances into the enemy's cell; if the enemy attacked, the die holds its cell. |
+  | Equal values | Both are removed |
+  | Higher enemy | Die is removed; enemy survives with the difference. If the enemy attacked, it advances into the die's cell; if the die attacked, the enemy holds its cell. |
   | Enemy reaches the Core | Core loses HP equal to the enemy's current value; enemy is removed |
 
 - **Win / lose:** Clear all three waves to win. If the Core's HP reaches 0, the run ends. An end card shows results and **Play again** starts a fresh run.
@@ -89,6 +90,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
   - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra to the Core and deterministic next-step tie-breaks.
   - [merging.ts](./src/game/merging.ts) — targeted swipe-merge validation and partners.
   - [movement.ts](./src/game/movement.ts) — one-step swipe moves and valid empty neighbors.
+  - [combat.ts](./src/game/combat.ts) — player-initiated attack validation and adjacent enemy targets.
   - [supply.ts](./src/game/supply.ts) — roll/placement validity, empty deploy cells, pip gating.
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase intent previews.
   - [waves.ts](./src/game/waves.ts) — wave data and stage labels.

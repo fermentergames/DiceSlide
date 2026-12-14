@@ -1,5 +1,9 @@
 import { findDieAt } from '../game/grid';
-import { getMergeHighlights, getValidMoveTargets } from '../game/selectors';
+import {
+  getMergeHighlights,
+  getValidAttackTargets,
+  getValidMoveTargets,
+} from '../game/selectors';
 import type { GameState, Pos } from '../game/types';
 import type { BoardRenderer } from './boardRenderer';
 
@@ -128,6 +132,7 @@ export class BoardInput {
       offsetY,
       mergeTargets: getMergeHighlights(state, this.dragFrom),
       moveTargets: getValidMoveTargets(state, this.dragFrom),
+      attackTargets: getValidAttackTargets(state, this.dragFrom),
     });
   }
 

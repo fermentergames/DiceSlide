@@ -71,6 +71,7 @@ export type GameAction =
   | { type: 'placeRolledDie'; pos: Pos }
   | { type: 'swipeMerge'; from: Pos; to: Pos }
   | { type: 'moveDie'; from: Pos; to: Pos }
+  | { type: 'attackEnemy'; from: Pos; to: Pos }
   | { type: 'wait' };
 
 export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie';
@@ -92,6 +93,7 @@ export type GameEvent =
   | { type: 'enemyWaited'; enemyId: number; pos: Pos }
   | {
       type: 'battle';
+      attacker: 'enemy' | 'die';
       enemyId: number;
       enemyPos: Pos;
       enemyValue: number;
@@ -101,6 +103,7 @@ export type GameEvent =
       diePos: Pos;
       dieValue: number;
       dieAfter: number;
+      dieTo: Pos | null;
       outcome: BattleOutcome;
     }
   | { type: 'coreDamaged'; enemyId: number; enemyPos: Pos; amount: number; hp: number }

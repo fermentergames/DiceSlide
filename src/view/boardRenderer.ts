@@ -25,6 +25,7 @@ export interface DragVisual {
   offsetY: number;
   mergeTargets: Pos[];
   moveTargets: Pos[];
+  attackTargets: Pos[];
 }
 
 interface PrevSnapshot {
@@ -361,14 +362,16 @@ export class BoardRenderer {
             COLORS.card,
           ], now);
           break;
-        case 'battle':
-          this.spawnParticles(cellCenter(event.diePos, layout), layout.slot, 9, [
+        case 'battle': {
+          const impactPos = event.attacker === 'die' ? event.enemyPos : event.diePos;
+          this.spawnParticles(cellCenter(impactPos, layout), layout.slot, 9, [
             COLORS.coral,
             COLORS.coralDark,
             COLORS.card,
             COLORS.sunny,
           ], now);
           break;
+        }
         case 'dieMoved':
           this.spawnParticles(cellCenter(event.from, layout), layout.slot, 5, [
             COLORS.cell,
@@ -762,6 +765,10 @@ export class BoardRenderer {
         const center = cellCenter(target, layout);
         this.drawMoveRing(ctx, center.x, center.y, layout, now);
       }
+      for (const target of drag.attackTargets) {
+        const center = cellCenter(target, layout);
+        this.drawAttackRing(ctx, center.x, center.y, layout, now);
+      }
     }
   }
 
@@ -780,6 +787,28 @@ export class BoardRenderer {
     ctx.lineWidth = Math.max(3, layout.slot * 0.05);
     ctx.lineCap = 'round';
     ctx.setLineDash([Math.max(5, layout.slot * 0.13), Math.max(4, layout.slot * 0.09)]);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawAttackRing(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    layout: Layout,
+    now: number,
+  ): void {
+    const size = (layout.slot - layout.gap) * (1.04 + 0.018 * Math.sin(now / 130));
+    const radius = size * 0.26;
+    ctx.save();
+    roundedRectPath(ctx, cx - size / 2, cy - size / 2, size, size, radius);
+    ctx.strokeStyle = COLORS.coralDark;
+    ctx.lineWidth = Math.max(3.5, layout.slot * 0.068);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    roundedRectPath(ctx, cx - size / 2 + 3.5, cy - size / 2 + 3.5, size - 7, size - 7, radius * 0.9);
+    ctx.strokeStyle = COLORS.card;
+    ctx.lineWidth = Math.max(2, layout.slot * 0.032);
     ctx.stroke();
     ctx.restore();
   }
