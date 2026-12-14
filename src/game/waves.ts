@@ -3,18 +3,18 @@ import type { WaveDef } from './types';
 export const WAVES: WaveDef[] = [
   {
     label: 'Wave 1',
-    grid: 'small',
-    expandAfterClear: false,
+    grid: 'tiny',
+    expandAfterClear: true,
     spawns: [
+      { kind: 'grunt', pos: { c: 0, r: 0 } },
       { kind: 'grunt', pos: { c: 1, r: 0 } },
       { kind: 'grunt', pos: { c: 2, r: 0 } },
-      { kind: 'grunt', pos: { c: 3, r: 0 } },
     ],
   },
   {
     label: 'Wave 2',
     grid: 'small',
-    expandAfterClear: true,
+    expandAfterClear: false,
     spawns: [
       { kind: 'grunt', pos: { c: 0, r: 0 } },
       { kind: 'grunt', pos: { c: 2, r: 0 } },
@@ -26,16 +26,16 @@ export const WAVES: WaveDef[] = [
   },
   {
     label: 'Wave 3',
-    grid: 'large',
+    grid: 'small',
     expandAfterClear: false,
     spawns: [
-      { kind: 'grunt', pos: { c: 1, r: 0 } },
-      { kind: 'brute', pos: { c: 3, r: 0 } },
-      { kind: 'grunt', pos: { c: 5, r: 0 } },
-      { kind: 'runner', pos: { c: 6, r: 1 } },
+      { kind: 'grunt', pos: { c: 0, r: 0 } },
+      { kind: 'brute', pos: { c: 2, r: 0 } },
+      { kind: 'grunt', pos: { c: 4, r: 0 } },
+      { kind: 'runner', pos: { c: 4, r: 1 } },
       { kind: 'grunt', pos: { c: 0, r: 2 } },
-      { kind: 'grunt', pos: { c: 6, r: 2 } },
-      { kind: 'runner', pos: { c: 0, r: 4 } },
+      { kind: 'runner', pos: { c: 0, r: 3 } },
+      { kind: 'grunt', pos: { c: 4, r: 3 } },
     ],
   },
 ];

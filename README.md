@@ -48,8 +48,9 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ### Battlefield
 
-- **Waves 1–2:** 5×6 grid, Core at bottom-center, deploy zone is the bottom two rows minus the Core (9 cells).
-- **Wave 3:** clearing Wave 2 grows the arena to 7×8 (adds a column on each side and two rows on top) and expands the deploy zone to 13 cells. Existing dice and the Core keep their relative positions.
+- **Wave 1:** 3×5 grid, Core at bottom-center, deploy zone is the bottom two rows minus the Core (5 cells).
+- **Waves 2–3:** clearing Wave 1 grows the arena to 5×6 (adds a column on each side and one row on top), expanding the deploy zone to 9 cells. Existing dice and the Core keep their relative positions.
+- **Expansion animation:** the old board and tokens first zoom out into their new framing; once the camera settles, the new outer cells pop in with a slight stagger, followed by the Wave 2 enemies.
 - Enemies spawn on edge cells outside the deploy zone, from the top and upper sides.
 
 ### Enemy roster and waves
@@ -60,9 +61,9 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 | Runner | 1 | 1 | Blue egg |
 | Brute | 3 | 6 | Purple square with ears |
 
-- **Wave 1 (5×6):** 3 Grunts.
-- **Wave 2 (5×6):** 4 Grunts + 2 Runners. Clearing it triggers the expansion.
-- **Wave 3 (7×8):** 4 Grunts + 2 Runners + 1 Brute.
+- **Wave 1 (3×5):** 3 Grunts. Clearing it triggers the expansion.
+- **Wave 2 (5×6):** 4 Grunts + 2 Runners.
+- **Wave 3 (5×6):** 4 Grunts + 2 Runners + 1 Brute.
 
 The wave layouts live in [src/game/waves.ts](./src/game/waves.ts); every spawn must be an edge cell outside the deploy zone (a test enforces this).
 
@@ -79,7 +80,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
 | Enemy path cost through a die | 4 (empty cell = 1) |
 | Deploy zone rows | bottom 2 |
 
-`npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts): a deterministic scripted bot plays the baseline seed to victory (all three waves) and sweeps 80 seeds to make sure the run stays broadly winnable. Re-run it after changing constants, waves, or enemy stats.
+`npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts): a deterministic scripted bot plays a fixed seed to victory (all three waves) and sweeps 80 seeds to make sure the run stays broadly winnable. Re-run it after changing constants, waves, or enemy stats.
 
 ## Architecture
 
@@ -94,7 +95,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
   - [supply.ts](./src/game/supply.ts) — roll/placement validity, empty deploy cells, energy gating.
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase intent previews.
   - [waves.ts](./src/game/waves.ts) — wave data and stage labels.
-- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, dice, enemies, Core, arrows, countdown chips, ghosts, particles, and floaters from state + events. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, help, restart confirm, and end modal. [input.ts](./src/view/input.ts) handles pointer drag/swipe and placement taps. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds with a mute toggle.
+- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, dice, enemies, Core, arrows, countdown chips, ghosts, particles, and floaters from state + events. Grid expansion is a two-phase canvas animation: zoom the old framing out first, then pop in new outer cells on a short stagger. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, help, restart confirm, and end modal. [input.ts](./src/view/input.ts) handles pointer drag/swipe and placement taps. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds with a mute toggle.
 - **Events & playback:** reducers return a flat event list (`diePlaced`, `diceMerged`, `enemyMoved`, `battle`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
 - **Accessibility & motion:** real `<button>` controls with focus styles and labels; `prefers-reduced-motion` shortens CSS transitions and makes canvas motion/ghosts/particles instant.
 

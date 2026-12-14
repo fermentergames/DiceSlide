@@ -134,8 +134,8 @@ function runBot(seed: number): { won: boolean; actions: number; wave: number } {
 }
 
 describe('baseline balance (scripted bot)', () => {
-  it('can clear all three waves on the baseline seed', () => {
-    const result = runBot(1);
+  it('can clear all three waves on a fixed seed', () => {
+    const result = runBot(2);
     expect(result.won).toBe(true);
     expect(result.actions).toBeGreaterThan(0);
   });

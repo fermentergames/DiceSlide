@@ -15,7 +15,16 @@ function makeDie(id: number, pos: Pos, value: number): PlayerDie {
 
 function makeState(overrides: Partial<GameState>): GameState {
   const base = createInitialState(4242);
-  return { ...base, dice: [], enemies: [], pendingRoll: null, ...overrides };
+  const grid = { ...GRID_PRESETS.small };
+  return {
+    ...base,
+    grid,
+    core: { pos: getCorePos(grid), hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+    dice: [],
+    enemies: [],
+    pendingRoll: null,
+    ...overrides,
+  };
 }
 
 describe('pathfinding', () => {
@@ -64,15 +73,16 @@ describe('pathfinding', () => {
     expect(nextStep(state, { c: 2, r: 4 })).toEqual({ c: 2, r: 5 });
   });
 
-  it('uses the expanded grid after Wave 3 setup', () => {
-    const grid = { ...GRID_PRESETS.large };
+  it('works on the tiny 3x5 starting grid', () => {
+    const grid = { ...GRID_PRESETS.tiny };
     const core = getCorePos(grid);
-    expect(core).toEqual({ c: 3, r: 7 });
+    expect(core).toEqual({ c: 1, r: 4 });
     const state = makeState({
       grid,
       core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
-      enemies: [makeEnemy(1, { c: 3, r: 0 }, 3, 2)],
+      enemies: [makeEnemy(1, { c: 1, r: 0 }, 3, 2)],
     });
-    expect(nextStep(state, { c: 3, r: 0 })).toEqual({ c: 3, r: 1 });
+    expect(nextStep(state, { c: 1, r: 0 })).toEqual({ c: 1, r: 1 });
+    expect(distanceToCore(state, { c: 1, r: 0 })).toBe(4);
   });
 });

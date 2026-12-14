@@ -1,4 +1,4 @@
-import { isDeployCell, isSamePos, keyOf } from '../game/grid';
+import { addPos, getExpansionShift, isDeployCell, isSamePos, keyOf } from '../game/grid';
 import { getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { getEmptyDeployCells } from '../game/supply';
 import type {
@@ -10,6 +10,11 @@ import type {
 } from '../game/types';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
 import { clamp01, easeOutBack, easeOutCubic, lerp, progressBetween } from './tween';
+
+const EXPAND_ZOOM_MS = 360;
+const EXPAND_POP_MS = 280;
+const EXPAND_STAGGER_MS = 60;
+export const ARENA_EXPAND_ANIM_MS = 760;
 
 interface Layout {
   originX: number;
@@ -441,7 +446,16 @@ export class BoardRenderer {
     ctx.clearRect(0, 0, this.width, this.height);
 
     const layout = this.computeLayout(state.grid);
-    const oldLayout = this.expandedFrom ? this.computeLayout(this.expandedFrom) : layout;
+    const gridChanged = this.expandedFrom !== null;
+    const oldLayout = gridChanged && this.expandedFrom ? this.computeLayout(this.expandedFrom) : layout;
+    const zoomEase = gridChanged ? this.expansionZoomEase(now) : 1;
+    const tokenLayout: Layout = gridChanged
+      ? {
+          ...layout,
+          slot: lerp(oldLayout.slot, layout.slot, zoomEase),
+          gap: lerp(oldLayout.gap, layout.gap, zoomEase),
+        }
+      : layout;
 
     let shakeX = 0;
     let shakeY = 0;
@@ -457,18 +471,89 @@ export class BoardRenderer {
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    const isExpanding = this.expandedFrom !== null;
     const intents = this.getIntents(state);
 
     this.drawCells(ctx, state, layout, now);
     this.drawIntents(ctx, state, layout, intents, now);
-    this.drawCore(ctx, state, layout, oldLayout, isExpanding, now);
-    this.drawDice(ctx, state, layout, oldLayout, isExpanding, now);
-    this.drawEnemies(ctx, state, layout, oldLayout, isExpanding, intents, now);
-    this.drawGhosts(ctx, now);
+    this.drawCore(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
+    this.drawDice(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
+    this.drawEnemies(ctx, state, layout, oldLayout, gridChanged, intents, now, tokenLayout);
+    this.drawGhosts(ctx, state, layout, oldLayout, gridChanged, tokenLayout, now);
     this.drawParticles(ctx, now);
     this.drawFloaters(ctx, now);
 
+    ctx.restore();
+  }
+
+  private expansionZoomRaw(now: number): number {
+    return progressBetween(now, this.expansionStart, EXPAND_ZOOM_MS, this.reducedMotion);
+  }
+
+  private expansionZoomEase(now: number): number {
+    return easeOutCubic(this.expansionZoomRaw(now));
+  }
+
+  private expansionPopForCell(pos: Pos, state: GameState, now: number): number {
+    if (!this.expandedFrom) {
+      return 1;
+    }
+    if (this.expansionZoomRaw(now) < 1) {
+      return 0;
+    }
+    const { dc, dr } = getExpansionShift(this.expandedFrom, state.grid);
+    const colMin = dc;
+    const colMax = dc + this.expandedFrom.cols - 1;
+    const rowMin = dr;
+    const rowMax = dr + this.expandedFrom.rows - 1;
+    const dx = pos.c < colMin ? colMin - pos.c : pos.c > colMax ? pos.c - colMax : 0;
+    const dy = pos.r < rowMin ? rowMin - pos.r : pos.r > rowMax ? pos.r - rowMax : 0;
+    const delay = Math.max(0, dx + dy - 1) * EXPAND_STAGGER_MS;
+    if (this.reducedMotion) {
+      return 1;
+    }
+    return clamp01((now - this.expansionStart - EXPAND_ZOOM_MS - delay) / EXPAND_POP_MS);
+  }
+
+  private paintCell(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    size: number,
+    deploy: boolean,
+    highlighted: boolean,
+    pulse: number,
+    alpha = 1,
+  ): void {
+    const radius = Math.max(6, size * 0.22);
+    ctx.save();
+    if (alpha < 1) {
+      ctx.globalAlpha = alpha;
+    }
+    roundedRectPath(ctx, x, y, size, size, radius);
+    ctx.fillStyle = highlighted ? COLORS.mintSoft : deploy ? COLORS.deploy : COLORS.cell;
+    ctx.fill();
+
+    if (highlighted) {
+      ctx.save();
+      ctx.globalAlpha = (alpha < 1 ? alpha : 1) * (0.75 + 0.25 * pulse);
+      roundedRectPath(ctx, x + 2.5, y + 2.5, size - 5, size - 5, Math.max(4, radius - 2));
+      ctx.strokeStyle = COLORS.card;
+      ctx.lineWidth = Math.max(2.5, size * 0.055);
+      ctx.stroke();
+      const cx = x + size / 2;
+      const cy = y + size / 2;
+      const plus = size * 0.15;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(2.5, size * 0.06);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - plus, cy);
+      ctx.lineTo(cx + plus, cy);
+      ctx.moveTo(cx, cy - plus);
+      ctx.lineTo(cx, cy + plus);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -477,59 +562,87 @@ export class BoardRenderer {
     const emptyCells = pending
       ? new Set(getEmptyDeployCells(state).map((pos) => keyOf(pos)))
       : null;
-    const expansionProgress = this.expandedFrom
-      ? progressBetween(now, this.expansionStart, 460, this.reducedMotion)
-      : 1;
-    const expansionScale = 0.72 + 0.28 * easeOutBack(clamp01(expansionProgress * 1.25));
     const pulse = 0.72 + 0.28 * Math.sin(now / 190);
+
+    if (this.expandedFrom) {
+      const oldGrid = this.expandedFrom;
+      const oldLayout = this.computeLayout(oldGrid);
+      const { dc, dr } = getExpansionShift(oldGrid, state.grid);
+      const zoomRaw = this.expansionZoomRaw(now);
+
+      // Phase 1: camera zooms out. Only the old cells are drawn, shrinking smoothly
+      // from their old framing into the subgrid they occupy in the new layout.
+      if (zoomRaw < 1) {
+        const zoomEase = easeOutCubic(zoomRaw);
+        for (let r = 0; r < oldGrid.rows; r += 1) {
+          for (let c = 0; c < oldGrid.cols; c += 1) {
+            const oldBox = tileBox({ c, r }, oldLayout);
+            const targetPos = { c: c + dc, r: r + dr };
+            const targetBox = tileBox(targetPos, layout);
+            const x = lerp(oldBox.x, targetBox.x, zoomEase);
+            const y = lerp(oldBox.y, targetBox.y, zoomEase);
+            const size = lerp(oldBox.size, targetBox.size, zoomEase);
+            const deploy = isDeployCell(state.grid, state.core.pos, targetPos);
+            const highlighted = emptyCells !== null && emptyCells.has(keyOf(targetPos));
+            this.paintCell(ctx, x, y, size, deploy, highlighted, pulse);
+          }
+        }
+        return;
+      }
+
+      // Phase 2: camera is in place. Old cells stay put; new outer cells pop in
+      // with a small stagger starting from the edge of the old board.
+      const popElapsed = now - this.expansionStart - EXPAND_ZOOM_MS;
+      const colMin = dc;
+      const colMax = dc + oldGrid.cols - 1;
+      const rowMin = dr;
+      const rowMax = dr + oldGrid.rows - 1;
+
+      for (let r = 0; r < state.grid.rows; r += 1) {
+        for (let c = 0; c < state.grid.cols; c += 1) {
+          const pos = { c, r };
+          const deploy = isDeployCell(state.grid, state.core.pos, pos);
+          const highlighted = emptyCells !== null && emptyCells.has(keyOf(pos));
+          const box = tileBox(pos, layout);
+          const isOld = c >= colMin && c <= colMax && r >= rowMin && r <= rowMax;
+          if (isOld) {
+            this.paintCell(ctx, box.x, box.y, box.size, deploy, highlighted, pulse);
+            continue;
+          }
+
+          const dx = c < colMin ? colMin - c : c > colMax ? c - colMax : 0;
+          const dy = r < rowMin ? rowMin - r : r > rowMax ? r - rowMax : 0;
+          const delay = Math.max(0, dx + dy - 1) * EXPAND_STAGGER_MS;
+          const p = this.reducedMotion ? 1 : clamp01((popElapsed - delay) / EXPAND_POP_MS);
+          if (p <= 0) {
+            continue;
+          }
+          const scale = 0.35 + 0.65 * easeOutBack(p);
+          const size = box.size * scale;
+          const cx = box.x + box.size / 2;
+          const cy = box.y + box.size / 2;
+          this.paintCell(
+            ctx,
+            cx - size / 2,
+            cy - size / 2,
+            size,
+            deploy,
+            highlighted,
+            pulse,
+            Math.min(1, p * 2),
+          );
+        }
+      }
+      return;
+    }
 
     for (let r = 0; r < state.grid.rows; r += 1) {
       for (let c = 0; c < state.grid.cols; c += 1) {
         const pos = { c, r };
         const deploy = isDeployCell(state.grid, state.core.pos, pos);
-        const key = keyOf(pos);
-        const highlighted = emptyCells !== null && emptyCells.has(key);
+        const highlighted = emptyCells !== null && emptyCells.has(keyOf(pos));
         const box = tileBox(pos, layout);
-        let x = box.x;
-        let y = box.y;
-        let size = box.size;
-        if (this.expandedFrom && expansionProgress < 1) {
-          const cx = box.x + box.size / 2;
-          const cy = box.y + box.size / 2;
-          size = box.size * expansionScale;
-          x = cx - size / 2;
-          y = cy - size / 2;
-        }
-        const radius = Math.max(6, size * 0.22);
-        roundedRectPath(ctx, x, y, size, size, radius);
-        ctx.fillStyle = highlighted
-          ? COLORS.mintSoft
-          : deploy
-            ? COLORS.deploy
-            : COLORS.cell;
-        ctx.fill();
-
-        if (highlighted) {
-          ctx.save();
-          ctx.globalAlpha = 0.75 + 0.25 * pulse;
-          roundedRectPath(ctx, x + 2.5, y + 2.5, size - 5, size - 5, Math.max(4, radius - 2));
-          ctx.strokeStyle = COLORS.card;
-          ctx.lineWidth = Math.max(2.5, size * 0.055);
-          ctx.stroke();
-          const cx = x + size / 2;
-          const cy = y + size / 2;
-          const plus = size * 0.15;
-          ctx.strokeStyle = COLORS.ink;
-          ctx.lineWidth = Math.max(2.5, size * 0.06);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(cx - plus, cy);
-          ctx.lineTo(cx + plus, cy);
-          ctx.moveTo(cx, cy - plus);
-          ctx.lineTo(cx, cy + plus);
-          ctx.stroke();
-          ctx.restore();
-        }
+        this.paintCell(ctx, box.x, box.y, box.size, deploy, highlighted, pulse);
       }
     }
   }
@@ -545,6 +658,11 @@ export class BoardRenderer {
       const enemy = state.enemies.find((candidate) => candidate.id === intent.enemyId);
       if (!enemy) {
         continue;
+      }
+      if (this.expandedFrom && this.prev && !this.prev.enemies.has(enemy.id)) {
+        if (this.expansionPopForCell(enemy.pos, state, now) <= 0.35) {
+          continue;
+        }
       }
       let target: Pos | null = intent.nextStep;
       let color: string = COLORS.inkSoft;
@@ -660,7 +778,9 @@ export class BoardRenderer {
       return to;
     }
     const from = cellCenter(prevPos, gridChanged ? oldLayout : layout);
-    const p = progressBetween(now, this.animStart, gridChanged ? 440 : duration, this.reducedMotion);
+    const p = gridChanged
+      ? progressBetween(now, this.expansionStart, EXPAND_ZOOM_MS, this.reducedMotion)
+      : progressBetween(now, this.animStart, duration, this.reducedMotion);
     const eased = easeOutCubic(p);
     return { x: lerp(from.x, to.x, eased), y: lerp(from.y, to.y, eased) };
   }
@@ -672,10 +792,11 @@ export class BoardRenderer {
     oldLayout: Layout,
     gridChanged: boolean,
     now: number,
+    tokenLayout: Layout,
   ): void {
     let center = cellCenter(state.core.pos, layout);
     if (this.prev && (gridChanged || !isSamePos(this.prev.corePos, state.core.pos))) {
-      center = this.entityCenter(this.prev.corePos, state.core.pos, layout, oldLayout, gridChanged, now, 440);
+      center = this.entityCenter(this.prev.corePos, state.core.pos, layout, oldLayout, gridChanged, now, 200);
     }
     let scale = 1;
     if (!this.reducedMotion && this.coreHitStart > 0) {
@@ -684,8 +805,8 @@ export class BoardRenderer {
         scale += 0.13 * Math.sin(t * Math.PI);
       }
     }
-    const size = layout.slot * 0.68 * scale;
-    const stroke = Math.max(2.2, layout.slot * 0.052);
+    const size = tokenLayout.slot * 0.68 * scale;
+    const stroke = Math.max(2.2, tokenLayout.slot * 0.052);
 
     ctx.save();
     heartPath(ctx, center.x, center.y, size);
@@ -696,7 +817,7 @@ export class BoardRenderer {
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    const eyeR = Math.max(1.7, layout.slot * 0.034);
+    const eyeR = Math.max(1.7, tokenLayout.slot * 0.034);
     ctx.fillStyle = COLORS.ink;
     ctx.beginPath();
     ctx.arc(center.x - size * 0.16, center.y - size * 0.05, eyeR, 0, Math.PI * 2);
@@ -704,7 +825,7 @@ export class BoardRenderer {
     ctx.fill();
 
     ctx.strokeStyle = COLORS.ink;
-    ctx.lineWidth = Math.max(1.8, layout.slot * 0.032);
+    ctx.lineWidth = Math.max(1.8, tokenLayout.slot * 0.032);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(center.x, center.y + size * 0.07, size * 0.13, 0.16 * Math.PI, 0.84 * Math.PI);
@@ -719,6 +840,7 @@ export class BoardRenderer {
     oldLayout: Layout,
     gridChanged: boolean,
     now: number,
+    tokenLayout: Layout,
   ): void {
     const drag = this.drag;
     const sorted = [...state.dice].sort(
@@ -753,10 +875,10 @@ export class BoardRenderer {
         scale = Math.max(scale, 1.07);
       }
 
-      this.drawDie(ctx, center.x + offsetX, center.y + offsetY, die.value, layout, scale, isDragged);
+      this.drawDie(ctx, center.x + offsetX, center.y + offsetY, die.value, tokenLayout, scale, isDragged);
 
       if (drag && drag.mergeTargets.some((target) => isSamePos(target, die.pos))) {
-        this.drawMergeRing(ctx, center.x, center.y, layout, now);
+        this.drawMergeRing(ctx, center.x, center.y, tokenLayout, now);
       }
     }
 
@@ -891,8 +1013,10 @@ export class BoardRenderer {
     gridChanged: boolean,
     intents: EnemyIntent[],
     now: number,
+    tokenLayout: Layout,
   ): void {
     const intentById = new Map(intents.map((intent) => [intent.enemyId, intent]));
+
     for (const enemy of state.enemies) {
       const prev = this.prev?.enemies.get(enemy.id);
       const isNew = this.prev !== null && prev === undefined;
@@ -904,15 +1028,24 @@ export class BoardRenderer {
       }
       let scale = 1;
       if (isNew) {
-        scale = popScale(now, this.animStart, 280, this.reducedMotion);
+        if (gridChanged) {
+          // Wave-spawned enemies wait for the camera zoom-out, then pop in with their new cells.
+          const pop = this.expansionPopForCell(enemy.pos, state, now);
+          if (pop <= 0) {
+            continue;
+          }
+          scale = 0.35 + 0.65 * easeOutBack(pop);
+        } else {
+          scale = popScale(now, this.animStart, 280, this.reducedMotion);
+        }
       } else if (this.prevValues.get(`enemy-${enemy.id}`) !== enemy.value) {
         scale = pulseScale(now, this.animStart, 240, 0.12, this.reducedMotion);
       }
 
-      this.drawEnemyBody(ctx, center.x, center.y, enemy.kind, enemy.value, layout, scale);
+      this.drawEnemyBody(ctx, center.x, center.y, enemy.kind, enemy.value, tokenLayout, scale);
       const intent = intentById.get(enemy.id);
       const urgent = enemy.countdown === 1 || intent?.actsNextAction === true;
-      this.drawCountdownChip(ctx, center.x, center.y, enemy.countdown, layout, now, urgent);
+      this.drawCountdownChip(ctx, center.x, center.y, enemy.countdown, tokenLayout, now, urgent);
     }
   }
 
@@ -1025,19 +1158,50 @@ export class BoardRenderer {
     ctx.restore();
   }
 
-  private drawGhosts(ctx: CanvasRenderingContext2D, now: number): void {
+  private drawGhosts(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    oldLayout: Layout,
+    gridChanged: boolean,
+    tokenLayout: Layout,
+    now: number,
+  ): void {
     this.ghosts = this.ghosts.filter((ghost) => now - ghost.start < ghost.duration);
     if (this.reducedMotion) {
       return;
     }
+    const zoomEase = gridChanged ? this.expansionZoomEase(now) : 1;
+    const shift =
+      gridChanged && this.expandedFrom
+        ? getExpansionShift(this.expandedFrom, state.grid)
+        : { dc: 0, dr: 0 };
+
     for (const ghost of this.ghosts) {
       const p = progressBetween(now, ghost.start, ghost.duration, false);
-      const ghostLayout = this.computeLayout(ghost.grid);
-      const from = cellCenter(ghost.fromPos, ghostLayout);
+      const ghostIsOldGrid =
+        gridChanged &&
+        this.expandedFrom !== null &&
+        ghost.grid.cols === this.expandedFrom.cols &&
+        ghost.grid.rows === this.expandedFrom.rows;
+      const ghostLayout = ghostIsOldGrid ? tokenLayout : this.computeLayout(ghost.grid);
+      const mapPos = (pos: Pos): { x: number; y: number } => {
+        if (!ghostIsOldGrid) {
+          return cellCenter(pos, this.computeLayout(ghost.grid));
+        }
+        const fromCell = cellCenter(pos, oldLayout);
+        const toCell = cellCenter(addPos(pos, { c: shift.dc, r: shift.dr }), layout);
+        return {
+          x: lerp(fromCell.x, toCell.x, zoomEase),
+          y: lerp(fromCell.y, toCell.y, zoomEase),
+        };
+      };
+
+      const from = mapPos(ghost.fromPos);
       let x = from.x;
       let y = from.y;
       if (ghost.toPos) {
-        const to = cellCenter(ghost.toPos, ghostLayout);
+        const to = mapPos(ghost.toPos);
         const eased = easeOutCubic(p);
         x = lerp(from.x, to.x, eased);
         y = lerp(from.y, to.y, eased);

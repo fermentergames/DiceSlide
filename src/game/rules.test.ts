@@ -23,7 +23,16 @@ function makeDie(id: number, pos: Pos, value: number): PlayerDie {
 
 function makeState(overrides: Partial<GameState> = {}): GameState {
   const base = createInitialState(13579);
-  return { ...base, dice: [], enemies: [], pendingRoll: null, ...overrides };
+  const grid = { ...GRID_PRESETS.small };
+  return {
+    ...base,
+    grid,
+    core: { pos: getCorePos(grid), hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+    dice: [],
+    enemies: [],
+    pendingRoll: null,
+    ...overrides,
+  };
 }
 
 const idleEnemy = (id = 900): Enemy => makeEnemy(id, { c: 0, r: 0 }, 3, 3, 3);
@@ -33,10 +42,10 @@ function eventTypes(events: GameEvent[]): string[] {
 }
 
 describe('setup and RNG', () => {
-  it('creates the small starting board with Wave 1 ready', () => {
+  it('creates the tiny 3x5 starting board with Wave 1 ready', () => {
     const state = createInitialState(123);
-    expect(state.grid).toEqual({ cols: 5, rows: 6 });
-    expect(state.core).toEqual({ pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp });
+    expect(state.grid).toEqual({ cols: 3, rows: 5 });
+    expect(state.core).toEqual({ pos: { c: 1, r: 4 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp });
     expect(state.enemies).toHaveLength(3);
     expect(state.energy).toBe(BALANCE.startingEnergy);
     expect(state.waveIndex).toBe(0);
@@ -657,16 +666,19 @@ describe('collisions and the Core', () => {
 });
 
 describe('waves, expansion, and victory', () => {
-  it('replaces the cleared wave, expands before Wave 3, and shifts friendly pieces', () => {
+  it('expands from 3x5 to 5x6 after Wave 1 and shifts friendly pieces', () => {
+    const tiny = { ...GRID_PRESETS.tiny };
     const state = makeState({
-      waveIndex: 1,
+      waveIndex: 0,
+      grid: tiny,
+      core: { pos: getCorePos(tiny), hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
       dice: [
-        makeDie(1, { c: 1, r: 4 }, 4),
-        makeDie(2, { c: 2, r: 4 }, 5),
-        makeDie(3, { c: 3, r: 4 }, 4),
-        makeDie(4, { c: 0, r: 5 }, 2),
+        makeDie(1, { c: 0, r: 3 }, 4),
+        makeDie(2, { c: 1, r: 3 }, 5),
+        makeDie(3, { c: 2, r: 3 }, 4),
+        makeDie(4, { c: 0, r: 4 }, 2),
       ],
-      enemies: [makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1)],
+      enemies: [makeEnemy(1, { c: 1, r: 2 }, 3, 1, 1)],
     });
 
     const result = dispatch(state, { type: 'wait' });
@@ -684,39 +696,38 @@ describe('waves, expansion, and victory', () => {
     expect(types.indexOf('arenaExpanded')).toBeLessThan(types.indexOf('waveSpawned'));
 
     expect(result.state.phase).toBe('playing');
-    expect(result.state.grid).toEqual({ cols: 7, rows: 8 });
-    expect(result.state.core.pos).toEqual({ c: 3, r: 7 });
-    expect(result.state.waveIndex).toBe(2);
+    expect(result.state.grid).toEqual({ cols: 5, rows: 6 });
+    expect(result.state.core.pos).toEqual({ c: 2, r: 5 });
+    expect(result.state.waveIndex).toBe(1);
     expect(result.state.dice).toEqual([
-      { id: 1, pos: { c: 2, r: 6 }, value: 4 },
-      { id: 2, pos: { c: 3, r: 6 }, value: 2 },
-      { id: 3, pos: { c: 4, r: 6 }, value: 4 },
-      { id: 4, pos: { c: 1, r: 7 }, value: 2 },
+      { id: 1, pos: { c: 1, r: 4 }, value: 4 },
+      { id: 2, pos: { c: 2, r: 4 }, value: 2 },
+      { id: 3, pos: { c: 3, r: 4 }, value: 4 },
+      { id: 4, pos: { c: 1, r: 5 }, value: 2 },
     ]);
-    expect(result.state.enemies).toHaveLength(WAVES[2]?.spawns.length ?? 0);
-    expect(result.state.enemies.some((enemy) => enemy.kind === 'brute')).toBe(true);
+    expect(result.state.enemies).toHaveLength(WAVES[1]?.spawns.length ?? 0);
     expect(result.state.core.hp).toBe(BALANCE.coreHp);
     expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
 
-    // Deploy zone expands with the arena: 7 * 2 - 1.
+    // Deploy zone expands with the arena: 5 * 2 - 1.
     const deployCells = getDeployCells(result.state.grid, result.state.core.pos);
-    expect(deployCells).toHaveLength(13);
+    expect(deployCells).toHaveLength(9);
     for (const pos of deployCells) {
-      expect(pos.r).toBeGreaterThanOrEqual(6);
+      expect(pos.r).toBeGreaterThanOrEqual(4);
     }
   });
 
-  it('wins after the final wave is cleared on the expanded board', () => {
+  it('wins after the final wave is cleared on the 5x6 board', () => {
     const state = makeState({
       waveIndex: 2,
-      grid: { ...GRID_PRESETS.large },
-      core: { pos: { c: 3, r: 7 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      grid: { ...GRID_PRESETS.small },
+      core: { pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
       dice: [
-        makeDie(1, { c: 2, r: 6 }, 4),
-        makeDie(2, { c: 3, r: 6 }, 5),
-        makeDie(3, { c: 4, r: 6 }, 4),
+        makeDie(1, { c: 1, r: 4 }, 4),
+        makeDie(2, { c: 2, r: 4 }, 5),
+        makeDie(3, { c: 3, r: 4 }, 4),
       ],
-      enemies: [makeEnemy(1, { c: 3, r: 5 }, 3, 1, 1)],
+      enemies: [makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1)],
     });
     const result = dispatch(state, { type: 'wait' });
     expect(result.state.enemies).toHaveLength(0);
@@ -727,9 +738,9 @@ describe('waves, expansion, and victory', () => {
     expect(dispatch(result.state, { type: 'rollDie' }).changed).toBe(false);
   });
 
-  it('spawns only the next wave when a wave clears without expansion', () => {
+  it('spawns only the next wave when Wave 2 clears without expansion', () => {
     const state = makeState({
-      waveIndex: 0,
+      waveIndex: 1,
       dice: [
         makeDie(1, { c: 1, r: 4 }, 4),
         makeDie(2, { c: 2, r: 4 }, 5),
@@ -739,8 +750,9 @@ describe('waves, expansion, and victory', () => {
     });
     const result = dispatch(state, { type: 'wait' });
     expect(result.state.grid).toEqual({ cols: 5, rows: 6 });
-    expect(result.state.waveIndex).toBe(1);
-    expect(result.state.enemies).toHaveLength(WAVES[1]?.spawns.length ?? 0);
+    expect(result.state.waveIndex).toBe(2);
+    expect(result.state.enemies).toHaveLength(WAVES[2]?.spawns.length ?? 0);
+    expect(result.state.enemies.some((enemy) => enemy.kind === 'brute')).toBe(true);
     expect(eventTypes(result.events)).toContain('waveCleared');
     expect(eventTypes(result.events)).not.toContain('arenaExpanded');
     expect(eventTypes(result.events)).toContain('waveSpawned');

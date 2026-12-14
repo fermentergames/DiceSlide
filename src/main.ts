@@ -4,7 +4,7 @@ import { Sfx } from './audio/sfx';
 import { createInitialState, dispatch } from './game/rules';
 import type { GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { WAVES } from './game/waves';
-import { BoardRenderer } from './view/boardRenderer';
+import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
 
@@ -25,7 +25,7 @@ function animationLockMs(events: GameEvent[]): number {
     return 140;
   }
   if (events.some((event) => event.type === 'arenaExpanded')) {
-    return 720;
+    return ARENA_EXPAND_ANIM_MS;
   }
   if (events.some((event) => event.type === 'victory' || event.type === 'defeat')) {
     return 560;
