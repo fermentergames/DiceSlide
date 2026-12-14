@@ -1156,8 +1156,16 @@ export class BoardRenderer {
     ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.95);
     ctx.stroke();
 
-    const badgeW = baseSize * (value >= 10 ? 0.6 : 0.44);
-    const badgeH = baseSize * 0.29;
+    const valueText = String(value);
+    const badgeH = baseSize * 0.34;
+    const iconH = badgeH * 0.76;
+    const iconW = iconH * 0.74;
+    const badgeFont = Math.max(9, badgeH * 0.68);
+    ctx.font = `600 ${badgeFont}px ${FONT}`;
+    const textWidth = ctx.measureText(valueText).width;
+    const padX = badgeH * 0.36;
+    const iconGap = badgeH * 0.24;
+    const badgeW = Math.max(baseSize * 0.44, padX * 2 + iconW + iconGap + textWidth);
     const badgeX = cx - badgeW / 2;
     const badgeY = cy + tile * 0.35 - badgeH / 2;
     roundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, badgeH * 0.45);
@@ -1167,12 +1175,41 @@ export class BoardRenderer {
     ctx.lineWidth = Math.max(1.6, layout.slot * 0.032);
     ctx.stroke();
 
+    const iconCx = badgeX + padX + iconW / 2;
+    const iconCy = badgeY + badgeH / 2;
+    const bladeHalf = iconH * 0.18;
+    const guardY = iconCy + iconH * 0.16;
+    ctx.save();
+    ctx.strokeStyle = COLORS.ink;
+    ctx.fillStyle = COLORS.sunny;
+    ctx.lineWidth = Math.max(1.1, layout.slot * 0.022);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(iconCx, iconCy - iconH * 0.5);
+    ctx.lineTo(iconCx + bladeHalf, iconCy - iconH * 0.18);
+    ctx.lineTo(iconCx + bladeHalf, guardY);
+    ctx.lineTo(iconCx - bladeHalf, guardY);
+    ctx.lineTo(iconCx - bladeHalf, iconCy - iconH * 0.18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(iconCx - iconH * 0.34, guardY);
+    ctx.lineTo(iconCx + iconH * 0.34, guardY);
+    ctx.moveTo(iconCx, guardY);
+    ctx.lineTo(iconCx, iconCy + iconH * 0.46);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(iconCx, iconCy + iconH * 0.47, Math.max(0.9, iconH * 0.09), 0, Math.PI * 2);
     ctx.fillStyle = COLORS.ink;
-    const badgeFont = Math.max(9, badgeH * 0.74);
-    ctx.font = `600 ${badgeFont}px ${FONT}`;
-    ctx.textAlign = 'center';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = COLORS.ink;
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(value), cx, badgeY + badgeH * 0.52);
+    ctx.fillText(valueText, badgeX + padX + iconW + iconGap, badgeY + badgeH * 0.54);
     ctx.restore();
   }
 
