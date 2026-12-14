@@ -30,7 +30,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 - **Deploy:** Press **Deploy** (costs 2 pips). A d6 rolls and its value is shown; tap any highlighted mint cell to place it. Placing completes your turn.
 - **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the deploy zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 pip.
-- **Merge:** Drag/swipe a die toward an **equal** orthogonally adjacent die. The destination die doubles in value; the source cell empties. Swiping toward an occupied, unequal, diagonal, or out-of-bounds cell does nothing. No free or multi-cell sliding.
+- **Merge:** Drag/swipe a die toward an **equal** orthogonally adjacent die. The destination die goes up by 1 (two 2s become a 3; two 6s become a 7); the source cell empties. Swiping toward an occupied, unequal, diagonal, or out-of-bounds cell does nothing. No free or multi-cell sliding.
 - **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 pip.
 - **Wait:** Skip your turn to gain 1 pip.
 - **Pips:** Start at 4, cap at 10, and gain +1 after every completed action (merge, move, attack, placement, or wait).

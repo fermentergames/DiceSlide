@@ -60,7 +60,7 @@ function chooseSafeMerge(state: GameState): GameAction | null {
       if (sourceGuard && !targetGuard) {
         continue;
       }
-      const score = pair.target.value * 2 + (targetGuard ? 200 : 0) - Math.abs(to.c - state.core.pos.c);
+      const score = pair.target.value + 1 + (targetGuard ? 200 : 0) - Math.abs(to.c - state.core.pos.c);
       if (score > bestScore) {
         bestScore = score;
         bestMerge = { type: 'swipeMerge', from: die.pos, to };

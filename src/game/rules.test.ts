@@ -161,16 +161,16 @@ describe('deploying and pips', () => {
 });
 
 describe('targeted swipe-merge', () => {
-  it('merges equal orthogonal neighbors into the destination and ticks the clock', () => {
+  it('merges equal orthogonal neighbors by +1 (2 + 2 -> 3) and ticks the clock', () => {
     const state = makeState({
-      dice: [makeDie(1, { c: 1, r: 4 }, 4), makeDie(2, { c: 2, r: 4 }, 4)],
+      dice: [makeDie(1, { c: 1, r: 4 }, 2), makeDie(2, { c: 2, r: 4 }, 2)],
       enemies: [idleEnemy()],
     });
     expect(getMergeHighlights(state, { c: 1, r: 4 })).toEqual([{ c: 2, r: 4 }]);
     const result = dispatch(state, { type: 'swipeMerge', from: { c: 1, r: 4 }, to: { c: 2, r: 4 } });
     expect(result.changed).toBe(true);
     expect(result.state.dice).toHaveLength(1);
-    expect(result.state.dice[0]).toMatchObject({ id: 2, pos: { c: 2, r: 4 }, value: 8 });
+    expect(result.state.dice[0]).toMatchObject({ id: 2, pos: { c: 2, r: 4 }, value: 3 });
     expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
     expect(result.state.actionsTaken).toBe(1);
     expect(result.state.enemies[0]?.countdown).toBe(2);
@@ -179,12 +179,12 @@ describe('targeted swipe-merge', () => {
 
   it('merges vertically and lets the swipe direction choose the destination', () => {
     const state = makeState({
-      dice: [makeDie(1, { c: 1, r: 4 }, 3), makeDie(2, { c: 1, r: 5 }, 3)],
+      dice: [makeDie(1, { c: 1, r: 4 }, 6), makeDie(2, { c: 1, r: 5 }, 6)],
       enemies: [idleEnemy()],
     });
     const result = dispatch(state, { type: 'swipeMerge', from: { c: 1, r: 4 }, to: { c: 1, r: 5 } });
     expect(result.changed).toBe(true);
-    expect(result.state.dice).toEqual([{ id: 2, pos: { c: 1, r: 5 }, value: 6 }]);
+    expect(result.state.dice).toEqual([{ id: 2, pos: { c: 1, r: 5 }, value: 7 }]);
   });
 
   it('rejects unequal, diagonal, distant, empty, and pending-roll merges without ticking', () => {

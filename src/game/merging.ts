@@ -6,6 +6,11 @@ export interface MergePair {
   target: PlayerDie;
 }
 
+/** Merging two equal dice steps the value up by one (2 + 2 -> 3). */
+export function getMergedValue(value: number): number {
+  return value + 1;
+}
+
 /** Returns the pair when a targeted swipe-merge is legal, otherwise null. */
 export function findMergePair(state: GameState, from: Pos, to: Pos): MergePair | null {
   if (state.phase !== 'playing' || state.pendingRoll !== null) {

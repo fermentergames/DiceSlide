@@ -1,7 +1,7 @@
 import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
 import { findAttackPair } from './combat';
 import { expandArena, findDieAt, findEnemyAt, getCorePos, isSamePos, keyOf } from './grid';
-import { findMergePair } from './merging';
+import { findMergePair, getMergedValue } from './merging';
 import { canMoveDie } from './movement';
 import { computeDistanceField, nextStep } from './pathing';
 import { rollDie } from './rng';
@@ -341,7 +341,7 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
     return unchanged(state);
   }
 
-  const mergedValue = source.value + target.value;
+  const mergedValue = getMergedValue(source.value);
   next.dice = next.dice.filter((die) => die.id !== source.id);
   target.value = mergedValue;
 
