@@ -8,7 +8,7 @@ export interface GridSize {
   rows: number;
 }
 
-export type GridPresetName = 'tiny' | 'small';
+export type GridPresetName = 'tiny' | 'small' | 'large';
 
 export interface PlayerDie {
   id: number;

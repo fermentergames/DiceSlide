@@ -31,4 +31,5 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
 export const GRID_PRESETS: Record<GridPresetName, GridSize> = {
   tiny: { cols: 3, rows: 5 },
   small: { cols: 5, rows: 6 },
+  large: { cols: 7, rows: 8 },
 };

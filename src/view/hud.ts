@@ -256,7 +256,7 @@ export class Hud {
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
       ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),
       ruleItem('Enemy AI:', 'Grunt and Brute enemies hunt the nearest dice they would strictly beat before heading for the Core. Runners stay focused on the Core.'),
-      ruleItem('Goal:', 'clear all three waves. The board grows before Wave 2. Merging, moving, attacking, placing, and waiting each earn 1 energy.'),
+      ruleItem('Goal:', 'clear all three waves. The board grows before Wave 2 and again before Wave 3. Merging, moving, attacking, placing, and waiting each earn 1 energy.'),
     );
     this.showModal({
       title: 'How to play',

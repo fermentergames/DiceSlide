@@ -804,17 +804,17 @@ describe('waves, expansion, and victory', () => {
     }
   });
 
-  it('wins after the final wave is cleared on the 5x6 board', () => {
+  it('wins after the final wave is cleared on the 7x8 board', () => {
     const state = makeState({
       waveIndex: 2,
-      grid: { ...GRID_PRESETS.small },
-      core: { pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      grid: { ...GRID_PRESETS.large },
+      core: { pos: { c: 3, r: 7 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
       dice: [
-        makeDie(1, { c: 1, r: 4 }, 4),
-        makeDie(2, { c: 2, r: 4 }, 5),
-        makeDie(3, { c: 3, r: 4 }, 4),
+        makeDie(1, { c: 2, r: 6 }, 4),
+        makeDie(2, { c: 3, r: 6 }, 5),
+        makeDie(3, { c: 4, r: 6 }, 4),
       ],
-      enemies: [makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1)],
+      enemies: [makeEnemy(1, { c: 3, r: 5 }, 3, 1, 1)],
     });
     const result = dispatch(state, { type: 'wait' });
     expect(result.state.enemies).toHaveLength(0);
@@ -825,7 +825,7 @@ describe('waves, expansion, and victory', () => {
     expect(dispatch(result.state, { type: 'rollDie' }).changed).toBe(false);
   });
 
-  it('spawns only the next wave when Wave 2 clears without expansion', () => {
+  it('expands from 5x6 to 7x8 after Wave 2 and shifts friendly pieces', () => {
     const state = makeState({
       waveIndex: 1,
       dice: [
@@ -836,12 +836,34 @@ describe('waves, expansion, and victory', () => {
       enemies: [makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1)],
     });
     const result = dispatch(state, { type: 'wait' });
-    expect(result.state.grid).toEqual({ cols: 5, rows: 6 });
+    const types = eventTypes(result.events);
+    expect(types).toEqual(
+      expect.arrayContaining([
+        'battle',
+        'waveCleared',
+        'arenaExpanded',
+        'waveSpawned',
+        'enemySpawned',
+      ]),
+    );
+    expect(types.indexOf('waveCleared')).toBeLessThan(types.indexOf('arenaExpanded'));
+    expect(types.indexOf('arenaExpanded')).toBeLessThan(types.indexOf('waveSpawned'));
+    expect(result.state.grid).toEqual({ cols: 7, rows: 8 });
+    expect(result.state.core.pos).toEqual({ c: 3, r: 7 });
     expect(result.state.waveIndex).toBe(2);
+    expect(result.state.dice).toEqual([
+      { id: 1, pos: { c: 2, r: 6 }, value: 4 },
+      { id: 2, pos: { c: 3, r: 6 }, value: 2 },
+      { id: 3, pos: { c: 4, r: 6 }, value: 4 },
+    ]);
     expect(result.state.enemies).toHaveLength(WAVES[2]?.spawns.length ?? 0);
     expect(result.state.enemies.some((enemy) => enemy.kind === 'brute')).toBe(true);
-    expect(eventTypes(result.events)).toContain('waveCleared');
-    expect(eventTypes(result.events)).not.toContain('arenaExpanded');
-    expect(eventTypes(result.events)).toContain('waveSpawned');
+
+    // Deploy zone expands with the arena: 7 * 2 - 1.
+    const deployCells = getDeployCells(result.state.grid, result.state.core.pos);
+    expect(deployCells).toHaveLength(13);
+    for (const pos of deployCells) {
+      expect(pos.r).toBeGreaterThanOrEqual(6);
+    }
   });
 });

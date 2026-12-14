@@ -14,7 +14,7 @@ import { clamp01, easeOutBack, easeOutCubic, lerp, progressBetween } from './twe
 const EXPAND_ZOOM_MS = 360;
 const EXPAND_POP_MS = 280;
 const EXPAND_STAGGER_MS = 60;
-export const ARENA_EXPAND_ANIM_MS = 760;
+export const ARENA_EXPAND_ANIM_MS = 840;
 
 interface Layout {
   originX: number;

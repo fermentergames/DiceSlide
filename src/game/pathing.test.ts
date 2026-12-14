@@ -93,6 +93,18 @@ describe('pathfinding', () => {
     expect(distanceToCore(state, { c: 1, r: 0 })).toBe(4);
   });
 
+  it('works on the expanded 7x8 grid', () => {
+    const grid = { ...GRID_PRESETS.large };
+    const core = getCorePos(grid);
+    expect(core).toEqual({ c: 3, r: 7 });
+    const state = makeState({
+      grid,
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      enemies: [makeEnemy(1, { c: 3, r: 0 }, 3, 2)],
+    });
+    expect(nextStep(state, { c: 3, r: 0 })).toEqual({ c: 3, r: 1 });
+  });
+
   it('lets hunter enemies step toward strictly weaker dice instead of the Core', () => {
     const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1)] });
     const grunt = makeEnemy(1, { c: 0, r: 0 }, 2, 2, 2, 'grunt');

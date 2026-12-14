@@ -49,8 +49,9 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 ### Battlefield
 
 - **Wave 1:** 3×5 grid, Core at bottom-center, deploy zone is the bottom two rows minus the Core (5 cells).
-- **Waves 2–3:** clearing Wave 1 grows the arena to 5×6 (adds a column on each side and one row on top), expanding the deploy zone to 9 cells. Existing dice and the Core keep their relative positions.
-- **Expansion animation:** the old board and tokens first zoom out into their new framing; once the camera settles, the new outer cells pop in with a slight stagger, followed by the Wave 2 enemies.
+- **Wave 2:** clearing Wave 1 grows the arena to 5×6 (adds a column on each side and one row on top), expanding the deploy zone to 9 cells. Existing dice and the Core keep their relative positions.
+- **Wave 3:** clearing Wave 2 grows the arena again to 7×8 (adds a column on each side and two rows on top), expanding the deploy zone to 13 cells. Existing dice and the Core keep their relative positions.
+- **Expansion animation:** the old board and tokens first zoom out into their new framing; once the camera settles, the new outer cells pop in with a slight stagger, followed by the next wave's enemies.
 - Enemies spawn on edge cells outside the deploy zone, from the top and upper sides.
 
 ### Enemy roster and waves
@@ -63,9 +64,9 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 Hunters (Grunts and Brutes) choose the nearest player die they would **strictly beat** (enemy value > die value) and path directly toward it, even when the Core is closer. If no beatable die exists, they fall back to their Core route. Enemy and die values change through combat, so what each hunter can beat updates dynamically. Runners ignore prey and beeline for the Core.
 
-- **Wave 1 (3×5):** 3 Grunts. Clearing it triggers the expansion.
-- **Wave 2 (5×6):** 4 Grunts + 2 Runners.
-- **Wave 3 (5×6):** 4 Grunts + 2 Runners + 1 Brute.
+- **Wave 1 (3×5):** 3 Grunts. Clearing it triggers the expansion to 5×6.
+- **Wave 2 (5×6):** 4 Grunts + 2 Runners. Clearing it triggers the expansion to 7×8.
+- **Wave 3 (7×8):** 4 Grunts + 2 Runners + 1 Brute.
 
 The wave layouts live in [src/game/waves.ts](./src/game/waves.ts); every spawn must be an edge cell outside the deploy zone (a test enforces this).
 
