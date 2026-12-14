@@ -736,12 +736,16 @@ export class BoardRenderer {
       ctx.globalAlpha = alpha * breathe;
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.lineWidth = Math.max(2.2, layout.slot * widthFactor);
+      const lineWidth = Math.max(2.2, layout.slot * widthFactor);
+      ctx.lineWidth = lineWidth;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      // Stop the round-capped shaft inside the arrowhead so it cannot poke past the tip.
+      const shaftLength = Math.hypot(ex - sx, ey - sy);
+      const shaftTrim = Math.min(lineWidth * 0.95, shaftLength * 0.45);
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.lineTo(ex, ey);
+      ctx.lineTo(ex - ux * shaftTrim, ey - uy * shaftTrim);
       ctx.stroke();
       const head = layout.slot * 0.115;
       const angle = Math.atan2(uy, ux);
