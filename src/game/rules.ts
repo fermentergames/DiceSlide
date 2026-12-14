@@ -1,0 +1,397 @@
+import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
+import { expandArena, findDieAt, findEnemyAt, getCorePos, isSamePos, keyOf } from './grid';
+import { findMergePair } from './merging';
+import { canMoveDie } from './movement';
+import { computeDistanceField, nextStep } from './pathing';
+import { rollDie } from './rng';
+import { canRoll, isValidPlacementCell } from './supply';
+import type {
+  Enemy,
+  GameAction,
+  GameEvent,
+  GameState,
+  PlayerDie,
+  Pos,
+  ReducerResult,
+  WaveDef,
+} from './types';
+import { getFinalWaveIndex, getWave } from './waves';
+
+function unchanged(state: GameState): ReducerResult {
+  return { state, events: [], changed: false };
+}
+
+function removeEnemyById(state: GameState, enemyId: number): void {
+  state.enemies = state.enemies.filter((enemy) => enemy.id !== enemyId);
+}
+
+function removeDieById(state: GameState, dieId: number): void {
+  state.dice = state.dice.filter((die) => die.id !== dieId);
+}
+
+function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
+  events.push({ type: 'waveSpawned', waveIndex: state.waveIndex });
+  for (const spawn of wave.spawns) {
+    const stats = ENEMY_STATS[spawn.kind];
+    const enemy: Enemy = {
+      id: state.nextId,
+      kind: spawn.kind,
+      pos: { ...spawn.pos },
+      value: stats.value,
+      speed: stats.speed,
+      countdown: stats.speed,
+    };
+    state.nextId += 1;
+    state.enemies.push(enemy);
+    events.push({
+      type: 'enemySpawned',
+      enemyId: enemy.id,
+      kind: enemy.kind,
+      pos: { ...enemy.pos },
+      value: enemy.value,
+    });
+  }
+}
+
+export function createInitialState(seed: number = BALANCE.startingSeed): GameState {
+  const normalizedSeed = seed >>> 0;
+  const wave = getWave(0);
+  const grid = { ...GRID_PRESETS[wave.grid] };
+  const corePos = getCorePos(grid);
+  const state: GameState = {
+    seed: normalizedSeed,
+    rngState: normalizedSeed,
+    nextId: 1,
+    grid,
+    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+    dice: [],
+    enemies: [],
+    pips: BALANCE.startingPips,
+    pendingRoll: null,
+    actionsTaken: 0,
+    waveIndex: 0,
+    phase: 'playing',
+  };
+  spawnWave(state, wave, []);
+  return state;
+}
+
+function resolveBattle(state: GameState, enemy: Enemy, die: PlayerDie, events: GameEvent[]): void {
+  const enemyValue = enemy.value;
+  const dieValue = die.value;
+  const enemyPos: Pos = { ...enemy.pos };
+  const diePos: Pos = { ...die.pos };
+
+  if (enemyValue > dieValue) {
+    const remaining = enemyValue - dieValue;
+    enemy.value = remaining;
+    enemy.pos = { ...diePos };
+    removeDieById(state, die.id);
+    events.push({
+      type: 'battle',
+      enemyId: enemy.id,
+      enemyPos,
+      enemyValue,
+      enemyAfter: remaining,
+      enemyTo: diePos,
+      dieId: die.id,
+      diePos,
+      dieValue,
+      dieAfter: 0,
+      outcome: 'enemyWins',
+    });
+    return;
+  }
+
+  if (enemyValue < dieValue) {
+    const remaining = dieValue - enemyValue;
+    die.value = remaining;
+    removeEnemyById(state, enemy.id);
+    events.push({
+      type: 'battle',
+      enemyId: enemy.id,
+      enemyPos,
+      enemyValue,
+      enemyAfter: 0,
+      enemyTo: null,
+      dieId: die.id,
+      diePos,
+      dieValue,
+      dieAfter: remaining,
+      outcome: 'dieWins',
+    });
+    return;
+  }
+
+  removeDieById(state, die.id);
+  removeEnemyById(state, enemy.id);
+  events.push({
+    type: 'battle',
+    enemyId: enemy.id,
+    enemyPos,
+    enemyValue,
+    enemyAfter: 0,
+    enemyTo: null,
+    dieId: die.id,
+    diePos,
+    dieValue,
+    dieAfter: 0,
+    outcome: 'tie',
+  });
+}
+
+function advanceAfterClear(state: GameState, events: GameEvent[]): void {
+  const clearedIndex = state.waveIndex;
+  events.push({ type: 'waveCleared', waveIndex: clearedIndex });
+
+  const nextIndex = clearedIndex + 1;
+  if (nextIndex > getFinalWaveIndex()) {
+    state.phase = 'victory';
+    events.push({ type: 'victory' });
+    return;
+  }
+
+  const clearedWave = getWave(clearedIndex);
+  const nextWave = getWave(nextIndex);
+  state.waveIndex = nextIndex;
+
+  if (clearedWave.expandAfterClear) {
+    const targetGrid = GRID_PRESETS[nextWave.grid];
+    if (targetGrid.cols !== state.grid.cols || targetGrid.rows !== state.grid.rows) {
+      const { dc, dr } = expandArena(state, targetGrid);
+      events.push({
+        type: 'arenaExpanded',
+        grid: { ...state.grid },
+        shiftCols: dc,
+        shiftRows: dr,
+      });
+    }
+  }
+
+  spawnWave(state, nextWave, events);
+}
+
+/**
+ * Runs one enemy phase in place: ticks every countdown, moves due enemies in
+ * deterministic order, resolves battles and Core hits, then advances waves.
+ */
+export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
+  if (state.phase !== 'playing' || state.enemies.length === 0) {
+    return;
+  }
+
+  for (const enemy of state.enemies) {
+    enemy.countdown = Math.max(0, enemy.countdown - 1);
+  }
+
+  const field = computeDistanceField(state);
+  const distanceOf = (pos: Pos): number =>
+    field.get(keyOf(pos)) ?? Number.POSITIVE_INFINITY;
+  const due = state.enemies
+    .filter((enemy) => enemy.countdown === 0)
+    .sort((a, b) => distanceOf(a.pos) - distanceOf(b.pos) || a.id - b.id);
+
+  for (const enemy of due) {
+    if (state.phase !== 'playing') {
+      break;
+    }
+    if (!state.enemies.some((candidate) => candidate.id === enemy.id)) {
+      continue;
+    }
+
+    const target = nextStep(state, enemy.pos);
+    if (!target) {
+      continue;
+    }
+
+    if (isSamePos(target, state.core.pos)) {
+      const amount = enemy.value;
+      state.core.hp = Math.max(0, state.core.hp - amount);
+      removeEnemyById(state, enemy.id);
+      events.push({
+        type: 'coreDamaged',
+        enemyId: enemy.id,
+        enemyPos: { ...enemy.pos },
+        amount,
+        hp: state.core.hp,
+      });
+      if (state.core.hp <= 0) {
+        state.phase = 'defeat';
+        events.push({ type: 'defeat' });
+        break;
+      }
+      continue;
+    }
+
+    const targetDie = findDieAt(state.dice, target);
+    if (targetDie) {
+      resolveBattle(state, enemy, targetDie, events);
+      if (state.enemies.some((candidate) => candidate.id === enemy.id)) {
+        enemy.countdown = enemy.speed;
+      }
+      continue;
+    }
+
+    const blockingEnemy = findEnemyAt(state.enemies, target);
+    if (blockingEnemy && blockingEnemy.id !== enemy.id) {
+      enemy.countdown = enemy.speed;
+      events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+      continue;
+    }
+
+    const from: Pos = { ...enemy.pos };
+    enemy.pos = { ...target };
+    enemy.countdown = enemy.speed;
+    events.push({
+      type: 'enemyMoved',
+      enemyId: enemy.id,
+      from,
+      to: { ...target },
+      value: enemy.value,
+    });
+  }
+
+  if (state.phase !== 'playing') {
+    return;
+  }
+  if (state.enemies.length === 0) {
+    advanceAfterClear(state, events);
+  }
+}
+
+function completeAction(state: GameState, events: GameEvent[]): void {
+  state.actionsTaken += 1;
+  state.pips = Math.min(BALANCE.maxPips, state.pips + BALANCE.pipPerAction);
+  runEnemyPhase(state, events);
+}
+
+function handleRollDie(state: GameState): ReducerResult {
+  if (!canRoll(state)) {
+    return unchanged(state);
+  }
+  const next = structuredClone(state);
+  next.pips -= BALANCE.deployCost;
+  const roll = rollDie(next.rngState);
+  next.rngState = roll.state;
+  next.pendingRoll = { value: roll.value };
+  return {
+    state: next,
+    events: [{ type: 'dieRolled', value: roll.value }],
+    changed: true,
+  };
+}
+
+function handlePlaceRolledDie(state: GameState, pos: Pos): ReducerResult {
+  if (state.pendingRoll === null || !isValidPlacementCell(state, pos)) {
+    return unchanged(state);
+  }
+  const value = state.pendingRoll.value;
+  const next = structuredClone(state);
+  next.pendingRoll = null;
+  const die: PlayerDie = {
+    id: next.nextId,
+    pos: { ...pos },
+    value,
+  };
+  next.nextId += 1;
+  next.dice.push(die);
+  const events: GameEvent[] = [
+    { type: 'diePlaced', dieId: die.id, pos: { ...die.pos }, value: die.value },
+  ];
+  completeAction(next, events);
+  return { state: next, events, changed: true };
+}
+
+function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
+  const pair = findMergePair(state, from, to);
+  if (!pair) {
+    return unchanged(state);
+  }
+
+  const next = structuredClone(state);
+  const source = findDieAt(next.dice, pair.source.pos);
+  const target = findDieAt(next.dice, pair.target.pos);
+  if (!source || !target) {
+    return unchanged(state);
+  }
+
+  const mergedValue = source.value + target.value;
+  next.dice = next.dice.filter((die) => die.id !== source.id);
+  target.value = mergedValue;
+
+  const events: GameEvent[] = [
+    {
+      type: 'diceMerged',
+      survivorId: target.id,
+      sourceId: source.id,
+      from: { ...source.pos },
+      to: { ...target.pos },
+      value: mergedValue,
+    },
+  ];
+  completeAction(next, events);
+  return { state: next, events, changed: true };
+}
+
+function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
+  if (!canMoveDie(state, from, to)) {
+    return unchanged(state);
+  }
+
+  const next = structuredClone(state);
+  const die = findDieAt(next.dice, from);
+  if (!die) {
+    return unchanged(state);
+  }
+  const fromPos: Pos = { ...die.pos };
+  die.pos = { ...to };
+
+  const events: GameEvent[] = [
+    {
+      type: 'dieMoved',
+      dieId: die.id,
+      from: fromPos,
+      to: { ...to },
+      value: die.value,
+    },
+  ];
+  completeAction(next, events);
+  return { state: next, events, changed: true };
+}
+
+function handleWait(state: GameState): ReducerResult {
+  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+    return unchanged(state);
+  }
+  const next = structuredClone(state);
+  const events: GameEvent[] = [];
+  completeAction(next, events);
+  return { state: next, events, changed: true };
+}
+
+export function dispatch(state: GameState, action: GameAction): ReducerResult {
+  if (state.phase !== 'playing' && action.type !== 'wait') {
+    return unchanged(state);
+  }
+
+  switch (action.type) {
+    case 'rollDie':
+      return handleRollDie(state);
+    case 'placeRolledDie':
+      return handlePlaceRolledDie(state, action.pos);
+    case 'swipeMerge':
+      return handleSwipeMerge(state, action.from, action.to);
+    case 'moveDie':
+      return handleMoveDie(state, action.from, action.to);
+    case 'wait':
+      return handleWait(state);
+  }
+}
+
+/** Pure simulation of the next action's enemy phase, used for intent previews. */
+export function simulateNextEnemyPhase(state: GameState): GameEvent[] {
+  const clone = structuredClone(state);
+  const events: GameEvent[] = [];
+  runEnemyPhase(clone, events);
+  return events;
+}

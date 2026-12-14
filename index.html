@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#FFF7EA" />
+    <meta
+      name="description"
+      content="DiceSlide — merge dice, defend your Core, and hold off three waves of friendly monsters."
+    />
+    <title>DiceSlide</title>
+  </head>
+  <body>
+    <div id="app" class="app">
+      <header class="topbar">
+        <div class="brand" aria-label="DiceSlide">
+          <svg class="brand-die" viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="3" y="3" width="26" height="26" rx="8" fill="#FFFDF8" stroke="#24324A" stroke-width="2.5" />
+            <circle cx="11" cy="11" r="2.2" fill="#24324A" />
+            <circle cx="16" cy="16" r="2.2" fill="#24324A" />
+            <circle cx="21" cy="21" r="2.2" fill="#24324A" />
+          </svg>
+          <span>DiceSlide</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="help-btn" class="icon-btn" type="button" aria-label="How to play" title="How to play">
+            <span aria-hidden="true" class="icon-question">?</span>
+          </button>
+          <button
+            id="sound-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="Mute sound"
+            aria-pressed="false"
+            title="Mute sound"
+          >
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" />
+              <path class="sound-wave" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 7a7.2 7.2 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+              <path class="sound-slash" d="M4.5 4.5l15 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button id="restart-btn" class="icon-btn" type="button" aria-label="Restart run" title="Restart run">
+            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+              <path d="M19 4.5V9h-4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="hud" aria-label="Game status">
+        <div class="stat stat-core">
+          <span class="stat-label">Core</span>
+          <div class="stat-row">
+            <div class="hp-bar" role="presentation">
+              <span id="hp-fill" class="hp-fill"></span>
+            </div>
+            <span id="hp-value" class="stat-value">10</span>
+          </div>
+        </div>
+        <div class="stat stat-wave">
+          <span class="stat-label">Wave</span>
+          <div class="stat-row">
+            <span id="wave-value" class="stat-value">1 / 3</span>
+            <span id="actions-value" class="stat-sub">0 turns</span>
+          </div>
+        </div>
+        <div class="stat stat-pips">
+          <span class="stat-label">Pips</span>
+          <div class="stat-row">
+            <span class="pip-dot" aria-hidden="true"></span>
+            <span id="pips-value" class="stat-value">4</span>
+          </div>
+        </div>
+      </section>
+
+      <main class="board-wrap" id="board-wrap">
+        <canvas
+          id="board"
+          aria-label="DiceSlide board. Drag a die toward an equal adjacent die to merge."
+        ></canvas>
+        <div id="banner" class="banner" aria-live="polite"></div>
+      </main>
+
+      <footer class="controls">
+        <button id="deploy-btn" class="btn btn-primary" type="button">
+          <span class="btn-main" id="deploy-main">Deploy</span>
+          <span class="btn-sub" id="deploy-sub">2 pips · roll a die</span>
+        </button>
+        <button id="wait-btn" class="btn btn-secondary" type="button">
+          <span class="btn-main">Wait</span>
+          <span class="btn-sub">+1 pip</span>
+        </button>
+      </footer>
+
+      <p class="tip" id="tip">
+        Drag equal dice together to merge, or into an empty cell to move one step.
+      </p>
+    </div>
+
+    <div id="modal" class="modal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <h2 id="modal-title" class="modal-title"></h2>
+        <div id="modal-body" class="modal-body"></div>
+        <div id="modal-actions" class="modal-actions"></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

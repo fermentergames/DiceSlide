@@ -1,0 +1,576 @@
+import { describe, expect, it } from 'vitest';
+import { BALANCE, GRID_PRESETS } from './balance';
+import { getCorePos, getDeployCells } from './grid';
+import { rollDie } from './rng';
+import { createInitialState, dispatch } from './rules';
+import { getEnemyIntents, getMergeHighlights, getValidMoveTargets } from './selectors';
+import { getEmptyDeployCells, getRollAvailability } from './supply';
+import type { Enemy, GameEvent, GameState, PlayerDie, Pos } from './types';
+import { WAVES } from './waves';
+
+function makeEnemy(id: number, pos: Pos, value = 3, speed = 2, countdown = speed): Enemy {
+  return { id, kind: 'grunt', pos, value, speed, countdown };
+}
+
+function makeDie(id: number, pos: Pos, value: number): PlayerDie {
+  return { id, pos, value };
+}
+
+function makeState(overrides: Partial<GameState> = {}): GameState {
+  const base = createInitialState(13579);
+  return { ...base, dice: [], enemies: [], pendingRoll: null, ...overrides };
+}
+
+const idleEnemy = (id = 900): Enemy => makeEnemy(id, { c: 0, r: 0 }, 3, 3, 3);
+
+function eventTypes(events: GameEvent[]): string[] {
+  return events.map((event) => event.type);
+}
+
+describe('setup and RNG', () => {
+  it('creates the small starting board with Wave 1 ready', () => {
+    const state = createInitialState(123);
+    expect(state.grid).toEqual({ cols: 5, rows: 6 });
+    expect(state.core).toEqual({ pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp });
+    expect(state.enemies).toHaveLength(3);
+    expect(state.pips).toBe(BALANCE.startingPips);
+    expect(state.waveIndex).toBe(0);
+    expect(state.phase).toBe('playing');
+  });
+
+  it('produces deterministic d6 rolls in range', () => {
+    const a = rollDie(12345);
+    const b = rollDie(12345);
+    expect(a).toEqual(b);
+    expect(a.value).toBeGreaterThanOrEqual(1);
+    expect(a.value).toBeLessThanOrEqual(6);
+    const values = new Set<number>();
+    let cursor = 12345;
+    for (let i = 0; i < 200; i += 1) {
+      const roll = rollDie(cursor);
+      cursor = roll.state;
+      values.add(roll.value);
+    }
+    expect([...values].sort()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('keeps every wave spawn on an edge outside the deploy zone and unique', () => {
+    for (const wave of WAVES) {
+      const grid = GRID_PRESETS[wave.grid];
+      const core = getCorePos(grid);
+      const deployKeys = new Set(getDeployCells(grid, core).map((pos) => `${pos.c},${pos.r}`));
+      const spawnKeys = new Set<string>();
+      for (const spawn of wave.spawns) {
+        const { c, r } = spawn.pos;
+        const edge = c === 0 || c === grid.cols - 1 || r === 0 || r === grid.rows - 1;
+        expect(edge, `${wave.label} spawn ${c},${r} should be on an edge`).toBe(true);
+        expect(deployKeys.has(`${c},${r}`), `${wave.label} spawn ${c},${r} in deploy zone`).toBe(false);
+        expect(spawnKeys.has(`${c},${r}`), `${wave.label} duplicate spawn`).toBe(false);
+        spawnKeys.add(`${c},${r}`);
+      }
+    }
+  });
+});
+
+describe('deploying and pips', () => {
+  it('rolls first without ticking the clock, then places and ticks once', () => {
+    const state = makeState({ enemies: [idleEnemy()] });
+    const rolled = dispatch(state, { type: 'rollDie' });
+    expect(rolled.changed).toBe(true);
+    expect(rolled.state.pips).toBe(BALANCE.startingPips - BALANCE.deployCost);
+    expect(rolled.state.pendingRoll?.value).toBeGreaterThanOrEqual(1);
+    expect(rolled.state.pendingRoll?.value).toBeLessThanOrEqual(6);
+    expect(rolled.state.actionsTaken).toBe(0);
+    expect(rolled.state.enemies[0]?.countdown).toBe(3);
+
+    const placed = dispatch(rolled.state, { type: 'placeRolledDie', pos: { c: 0, r: 4 } });
+    expect(placed.changed).toBe(true);
+    expect(placed.state.pendingRoll).toBeNull();
+    expect(placed.state.dice).toHaveLength(1);
+    expect(placed.state.dice[0]?.value).toBe(rolled.state.pendingRoll?.value);
+    expect(placed.state.pips).toBe(BALANCE.startingPips - BALANCE.deployCost + BALANCE.pipPerAction);
+    expect(placed.state.actionsTaken).toBe(1);
+    expect(placed.state.enemies[0]?.countdown).toBe(2);
+  });
+
+  it('rejects bad placement cells and never ticks the clock for invalid input', () => {
+    const rolled = dispatch(makeState({ enemies: [idleEnemy()] }), { type: 'rollDie' });
+    const before = structuredClone(rolled.state);
+    for (const pos of [
+      { c: 2, r: 5 }, // Core
+      { c: 0, r: 3 }, // outside deploy zone
+      { c: 9, r: 9 }, // out of bounds
+      { c: 0, r: 4 }, // occupied below
+    ]) {
+      if (pos.c === 0 && pos.r === 4) {
+        rolled.state.dice.push(makeDie(50, pos, 2));
+      }
+      const result = dispatch(rolled.state, { type: 'placeRolledDie', pos });
+      expect(result.changed).toBe(false);
+      expect(result.state).toBe(rolled.state);
+      expect(result.state.actionsTaken).toBe(before.actionsTaken);
+      expect(result.state.enemies[0]?.countdown).toBe(before.enemies[0]?.countdown);
+    }
+  });
+
+  it('will not place onto a cell occupied by an enemy', () => {
+    const state = makeState({
+      enemies: [idleEnemy(1)],
+      pendingRoll: { value: 4 },
+    });
+    state.enemies[0]!.pos = { c: 0, r: 4 };
+    const result = dispatch(state, { type: 'placeRolledDie', pos: { c: 0, r: 4 } });
+    expect(result.changed).toBe(false);
+  });
+
+  it('blocks rolling without pips, with a pending roll, or when the zone is full', () => {
+    const pips = makeState({ pips: 1 });
+    expect(getRollAvailability(pips)).toEqual({ ok: false, reason: 'pips' });
+    expect(dispatch(pips, { type: 'rollDie' }).changed).toBe(false);
+
+    const pending = makeState({ pendingRoll: { value: 3 } });
+    expect(getRollAvailability(pending)).toEqual({ ok: false, reason: 'pendingRoll' });
+    expect(dispatch(pending, { type: 'rollDie' }).changed).toBe(false);
+
+    const full = makeState({});
+    const emptyCells = getEmptyDeployCells(full);
+    emptyCells.forEach((pos, index) => full.dice.push(makeDie(index + 1, pos, index + 1)));
+    expect(getEmptyDeployCells(full)).toHaveLength(0);
+    expect(getRollAvailability(full)).toEqual({ ok: false, reason: 'zoneFull' });
+    const result = dispatch(full, { type: 'rollDie' });
+    expect(result.changed).toBe(false);
+    expect(result.state.pips).toBe(full.pips);
+  });
+
+  it('wait grants a pip, caps at max, and ticks enemies', () => {
+    const state = makeState({ pips: BALANCE.maxPips, enemies: [idleEnemy()] });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.changed).toBe(true);
+    expect(result.state.pips).toBe(BALANCE.maxPips);
+    expect(result.state.actionsTaken).toBe(1);
+    expect(result.state.enemies[0]?.countdown).toBe(2);
+
+    const blocked = makeState({ pendingRoll: { value: 3 } });
+    expect(dispatch(blocked, { type: 'wait' }).changed).toBe(false);
+  });
+});
+
+describe('targeted swipe-merge', () => {
+  it('merges equal orthogonal neighbors into the destination and ticks the clock', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 1, r: 4 }, 4), makeDie(2, { c: 2, r: 4 }, 4)],
+      enemies: [idleEnemy()],
+    });
+    expect(getMergeHighlights(state, { c: 1, r: 4 })).toEqual([{ c: 2, r: 4 }]);
+    const result = dispatch(state, { type: 'swipeMerge', from: { c: 1, r: 4 }, to: { c: 2, r: 4 } });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toHaveLength(1);
+    expect(result.state.dice[0]).toMatchObject({ id: 2, pos: { c: 2, r: 4 }, value: 8 });
+    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.actionsTaken).toBe(1);
+    expect(result.state.enemies[0]?.countdown).toBe(2);
+    expect(eventTypes(result.events)).toContain('diceMerged');
+  });
+
+  it('merges vertically and lets the swipe direction choose the destination', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 1, r: 4 }, 3), makeDie(2, { c: 1, r: 5 }, 3)],
+      enemies: [idleEnemy()],
+    });
+    const result = dispatch(state, { type: 'swipeMerge', from: { c: 1, r: 4 }, to: { c: 1, r: 5 } });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toEqual([{ id: 2, pos: { c: 1, r: 5 }, value: 6 }]);
+  });
+
+  it('rejects unequal, diagonal, distant, empty, and pending-roll merges without ticking', () => {
+    const dice = [
+      makeDie(1, { c: 0, r: 4 }, 2),
+      makeDie(2, { c: 1, r: 4 }, 3),
+      makeDie(3, { c: 1, r: 5 }, 2),
+      makeDie(4, { c: 3, r: 4 }, 2),
+      makeDie(5, { c: 3, r: 5 }, 2),
+    ];
+    const cases: Array<[Pos, Pos]> = [
+      [{ c: 0, r: 4 }, { c: 1, r: 4 }], // unequal
+      [{ c: 0, r: 4 }, { c: 1, r: 5 }], // diagonal
+      [{ c: 0, r: 4 }, { c: 3, r: 4 }], // distant
+      [{ c: 0, r: 4 }, { c: 0, r: 5 }], // empty target
+      [{ c: 1, r: 4 }, { c: 2, r: 4 }], // empty target
+      [{ c: 3, r: 4 }, { c: 3, r: 5 }], // valid pair, but pending roll below
+    ];
+
+    for (const [from, to] of cases) {
+      const last = from.c === 3 && to.c === 3;
+      const state = makeState({
+        dice: structuredClone(dice),
+        enemies: [idleEnemy()],
+        pendingRoll: last ? { value: 4 } : null,
+      });
+      const result = dispatch(state, { type: 'swipeMerge', from, to });
+      expect(result.changed, `${from.c},${from.r} -> ${to.c},${to.r}`).toBe(false);
+      expect(result.state).toBe(state);
+      expect(result.state.actionsTaken).toBe(0);
+      expect(result.state.enemies[0]?.countdown).toBe(3);
+    }
+  });
+});
+
+describe('one-step movement', () => {
+  it('moves a die into an empty neighbor, earns a pip, and ticks the clock', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3)],
+      enemies: [idleEnemy()],
+    });
+    const result = dispatch(state, { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 2, r: 3 } });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toEqual([{ id: 1, pos: { c: 2, r: 3 }, value: 3 }]);
+    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+    expect(result.state.actionsTaken).toBe(1);
+    expect(result.state.enemies[0]?.countdown).toBe(2);
+    expect(result.events).toContainEqual({
+      type: 'dieMoved',
+      dieId: 1,
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+      value: 3,
+    });
+  });
+
+  it('moves horizontally between empty cells', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 4 }, 2), makeDie(2, { c: 4, r: 4 }, 6)],
+    });
+    const result = dispatch(state, { type: 'moveDie', from: { c: 4, r: 4 }, to: { c: 3, r: 4 } });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice.find((die) => die.id === 2)?.pos).toEqual({ c: 3, r: 4 });
+    expect(result.state.dice).toHaveLength(2);
+  });
+
+  it('rejects occupied, enemy, Core, diagonal, distant, out-of-bounds, and pending-roll moves', () => {
+    const dice = [
+      makeDie(1, { c: 2, r: 4 }, 3),
+      makeDie(2, { c: 3, r: 4 }, 5),
+      makeDie(4, { c: 0, r: 4 }, 1),
+    ];
+    const enemies = [makeEnemy(3, { c: 1, r: 4 }, 2, 2, 2)];
+    const cases: Array<[Pos, Pos, string]> = [
+      [{ c: 2, r: 4 }, { c: 3, r: 4 }, 'occupied by a die'],
+      [{ c: 2, r: 4 }, { c: 1, r: 4 }, 'occupied by an enemy'],
+      [{ c: 2, r: 4 }, { c: 2, r: 5 }, 'the Core cell'],
+      [{ c: 2, r: 4 }, { c: 3, r: 3 }, 'diagonal'],
+      [{ c: 2, r: 4 }, { c: 2, r: 2 }, 'more than one cell away'],
+      [{ c: 0, r: 4 }, { c: -1, r: 4 }, 'out of bounds'],
+      [{ c: 4, r: 5 }, { c: 4, r: 4 }, 'an empty source cell'],
+    ];
+
+    for (const [from, to, label] of cases) {
+      const state = makeState({ dice: structuredClone(dice), enemies: structuredClone(enemies) });
+      const result = dispatch(state, { type: 'moveDie', from, to });
+      expect(result.changed, label).toBe(false);
+      expect(result.state, label).toBe(state);
+      expect(result.state.actionsTaken).toBe(0);
+      expect(result.state.enemies[0]?.countdown).toBe(2);
+    }
+
+    const pending = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3)],
+      pendingRoll: { value: 4 },
+    });
+    expect(
+      dispatch(pending, { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 2, r: 3 } }).changed,
+    ).toBe(false);
+  });
+
+  it('lists only empty orthogonal non-Core neighbors as move targets', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3), makeDie(2, { c: 3, r: 4 }, 3)],
+      enemies: [makeEnemy(3, { c: 1, r: 4 }, 2, 2, 2)],
+    });
+    expect(getValidMoveTargets(state, { c: 2, r: 4 })).toEqual([{ c: 2, r: 3 }]);
+    expect(getValidMoveTargets(state, { c: 3, r: 4 })).toEqual([
+      { c: 3, r: 5 },
+      { c: 4, r: 4 },
+      { c: 3, r: 3 },
+    ]);
+
+    const pending = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3)],
+      pendingRoll: { value: 4 },
+    });
+    expect(getValidMoveTargets(pending, { c: 2, r: 4 })).toEqual([]);
+  });
+});
+
+describe('enemy clock and intents', () => {
+  it('moves a speed-2 enemy only after every second action', () => {
+    const state = makeState({ enemies: [makeEnemy(1, { c: 2, r: 0 }, 3, 2, 2)] });
+
+    const first = dispatch(state, { type: 'wait' });
+    expect(first.state.enemies[0]).toMatchObject({ pos: { c: 2, r: 0 }, countdown: 1 });
+    expect(eventTypes(first.events)).not.toContain('enemyMoved');
+
+    const second = dispatch(first.state, { type: 'wait' });
+    expect(second.state.enemies[0]).toMatchObject({ pos: { c: 2, r: 1 }, countdown: 2 });
+    expect(second.events).toContainEqual({
+      type: 'enemyMoved',
+      enemyId: 1,
+      from: { c: 2, r: 0 },
+      to: { c: 2, r: 1 },
+      value: 3,
+    });
+  });
+
+  it('moves a speed-1 enemy after every action', () => {
+    const state = makeState({ enemies: [makeEnemy(1, { c: 2, r: 0 }, 2, 1, 1)] });
+    let current = state;
+    for (let r = 1; r <= 3; r += 1) {
+      current = dispatch(current, { type: 'wait' }).state;
+      expect(current.enemies[0]).toMatchObject({ pos: { c: 2, r }, countdown: 1 });
+    }
+  });
+
+  it('previews the exact next action and matches what actually happens', () => {
+    const state = makeState({
+      enemies: [
+        makeEnemy(1, { c: 2, r: 0 }, 3, 2, 1),
+        makeEnemy(2, { c: 0, r: 0 }, 3, 2, 2),
+      ],
+    });
+    const intents = getEnemyIntents(state);
+    const first = intents.find((intent) => intent.enemyId === 1);
+    const second = intents.find((intent) => intent.enemyId === 2);
+    expect(first?.actsNextAction).toBe(true);
+    expect(first?.preview).toEqual({ kind: 'move', to: { c: 2, r: 1 }, value: 3 });
+    expect(second?.actsNextAction).toBe(false);
+    expect(second?.preview).toBeNull();
+
+    const result = dispatch(state, { type: 'wait' });
+    const moved = result.events.find((event) => event.type === 'enemyMoved');
+    expect(moved).toMatchObject({ enemyId: 1, to: { c: 2, r: 1 } });
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.countdown).toBe(1);
+  });
+
+  it('lets a rear enemy wait when a front enemy occupies its next cell', () => {
+    const state = makeState({
+      enemies: [
+        makeEnemy(1, { c: 2, r: 4 }, 3, 2, 2),
+        makeEnemy(2, { c: 2, r: 3 }, 3, 1, 1),
+      ],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.enemies.find((enemy) => enemy.id === 1)?.pos).toEqual({ c: 2, r: 4 });
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.pos).toEqual({ c: 2, r: 3 });
+    expect(result.events).toContainEqual({
+      type: 'enemyWaited',
+      enemyId: 2,
+      pos: { c: 2, r: 3 },
+    });
+  });
+});
+
+describe('collisions and the Core', () => {
+  const wall = (): PlayerDie[] => [
+    makeDie(10, { c: 1, r: 4 }, 4),
+    makeDie(11, { c: 2, r: 4 }, 5),
+    makeDie(12, { c: 3, r: 4 }, 4),
+  ];
+
+  it('higher die survives with the difference and the enemy is removed', () => {
+    const state = makeState({
+      dice: wall(),
+      enemies: [
+        makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1),
+        makeEnemy(2, { c: 0, r: 0 }, 3, 3, 3),
+      ],
+    });
+    const intent = getEnemyIntents(state).find((entry) => entry.enemyId === 1);
+    expect(intent?.preview).toMatchObject({ kind: 'battle', outcome: 'dieWins', enemyAfter: 0, dieAfter: 2 });
+
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.dice.find((die) => die.id === 11)?.value).toBe(2);
+    expect(result.state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
+    expect(result.events).toContainEqual({
+      type: 'battle',
+      enemyId: 1,
+      enemyPos: { c: 2, r: 3 },
+      enemyValue: 3,
+      enemyAfter: 0,
+      enemyTo: null,
+      dieId: 11,
+      diePos: { c: 2, r: 4 },
+      dieValue: 5,
+      dieAfter: 2,
+      outcome: 'dieWins',
+    });
+  });
+
+  it('higher enemy survives with the difference and moves into the die cell', () => {
+    const dice = [
+      makeDie(10, { c: 1, r: 4 }, 4),
+      makeDie(11, { c: 2, r: 4 }, 2),
+      makeDie(12, { c: 3, r: 4 }, 4),
+    ];
+    const state = makeState({
+      dice,
+      enemies: [
+        makeEnemy(1, { c: 2, r: 3 }, 5, 2, 1),
+        makeEnemy(2, { c: 0, r: 0 }, 3, 3, 3),
+      ],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.dice.some((die) => die.id === 11)).toBe(false);
+    expect(result.state.enemies.find((enemy) => enemy.id === 1)).toMatchObject({
+      pos: { c: 2, r: 4 },
+      value: 3,
+      countdown: 2,
+    });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'battle',
+        outcome: 'enemyWins',
+        enemyAfter: 3,
+        enemyTo: { c: 2, r: 4 },
+        dieAfter: 0,
+      }),
+    );
+  });
+
+  it('removes both dice and enemy on a tie', () => {
+    const dice = [
+      makeDie(10, { c: 1, r: 4 }, 4),
+      makeDie(11, { c: 2, r: 4 }, 3),
+      makeDie(12, { c: 3, r: 4 }, 4),
+    ];
+    const state = makeState({
+      dice,
+      enemies: [
+        makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1),
+        makeEnemy(2, { c: 0, r: 0 }, 3, 3, 3),
+      ],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.dice.some((die) => die.id === 11)).toBe(false);
+    expect(result.state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
+    expect(result.events).toContainEqual(expect.objectContaining({ type: 'battle', outcome: 'tie' }));
+  });
+
+  it('damages the Core by the enemy value when it reaches the Core', () => {
+    const state = makeState({
+      enemies: [makeEnemy(1, { c: 2, r: 4 }, 4, 1, 1), idleEnemy(2)],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.core.hp).toBe(BALANCE.coreHp - 4);
+    expect(result.state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
+    expect(result.events).toContainEqual({
+      type: 'coreDamaged',
+      enemyId: 1,
+      enemyPos: { c: 2, r: 4 },
+      amount: 4,
+      hp: BALANCE.coreHp - 4,
+    });
+    expect(result.state.phase).toBe('playing');
+  });
+
+  it('loses immediately when Core HP reaches zero', () => {
+    const state = makeState({
+      core: { pos: { c: 2, r: 5 }, hp: 3, maxHp: BALANCE.coreHp },
+      enemies: [makeEnemy(1, { c: 2, r: 4 }, 4, 1, 1)],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.core.hp).toBe(0);
+    expect(result.state.phase).toBe('defeat');
+    expect(eventTypes(result.events)).toContain('defeat');
+    expect(dispatch(result.state, { type: 'wait' }).changed).toBe(false);
+  });
+});
+
+describe('waves, expansion, and victory', () => {
+  it('replaces the cleared wave, expands before Wave 3, and shifts friendly pieces', () => {
+    const state = makeState({
+      waveIndex: 1,
+      dice: [
+        makeDie(1, { c: 1, r: 4 }, 4),
+        makeDie(2, { c: 2, r: 4 }, 5),
+        makeDie(3, { c: 3, r: 4 }, 4),
+        makeDie(4, { c: 0, r: 5 }, 2),
+      ],
+      enemies: [makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1)],
+    });
+
+    const result = dispatch(state, { type: 'wait' });
+    const types = eventTypes(result.events);
+    expect(types).toEqual(
+      expect.arrayContaining([
+        'battle',
+        'waveCleared',
+        'arenaExpanded',
+        'waveSpawned',
+        'enemySpawned',
+      ]),
+    );
+    expect(types.indexOf('waveCleared')).toBeLessThan(types.indexOf('arenaExpanded'));
+    expect(types.indexOf('arenaExpanded')).toBeLessThan(types.indexOf('waveSpawned'));
+
+    expect(result.state.phase).toBe('playing');
+    expect(result.state.grid).toEqual({ cols: 7, rows: 8 });
+    expect(result.state.core.pos).toEqual({ c: 3, r: 7 });
+    expect(result.state.waveIndex).toBe(2);
+    expect(result.state.dice).toEqual([
+      { id: 1, pos: { c: 2, r: 6 }, value: 4 },
+      { id: 2, pos: { c: 3, r: 6 }, value: 2 },
+      { id: 3, pos: { c: 4, r: 6 }, value: 4 },
+      { id: 4, pos: { c: 1, r: 7 }, value: 2 },
+    ]);
+    expect(result.state.enemies).toHaveLength(WAVES[2]?.spawns.length ?? 0);
+    expect(result.state.enemies.some((enemy) => enemy.kind === 'brute')).toBe(true);
+    expect(result.state.core.hp).toBe(BALANCE.coreHp);
+    expect(result.state.pips).toBe(BALANCE.startingPips + BALANCE.pipPerAction);
+
+    // Deploy zone expands with the arena: 7 * 2 - 1.
+    const deployCells = getDeployCells(result.state.grid, result.state.core.pos);
+    expect(deployCells).toHaveLength(13);
+    for (const pos of deployCells) {
+      expect(pos.r).toBeGreaterThanOrEqual(6);
+    }
+  });
+
+  it('wins after the final wave is cleared on the expanded board', () => {
+    const state = makeState({
+      waveIndex: 2,
+      grid: { ...GRID_PRESETS.large },
+      core: { pos: { c: 3, r: 7 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      dice: [
+        makeDie(1, { c: 2, r: 6 }, 4),
+        makeDie(2, { c: 3, r: 6 }, 5),
+        makeDie(3, { c: 4, r: 6 }, 4),
+      ],
+      enemies: [makeEnemy(1, { c: 3, r: 5 }, 3, 1, 1)],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.enemies).toHaveLength(0);
+    expect(result.state.phase).toBe('victory');
+    expect(eventTypes(result.events)).toContain('waveCleared');
+    expect(eventTypes(result.events)).toContain('victory');
+    expect(eventTypes(result.events)).not.toContain('arenaExpanded');
+    expect(dispatch(result.state, { type: 'rollDie' }).changed).toBe(false);
+  });
+
+  it('spawns only the next wave when a wave clears without expansion', () => {
+    const state = makeState({
+      waveIndex: 0,
+      dice: [
+        makeDie(1, { c: 1, r: 4 }, 4),
+        makeDie(2, { c: 2, r: 4 }, 5),
+        makeDie(3, { c: 3, r: 4 }, 4),
+      ],
+      enemies: [makeEnemy(1, { c: 2, r: 3 }, 3, 1, 1)],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.grid).toEqual({ cols: 5, rows: 6 });
+    expect(result.state.waveIndex).toBe(1);
+    expect(result.state.enemies).toHaveLength(WAVES[1]?.spawns.length ?? 0);
+    expect(eventTypes(result.events)).toContain('waveCleared');
+    expect(eventTypes(result.events)).not.toContain('arenaExpanded');
+    expect(eventTypes(result.events)).toContain('waveSpawned');
+  });
+});

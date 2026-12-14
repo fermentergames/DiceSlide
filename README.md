@@ -1,0 +1,120 @@
+# DiceSlide
+
+A friendly, portrait-first dice merging grid defense prototype: **2048-style merging meets lane-free tower defense**.
+
+**Play in the browser:** https://fermentergames.github.io/DiceSlide/
+
+Deploy rolled dice into the mint zone around your Core, swipe equal dice together to merge them (or swipe a die into an empty cell to reposition it one step), and hold off three telegraphed waves of number-bearing enemies. The arena grows before Wave 3.
+
+Pushes to `main` automatically test, build, and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](./.github/workflows/deploy.yml).
+
+## Run it
+
+```bash
+npm install
+npm run dev        # Vite dev server (open the printed local URL)
+```
+
+Other scripts:
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Type-check and build the production bundle to `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm test` | Run the Vitest suite (rules, pathing, and balance harness) |
+| `npm run typecheck` | Run `tsc --noEmit` |
+
+The layout is portrait-first for phones: a centered column on desktop, board filling the middle, thumb-sized controls at the bottom. It works in mobile browsers and desktop.
+
+## How to play
+
+- **Deploy:** Press **Deploy** (costs 2 pips). A d6 rolls and its value is shown; tap any highlighted mint cell to place it. Placing completes your turn.
+- **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the deploy zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 pip.
+- **Merge:** Drag/swipe a die toward an **equal** orthogonally adjacent die. The destination die doubles in value; the source cell empties. Swiping toward an occupied, unequal, diagonal, or out-of-bounds cell does nothing. No free or multi-cell sliding.
+- **Wait:** Skip your turn to gain 1 pip.
+- **Pips:** Start at 4, cap at 10, and gain +1 after every completed action (merge, move, placement, or wait).
+- **Enemy clock:** Every merge, move, placement, or wait increments the turn counter. Each enemy has a countdown chip; it ticks down by 1 on each turn and the enemy acts when it hits 0. Arrows preview each enemy's next move, and enemies with a pulsing coral chip (`1`) will act after your next turn. The preview accounts for the full upcoming enemy phase.
+- **Combat:** Enemies walk toward the Core via the cheapest route. Empty cells cost 1, cells with a player die cost 4, so enemies prefer open detours but will push through dice when that is cheaper or the only way. When an enemy steps into a die:
+
+  | Situation | Result |
+  | --- | --- |
+  | Enemy > die | Die is removed; enemy loses the die's value and moves into the cell |
+  | Enemy = die | Both are removed |
+  | Enemy < die | Enemy is removed; die stays and loses the enemy's value |
+  | Enemy reaches the Core | Core loses HP equal to the enemy's current value; enemy is removed |
+
+- **Win / lose:** Clear all three waves to win. If the Core's HP reaches 0, the run ends. An end card shows results and **Play again** starts a fresh run.
+
+### Battlefield
+
+- **Waves 1–2:** 5×6 grid, Core at bottom-center, deploy zone is the bottom two rows minus the Core (9 cells).
+- **Wave 3:** clearing Wave 2 grows the arena to 7×8 (adds a column on each side and two rows on top) and expands the deploy zone to 13 cells. Existing dice and the Core keep their relative positions.
+- Enemies spawn on edge cells outside the deploy zone, from the top and upper sides.
+
+### Enemy roster and waves
+
+| Enemy | Speed (turns between moves) | Value | Look |
+| --- | --- | --- | --- |
+| Grunt | 2 | 2 | Coral round blob |
+| Runner | 1 | 1 | Blue egg |
+| Brute | 3 | 6 | Purple square with ears |
+
+- **Wave 1 (5×6):** 3 Grunts.
+- **Wave 2 (5×6):** 4 Grunts + 2 Runners. Clearing it triggers the expansion.
+- **Wave 3 (7×8):** 4 Grunts + 2 Runners + 1 Brute.
+
+The wave layouts live in [src/game/waves.ts](./src/game/waves.ts); every spawn must be an edge cell outside the deploy zone (a test enforces this).
+
+## Tuning
+
+All numbers are in [src/game/balance.ts](./src/game/balance.ts):
+
+| Knob | Current value |
+| --- | --- |
+| Starting pips / cap / gain per action | 4 / 10 / +1 |
+| Deploy cost | 2 |
+| Die sides | d6 |
+| Core HP | 10 |
+| Enemy path cost through a die | 4 (empty cell = 1) |
+| Deploy zone rows | bottom 2 |
+
+`npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts): a deterministic scripted bot plays the baseline seed to victory (all three waves) and sweeps 80 seeds to make sure the run stays broadly winnable. Re-run it after changing constants, waves, or enemy stats.
+
+## Architecture
+
+- **Stack:** Vite + TypeScript (strict), Canvas 2D for the board, DOM for HUD/controls/modals, Vitest for logic tests. No game engine or framework.
+- **Rules core:** a pure reducer `dispatch(state, action) -> { state, events, changed }` in [src/game/rules.ts](./src/game/rules.ts). Seeded RNG ([rng.ts](./src/game/rng.ts)) makes rolls, tests, and replays deterministic.
+- **Modules:**
+  - [grid.ts](./src/game/grid.ts) — geometry, deploy cells, Core placement, expansion transform.
+  - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra to the Core and deterministic next-step tie-breaks.
+  - [merging.ts](./src/game/merging.ts) — targeted swipe-merge validation and partners.
+  - [movement.ts](./src/game/movement.ts) — one-step swipe moves and valid empty neighbors.
+  - [supply.ts](./src/game/supply.ts) — roll/placement validity, empty deploy cells, pip gating.
+  - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase intent previews.
+  - [waves.ts](./src/game/waves.ts) — wave data and stage labels.
+- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, dice, enemies, Core, arrows, countdown chips, ghosts, particles, and floaters from state + events. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, help, restart confirm, and end modal. [input.ts](./src/view/input.ts) handles pointer drag/swipe and placement taps. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds with a mute toggle.
+- **Events & playback:** reducers return a flat event list (`diePlaced`, `diceMerged`, `enemyMoved`, `battle`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
+- **Accessibility & motion:** real `<button>` controls with focus styles and labels; `prefers-reduced-motion` shortens CSS transitions and makes canvas motion/ghosts/particles instant.
+
+## Project layout
+
+```text
+index.html
+src/
+  main.ts              controller: wiring, dispatch, animation lock, banners
+  styles.css
+  game/                pure rules + tests
+  view/                canvas renderer, HUD, input, theme, tweens
+  audio/sfx.ts         procedural WebAudio SFX
+```
+
+## Future modes (seams left, not built)
+
+- **Full-board 2048 swipe:** add a `slide(direction)` action and board-shift resolver alongside `swipeMerge` / `moveDie`; input already produces a direction intent, and collision/wave/render event flow can stay the same.
+- **Rolled dice rack:** reuse placement validation and deploy cells; a new rack mode can add rolled slots, cooldowns, and `placeFromRack(slot, cell)` with drag/drop from the rack.
+- **More growth / roguelite:** expansion is already a grid-preset transform triggered by wave data; wave-clear events are a natural hook for rewards, upgrades, or more stages.
+- **Additional enemies:** extend `EnemyKind`, `ENEMY_STATS`, and `waves.ts`; the intent preview automatically includes new enemies' next actions.
+
+## Credits
+
+UI font: [Fredoka](https://fonts.google.com/specimen/Fredoka) bundled locally via `@fontsource-variable/fredoka` (SIL Open Font License). All art is drawn procedurally on canvas; all sounds are synthesized in the browser.
