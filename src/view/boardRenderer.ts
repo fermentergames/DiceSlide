@@ -843,6 +843,9 @@ export class BoardRenderer {
     tokenLayout: Layout,
   ): void {
     const drag = this.drag;
+    const hoveredTarget = drag ? this.hoveredDragTarget(drag, layout) : null;
+    const isHoveredTarget = (pos: Pos): boolean =>
+      hoveredTarget !== null && isSamePos(hoveredTarget, pos);
     const sorted = [...state.dice].sort(
       (a, b) => Number(a.id === drag?.dieId) - Number(b.id === drag?.dieId),
     );
@@ -878,76 +881,66 @@ export class BoardRenderer {
       this.drawDie(ctx, center.x + offsetX, center.y + offsetY, die.value, tokenLayout, scale, isDragged);
 
       if (drag && drag.mergeTargets.some((target) => isSamePos(target, die.pos))) {
-        this.drawMergeRing(ctx, center.x, center.y, tokenLayout, now);
+        this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.sunny, isHoveredTarget(die.pos));
       }
     }
 
     if (drag) {
       for (const target of drag.moveTargets) {
         const center = cellCenter(target, layout);
-        this.drawMoveRing(ctx, center.x, center.y, layout, now);
+        this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.sky, isHoveredTarget(target));
       }
       for (const target of drag.attackTargets) {
         const center = cellCenter(target, layout);
-        this.drawAttackRing(ctx, center.x, center.y, layout, now);
+        this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.coralDark, isHoveredTarget(target));
       }
     }
   }
 
-  private drawMoveRing(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    layout: Layout,
-    now: number,
-  ): void {
-    const size = (layout.slot - layout.gap) * (0.92 + 0.015 * Math.sin(now / 150));
-    const radius = size * 0.24;
-    ctx.save();
-    roundedRectPath(ctx, cx - size / 2, cy - size / 2, size, size, radius);
-    ctx.strokeStyle = COLORS.sky;
-    ctx.lineWidth = Math.max(3, layout.slot * 0.05);
-    ctx.lineCap = 'round';
-    ctx.setLineDash([Math.max(5, layout.slot * 0.13), Math.max(4, layout.slot * 0.09)]);
-    ctx.stroke();
-    ctx.restore();
+  private hoveredDragTarget(drag: DragVisual, layout: Layout): Pos | null {
+    const magnitude = Math.hypot(drag.offsetX, drag.offsetY);
+    const threshold = Math.max(14, layout.slot * 0.22);
+    if (magnitude < threshold) {
+      return null;
+    }
+    const target: Pos =
+      Math.abs(drag.offsetX) >= Math.abs(drag.offsetY)
+        ? { c: drag.from.c + (drag.offsetX > 0 ? 1 : -1), r: drag.from.r }
+        : { c: drag.from.c, r: drag.from.r + (drag.offsetY > 0 ? 1 : -1) };
+    const valid =
+      drag.mergeTargets.some((candidate) => isSamePos(candidate, target)) ||
+      drag.moveTargets.some((candidate) => isSamePos(candidate, target)) ||
+      drag.attackTargets.some((candidate) => isSamePos(candidate, target));
+    return valid ? target : null;
   }
 
-  private drawAttackRing(
+  private drawTargetOutline(
     ctx: CanvasRenderingContext2D,
     cx: number,
     cy: number,
     layout: Layout,
     now: number,
+    color: string,
+    hovered: boolean,
   ): void {
-    const size = (layout.slot - layout.gap) * (1.04 + 0.018 * Math.sin(now / 130));
-    const radius = size * 0.26;
-    ctx.save();
-    roundedRectPath(ctx, cx - size / 2, cy - size / 2, size, size, radius);
-    ctx.strokeStyle = COLORS.coralDark;
-    ctx.lineWidth = Math.max(3.5, layout.slot * 0.068);
-    ctx.lineCap = 'round';
-    ctx.stroke();
-    roundedRectPath(ctx, cx - size / 2 + 3.5, cy - size / 2 + 3.5, size - 7, size - 7, radius * 0.9);
-    ctx.strokeStyle = COLORS.card;
-    ctx.lineWidth = Math.max(2, layout.slot * 0.032);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  private drawMergeRing(
-    ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
-    layout: Layout,
-    now: number,
-  ): void {
-    const size = (layout.slot - layout.gap) * (1.06 + 0.015 * Math.sin(now / 130));
+    const base = layout.slot - layout.gap;
+    const size = base * (hovered ? 1.05 + 0.018 * Math.sin(now / 120) : 1.01 + 0.01 * Math.sin(now / 200));
     const radius = size * 0.24;
     ctx.save();
+    if (hovered) {
+      // Solid, full-strength outline for the direction currently being dragged.
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = Math.max(3.5, layout.slot * 0.068);
+      ctx.setLineDash([]);
+    } else {
+      // Faint dotted outline for other valid directions.
+      ctx.globalAlpha = 0.48;
+      ctx.lineWidth = Math.max(2.4, layout.slot * 0.048);
+      ctx.lineCap = 'round';
+      ctx.setLineDash([Math.max(4, layout.slot * 0.085), Math.max(3.5, layout.slot * 0.07)]);
+    }
     roundedRectPath(ctx, cx - size / 2, cy - size / 2, size, size, radius);
-    ctx.strokeStyle = COLORS.sunny;
-    ctx.lineWidth = Math.max(3, layout.slot * 0.065);
+    ctx.strokeStyle = color;
     ctx.stroke();
     ctx.restore();
   }
