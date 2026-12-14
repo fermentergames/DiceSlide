@@ -25,6 +25,8 @@ export interface Enemy {
   value: number;
   speed: number;
   countdown: number;
+  /** Locked next cell for this enemy's upcoming action; arrows preview this exact step. */
+  intent: Pos | null;
 }
 
 export interface CoreState {

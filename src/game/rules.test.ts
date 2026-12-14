@@ -21,7 +21,7 @@ function makeEnemy(
   countdown = speed,
   kind: Enemy['kind'] = 'runner',
 ): Enemy {
-  return { id, kind, pos, value, speed, countdown };
+  return { id, kind, pos, value, speed, countdown, intent: null };
 }
 
 function makeDie(id: number, pos: Pos, value: number): PlayerDie {
@@ -54,6 +54,9 @@ describe('setup and RNG', () => {
     expect(state.grid).toEqual({ cols: 3, rows: 5 });
     expect(state.core).toEqual({ pos: { c: 1, r: 4 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp });
     expect(state.enemies).toHaveLength(3);
+    for (const enemy of state.enemies) {
+      expect(enemy.intent).not.toBeNull();
+    }
     expect(state.energy).toBe(BALANCE.startingEnergy);
     expect(state.waveIndex).toBe(0);
     expect(state.phase).toBe('playing');
@@ -749,6 +752,54 @@ describe('hunter enemy behavior', () => {
     const intents = getEnemyIntents(state);
     expect(intents[0]?.nextStep).toEqual({ c: 2, r: 0 });
     expect(intents[0]?.preview).toBeNull();
+  });
+
+  it('keeps a displayed intent locked until the enemy acts', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 1)],
+      enemies: [makeEnemy(1, { c: 0, r: 2 }, 2, 2, 3, 'grunt')],
+    });
+    state.enemies[0]!.intent = { c: 0, r: 3 };
+
+    const first = dispatch(state, { type: 'wait' });
+    expect(first.state.enemies[0]?.countdown).toBe(2);
+    expect(first.state.enemies[0]?.intent).toEqual({ c: 0, r: 3 });
+    expect(getEnemyIntents(first.state)[0]?.nextStep).toEqual({ c: 0, r: 3 });
+
+    const second = dispatch(first.state, { type: 'wait' });
+    expect(second.state.enemies[0]?.countdown).toBe(1);
+    expect(second.state.enemies[0]?.intent).toEqual({ c: 0, r: 3 });
+    expect(getEnemyIntents(second.state)[0]?.preview).toEqual({
+      kind: 'move',
+      to: { c: 0, r: 3 },
+      value: 2,
+    });
+
+    const third = dispatch(second.state, { type: 'wait' });
+    expect(third.state.enemies[0]?.pos).toEqual({ c: 0, r: 3 });
+    expect(third.state.enemies[0]?.intent).not.toBeNull();
+    expect(third.events).toContainEqual(
+      expect.objectContaining({ type: 'enemyMoved', enemyId: 1, to: { c: 0, r: 3 } }),
+    );
+  });
+
+  it('does not change an enemy intent when the player moves a die', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 1)],
+      enemies: [makeEnemy(1, { c: 0, r: 2 }, 2, 2, 2, 'grunt')],
+    });
+    state.enemies[0]!.intent = { c: 1, r: 2 };
+
+    const moved = dispatch(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 1 },
+    });
+    expect(moved.changed).toBe(true);
+    expect(moved.state.enemies[0]?.intent).toEqual({ c: 1, r: 2 });
+    const intent = getEnemyIntents(moved.state)[0];
+    expect(intent?.nextStep).toEqual({ c: 1, r: 2 });
+    expect(intent?.preview).toEqual({ kind: 'move', to: { c: 1, r: 2 }, value: 2 });
   });
 });
 

@@ -64,6 +64,8 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 Hunters (Grunts and Brutes) choose the nearest player die they would **strictly beat** (enemy value > die value) and path directly toward it, even when the Core is closer. If no beatable die exists, they fall back to their Core route. Enemy and die values change through combat, so what each hunter can beat updates dynamically. Runners ignore prey and beeline for the Core.
 
+**Locked intents:** each enemy picks and stores its next target cell when it spawns and again immediately after it acts. Intent arrows and the exact next-action previews read that stored target, so moving or merging dice between turns does not reroll an enemy's plan — it still steps into (or attacks whatever is in) its locked cell. Once it acts, it chooses a fresh intent from the updated board.
+
 - **Wave 1 (3×5):** 3 Grunts. Clearing it triggers the expansion to 5×6.
 - **Wave 2 (5×6):** 4 Grunts + 2 Runners. Clearing it triggers the expansion to 7×8.
 - **Wave 3 (7×8):** 4 Grunts + 2 Runners + 1 Brute.

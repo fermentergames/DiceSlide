@@ -13,7 +13,7 @@ function makeEnemy(
   countdown = speed,
   kind: Enemy['kind'] = 'runner',
 ): Enemy {
-  return { id, kind, pos, value, speed, countdown };
+  return { id, kind, pos, value, speed, countdown, intent: null };
 }
 
 function makeDie(id: number, pos: Pos, value: number): PlayerDie {

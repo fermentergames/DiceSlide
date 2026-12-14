@@ -1,6 +1,15 @@
 import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
 import { findAttackPair } from './combat';
-import { expandArena, findDieAt, findEnemyAt, getCorePos, isSamePos, keyOf } from './grid';
+import {
+  expandArena,
+  findDieAt,
+  findEnemyAt,
+  getCorePos,
+  isAdjacent,
+  isInBounds,
+  isSamePos,
+  keyOf,
+} from './grid';
 import { findMergePair, getMergedValue } from './merging';
 import { canMoveDie } from './movement';
 import { chooseEnemyStep, computeDistanceField } from './pathing';
@@ -32,6 +41,7 @@ function removeDieById(state: GameState, dieId: number): void {
 
 function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   events.push({ type: 'waveSpawned', waveIndex: state.waveIndex });
+  const spawned: Enemy[] = [];
   for (const spawn of wave.spawns) {
     const stats = ENEMY_STATS[spawn.kind];
     const enemy: Enemy = {
@@ -41,9 +51,11 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       value: stats.value,
       speed: stats.speed,
       countdown: stats.speed,
+      intent: null,
     };
     state.nextId += 1;
     state.enemies.push(enemy);
+    spawned.push(enemy);
     events.push({
       type: 'enemySpawned',
       enemyId: enemy.id,
@@ -51,6 +63,9 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       pos: { ...enemy.pos },
       value: enemy.value,
     });
+  }
+  for (const enemy of spawned) {
+    enemy.intent = chooseEnemyStep(state, enemy);
   }
 }
 
@@ -221,7 +236,11 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       continue;
     }
 
-    const target = chooseEnemyStep(state, enemy);
+    let target = enemy.intent;
+    if (!target || !isInBounds(state.grid, target) || !isAdjacent(enemy.pos, target)) {
+      target = chooseEnemyStep(state, enemy);
+      enemy.intent = target;
+    }
     if (!target) {
       continue;
     }
@@ -250,6 +269,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       resolveClash(state, targetDie, enemy, 'enemy', events);
       if (state.enemies.some((candidate) => candidate.id === enemy.id)) {
         enemy.countdown = enemy.speed;
+        enemy.intent = chooseEnemyStep(state, enemy);
       }
       continue;
     }
@@ -257,6 +277,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
     const blockingEnemy = findEnemyAt(state.enemies, target);
     if (blockingEnemy && blockingEnemy.id !== enemy.id) {
       enemy.countdown = enemy.speed;
+      enemy.intent = chooseEnemyStep(state, enemy);
       events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
       continue;
     }
@@ -271,6 +292,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       to: { ...target },
       value: enemy.value,
     });
+    enemy.intent = chooseEnemyStep(state, enemy);
   }
 
   if (state.phase !== 'playing') {

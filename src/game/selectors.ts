@@ -65,7 +65,7 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
     return {
       enemyId: enemy.id,
       countdown: enemy.countdown,
-      nextStep: chooseEnemyStep(state, enemy),
+      nextStep: enemy.intent ?? chooseEnemyStep(state, enemy),
       actsNextAction,
       preview: actsNextAction ? (previews.get(enemy.id) ?? null) : null,
     };
