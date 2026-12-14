@@ -196,7 +196,62 @@ describe('targeted swipe-merge', () => {
     expect(result.state.dice).toEqual([{ id: 2, pos: { c: 1, r: 5 }, value: 7 }]);
   });
 
-  it('rejects unequal, diagonal, distant, empty, and pending-roll merges without ticking', () => {
+  it('merges equal dice across multiple spaces in the same row or column', () => {
+    const rowState = makeState({
+      dice: [makeDie(1, { c: 0, r: 4 }, 2), makeDie(2, { c: 3, r: 4 }, 2)],
+      enemies: [idleEnemy()],
+    });
+    expect(getMergeHighlights(rowState, { c: 0, r: 4 })).toEqual([{ c: 3, r: 4 }]);
+    const rowResult = dispatch(rowState, {
+      type: 'swipeMerge',
+      from: { c: 0, r: 4 },
+      to: { c: 3, r: 4 },
+    });
+    expect(rowResult.changed).toBe(true);
+    expect(rowResult.state.dice).toEqual([{ id: 2, pos: { c: 3, r: 4 }, value: 3 }]);
+    expect(rowResult.state.actionsTaken).toBe(1);
+    expect(rowResult.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
+    expect(rowResult.state.enemies[0]?.countdown).toBe(2);
+
+    const colState = makeState({
+      dice: [makeDie(1, { c: 2, r: 1 }, 5), makeDie(2, { c: 2, r: 4 }, 5)],
+      enemies: [idleEnemy()],
+    });
+    expect(getMergeHighlights(colState, { c: 2, r: 1 })).toEqual([{ c: 2, r: 4 }]);
+    const colResult = dispatch(colState, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 1 },
+      to: { c: 2, r: 4 },
+    });
+    expect(colResult.changed).toBe(true);
+    expect(colResult.state.dice).toEqual([{ id: 2, pos: { c: 2, r: 4 }, value: 6 }]);
+  });
+
+  it('targets the nearest equal die in a direction and can merge past other pieces', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 0, r: 4 }, 2),
+        makeDie(2, { c: 1, r: 4 }, 5),
+        makeDie(3, { c: 3, r: 4 }, 2),
+        makeDie(4, { c: 4, r: 4 }, 2),
+      ],
+      enemies: [idleEnemy()],
+    });
+    expect(getMergeHighlights(state, { c: 0, r: 4 })).toEqual([{ c: 3, r: 4 }]);
+    const result = dispatch(state, {
+      type: 'swipeMerge',
+      from: { c: 0, r: 4 },
+      to: { c: 3, r: 4 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toEqual([
+      { id: 2, pos: { c: 1, r: 4 }, value: 5 },
+      { id: 3, pos: { c: 3, r: 4 }, value: 3 },
+      { id: 4, pos: { c: 4, r: 4 }, value: 2 },
+    ]);
+  });
+
+  it('rejects unequal, diagonal, unaligned, empty, and pending-roll merges without ticking', () => {
     const dice = [
       makeDie(1, { c: 0, r: 4 }, 2),
       makeDie(2, { c: 1, r: 4 }, 3),
@@ -207,7 +262,7 @@ describe('targeted swipe-merge', () => {
     const cases: Array<[Pos, Pos]> = [
       [{ c: 0, r: 4 }, { c: 1, r: 4 }], // unequal
       [{ c: 0, r: 4 }, { c: 1, r: 5 }], // diagonal
-      [{ c: 0, r: 4 }, { c: 3, r: 4 }], // distant
+      [{ c: 0, r: 4 }, { c: 3, r: 5 }], // unaligned across spaces
       [{ c: 0, r: 4 }, { c: 0, r: 5 }], // empty target
       [{ c: 1, r: 4 }, { c: 2, r: 4 }], // empty target
       [{ c: 3, r: 4 }, { c: 3, r: 5 }], // valid pair, but pending roll below

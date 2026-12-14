@@ -887,31 +887,69 @@ export class BoardRenderer {
 
     if (drag) {
       for (const target of drag.moveTargets) {
+        if (this.hasMergeTargetInDirection(drag, target)) {
+          continue;
+        }
         const center = cellCenter(target, layout);
         this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.sky, isHoveredTarget(target));
       }
       for (const target of drag.attackTargets) {
+        if (this.hasMergeTargetInDirection(drag, target)) {
+          continue;
+        }
         const center = cellCenter(target, layout);
         this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.coralDark, isHoveredTarget(target));
       }
     }
   }
 
-  private hoveredDragTarget(drag: DragVisual, layout: Layout): Pos | null {
+  private dragDirection(drag: DragVisual, layout: Layout): Pos | null {
     const magnitude = Math.hypot(drag.offsetX, drag.offsetY);
     const threshold = Math.max(14, layout.slot * 0.22);
     if (magnitude < threshold) {
       return null;
     }
-    const target: Pos =
-      Math.abs(drag.offsetX) >= Math.abs(drag.offsetY)
-        ? { c: drag.from.c + (drag.offsetX > 0 ? 1 : -1), r: drag.from.r }
-        : { c: drag.from.c, r: drag.from.r + (drag.offsetY > 0 ? 1 : -1) };
-    const valid =
-      drag.mergeTargets.some((candidate) => isSamePos(candidate, target)) ||
-      drag.moveTargets.some((candidate) => isSamePos(candidate, target)) ||
-      drag.attackTargets.some((candidate) => isSamePos(candidate, target));
-    return valid ? target : null;
+    return Math.abs(drag.offsetX) >= Math.abs(drag.offsetY)
+      ? { c: drag.offsetX > 0 ? 1 : -1, r: 0 }
+      : { c: 0, r: drag.offsetY > 0 ? 1 : -1 };
+  }
+
+  private isInDragDirection(from: Pos, direction: Pos, target: Pos): boolean {
+    if (direction.c !== 0) {
+      return target.r === from.r && Math.sign(target.c - from.c) === direction.c;
+    }
+    return target.c === from.c && Math.sign(target.r - from.r) === direction.r;
+  }
+
+  private hasMergeTargetInDirection(drag: DragVisual, target: Pos): boolean {
+    const direction: Pos = {
+      c: Math.sign(target.c - drag.from.c),
+      r: Math.sign(target.r - drag.from.r),
+    };
+    return drag.mergeTargets.some((mergeTarget) =>
+      this.isInDragDirection(drag.from, direction, mergeTarget),
+    );
+  }
+
+  private hoveredDragTarget(drag: DragVisual, layout: Layout): Pos | null {
+    const direction = this.dragDirection(drag, layout);
+    if (!direction) {
+      return null;
+    }
+    const mergeTarget = drag.mergeTargets.find((target) =>
+      this.isInDragDirection(drag.from, direction, target),
+    );
+    if (mergeTarget) {
+      return mergeTarget;
+    }
+    const adjacent: Pos = { c: drag.from.c + direction.c, r: drag.from.r + direction.r };
+    if (drag.moveTargets.some((target) => isSamePos(target, adjacent))) {
+      return adjacent;
+    }
+    if (drag.attackTargets.some((target) => isSamePos(target, adjacent))) {
+      return adjacent;
+    }
+    return null;
   }
 
   private drawTargetOutline(

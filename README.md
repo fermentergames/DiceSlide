@@ -30,7 +30,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 - **Deploy:** Press **Deploy** (costs 2 energy). A d6 rolls and its value is shown; tap any highlighted mint cell to place it. Placing completes your turn.
 - **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the deploy zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 energy.
-- **Merge:** Drag/swipe a die toward an **equal** orthogonally adjacent die. The destination die goes up by 1 (two 2s become a 3; two 6s become a 7); the source cell empties. Swiping toward an occupied, unequal, diagonal, or out-of-bounds cell does nothing. No free or multi-cell sliding.
+- **Merge:** Drag/swipe a die in a cardinal direction toward an **equal** die anywhere in the same row or column. The nearest equal die in that direction is selected, even across empty spaces or other pieces; the destination die goes up by 1 (two 2s become a 3; two 6s become a 7) and the source cell empties. Swiping toward an unequal, diagonal, unaligned, or out-of-bounds target does nothing. A valid merge in a direction takes priority over moving or attacking in that direction.
 - **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 energy.
 - **Wait:** Skip your turn to gain 1 energy.
 - **Energy:** Start at 4, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Energy is shown inside the Deploy button.
@@ -89,7 +89,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
 - **Modules:**
   - [grid.ts](./src/game/grid.ts) — geometry, deploy cells, Core placement, expansion transform.
   - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra to the Core and deterministic next-step tie-breaks.
-  - [merging.ts](./src/game/merging.ts) — targeted swipe-merge validation and partners.
+  - [merging.ts](./src/game/merging.ts) — row/column swipe-merge validation and nearest-target lookup.
   - [movement.ts](./src/game/movement.ts) — one-step swipe moves and valid empty neighbors.
   - [combat.ts](./src/game/combat.ts) — player-initiated attack validation and adjacent enemy targets.
   - [supply.ts](./src/game/supply.ts) — roll/placement validity, empty deploy cells, energy gating.

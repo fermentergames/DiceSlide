@@ -252,7 +252,7 @@ export class Hud {
     const list = makeEl('ol', 'rules-list');
     list.append(
       ruleItem('Deploy:', `press Deploy (${BALANCE.deployCost} energy) to roll a die, then tap a mint cell to place it.`),
-      ruleItem('Move, merge, attack:', 'swipe a die one cell: into an empty cell to move, into an equal die to merge (the destination goes up 1, so two 2s make a 3), or into an enemy to attack. Each costs one turn.'),
+      ruleItem('Move, merge, attack:', 'swipe a die toward an equal die anywhere in the same row or column to merge (the destination goes up 1, so two 2s make a 3), or one cell into an empty cell to move, or one cell into an enemy to attack. Each costs one turn.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
       ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),
       ruleItem('Goal:', 'clear all three waves. The board grows before Wave 2. Merging, moving, attacking, placing, and waiting each earn 1 energy.'),
