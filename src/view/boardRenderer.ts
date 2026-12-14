@@ -141,9 +141,13 @@ function roundedRectPath(
 function heartPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
   const s = size / 2;
   ctx.beginPath();
-  ctx.moveTo(cx, cy + s * 0.9);
-  ctx.bezierCurveTo(cx - s * 1.45, cy + s * 0.15, cx - s * 1.05, cy - s * 0.95, cx, cy - s * 0.32);
-  ctx.bezierCurveTo(cx + s * 1.05, cy - s * 0.95, cx + s * 1.45, cy + s * 0.15, cx, cy + s * 0.9);
+  ctx.moveTo(cx, cy + s * 0.92);
+  // Full, rounded left side and lobe.
+  ctx.bezierCurveTo(cx - s * 0.74, cy + s * 0.54, cx - s * 1.05, cy + s * 0.18, cx - s * 0.96, cy - s * 0.22);
+  ctx.bezierCurveTo(cx - s * 0.89, cy - s * 0.68, cx - s * 0.34, cy - s * 0.8, cx, cy - s * 0.28);
+  // Mirrored right lobe and side.
+  ctx.bezierCurveTo(cx + s * 0.34, cy - s * 0.8, cx + s * 0.89, cy - s * 0.68, cx + s * 0.96, cy - s * 0.22);
+  ctx.bezierCurveTo(cx + s * 1.05, cy + s * 0.18, cx + s * 0.74, cy + s * 0.54, cx, cy + s * 0.92);
   ctx.closePath();
 }
 
