@@ -180,7 +180,7 @@ describe('deploying and energy', () => {
 });
 
 describe('targeted swipe-merge', () => {
-  it('merges equal orthogonal neighbors by +1 (2 + 2 -> 3) and ticks the clock', () => {
+  it('merges equal orthogonal neighbors by doubling (2 + 2 -> 4) and ticks the clock', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 1, r: 4 }, 2), makeDie(2, { c: 2, r: 4 }, 2)],
       enemies: [idleEnemy()],
@@ -189,7 +189,7 @@ describe('targeted swipe-merge', () => {
     const result = dispatch(state, { type: 'swipeMerge', from: { c: 1, r: 4 }, to: { c: 2, r: 4 } });
     expect(result.changed).toBe(true);
     expect(result.state.dice).toHaveLength(1);
-    expect(result.state.dice[0]).toMatchObject({ id: 2, pos: { c: 2, r: 4 }, value: 3 });
+    expect(result.state.dice[0]).toMatchObject({ id: 2, pos: { c: 2, r: 4 }, value: 4 });
     expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
     expect(result.state.actionsTaken).toBe(1);
     expect(result.state.enemies[0]?.countdown).toBe(2);
@@ -203,7 +203,7 @@ describe('targeted swipe-merge', () => {
     });
     const result = dispatch(state, { type: 'swipeMerge', from: { c: 1, r: 4 }, to: { c: 1, r: 5 } });
     expect(result.changed).toBe(true);
-    expect(result.state.dice).toEqual([{ id: 2, pos: { c: 1, r: 5 }, value: 7 }]);
+    expect(result.state.dice).toEqual([{ id: 2, pos: { c: 1, r: 5 }, value: 12 }]);
   });
 
   it('merges equal dice across multiple spaces in the same row or column', () => {
@@ -218,7 +218,7 @@ describe('targeted swipe-merge', () => {
       to: { c: 3, r: 4 },
     });
     expect(rowResult.changed).toBe(true);
-    expect(rowResult.state.dice).toEqual([{ id: 2, pos: { c: 3, r: 4 }, value: 3 }]);
+    expect(rowResult.state.dice).toEqual([{ id: 2, pos: { c: 3, r: 4 }, value: 4 }]);
     expect(rowResult.state.actionsTaken).toBe(1);
     expect(rowResult.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
     expect(rowResult.state.enemies[0]?.countdown).toBe(2);
@@ -234,7 +234,7 @@ describe('targeted swipe-merge', () => {
       to: { c: 2, r: 4 },
     });
     expect(colResult.changed).toBe(true);
-    expect(colResult.state.dice).toEqual([{ id: 2, pos: { c: 2, r: 4 }, value: 6 }]);
+    expect(colResult.state.dice).toEqual([{ id: 2, pos: { c: 2, r: 4 }, value: 10 }]);
   });
 
   it('targets the nearest equal die in a direction and can merge past other pieces', () => {
@@ -256,7 +256,7 @@ describe('targeted swipe-merge', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice).toEqual([
       { id: 2, pos: { c: 1, r: 4 }, value: 5 },
-      { id: 3, pos: { c: 3, r: 4 }, value: 3 },
+      { id: 3, pos: { c: 3, r: 4 }, value: 4 },
       { id: 4, pos: { c: 4, r: 4 }, value: 2 },
     ]);
   });

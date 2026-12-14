@@ -6,9 +6,9 @@ export interface MergePair {
   target: PlayerDie;
 }
 
-/** Merging two equal dice steps the value up by one (2 + 2 -> 3). */
+/** Merging two equal dice doubles the value (2 + 2 -> 4). */
 export function getMergedValue(value: number): number {
-  return value + 1;
+  return value * 2;
 }
 
 function isAligned(a: Pos, b: Pos): boolean {
