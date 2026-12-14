@@ -76,20 +76,16 @@
         <div id="banner" class="banner" aria-live="polite"></div>
       </main>
 
-      <section class="energy-row" aria-label="Energy">
-        <div class="stat stat-energy">
-          <span class="stat-label">Energy</span>
-          <div class="stat-row">
-            <span class="energy-dot" aria-hidden="true"></span>
-            <span id="energy-value" class="stat-value">4</span>
-            <span id="energy-max" class="energy-max">/ 5</span>
-          </div>
-        </div>
-      </section>
-
       <footer class="controls">
-        <button id="deploy-btn" class="btn btn-primary" type="button">
-          <span class="btn-main" id="deploy-main">Deploy</span>
+        <button id="deploy-btn" class="btn btn-primary btn-deploy" type="button">
+          <span class="deploy-head">
+            <span class="btn-main" id="deploy-main">Deploy</span>
+            <span class="energy-chip" aria-label="Energy">
+              <span class="energy-dot" aria-hidden="true"></span>
+              <span id="energy-value" class="energy-value">4</span>
+              <span id="energy-max" class="energy-max">/ 5</span>
+            </span>
+          </span>
           <span class="btn-sub" id="deploy-sub">2 energy · roll a die</span>
         </button>
         <button id="wait-btn" class="btn btn-secondary" type="button">

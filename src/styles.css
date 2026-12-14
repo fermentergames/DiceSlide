@@ -237,40 +237,49 @@ button:focus-visible {
   transition: width 200ms ease;
 }
 
-.energy-row {
+.deploy-head {
   display: flex;
-  justify-content: center;
-  flex: 0 0 auto;
-}
-
-.stat-energy {
-  flex-direction: row;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 5px 14px;
-  border-radius: 999px;
-  background: #fff1c7;
+  width: 100%;
 }
 
-.stat-energy .stat-row {
-  gap: 6px;
+.energy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px 2px 5px;
+  border: 1.8px solid var(--ink);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .energy-dot {
-  width: 13px;
-  height: 13px;
+  width: 10px;
+  height: 10px;
   flex: 0 0 auto;
-  border: 2px solid var(--ink);
+  border: 1.5px solid var(--ink);
   border-radius: 50%;
   background: var(--sunny);
 }
 
-.energy-max {
-  color: var(--ink-soft);
-  font-size: 0.86rem;
+.energy-value {
+  font-size: 0.82rem;
   font-weight: 600;
   line-height: 1;
-  white-space: nowrap;
+}
+
+.energy-max {
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  font-weight: 500;
+  line-height: 1;
 }
 
 .board-wrap {

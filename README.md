@@ -33,7 +33,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 - **Merge:** Drag/swipe a die toward an **equal** orthogonally adjacent die. The destination die goes up by 1 (two 2s become a 3; two 6s become a 7); the source cell empties. Swiping toward an occupied, unequal, diagonal, or out-of-bounds cell does nothing. No free or multi-cell sliding.
 - **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 energy.
 - **Wait:** Skip your turn to gain 1 energy.
-- **Energy:** Start at 4, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Energy is shown at the bottom of the screen.
+- **Energy:** Start at 4, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Energy is shown inside the Deploy button.
 - **Enemy clock:** Every merge, move, attack, placement, or wait increments the turn counter. Each enemy has a countdown chip; it ticks down by 1 on each turn and the enemy acts when it hits 0. Arrows preview each enemy's next move, and enemies with a pulsing coral chip (`1`) will act after your next turn. The preview accounts for the full upcoming enemy phase.
 - **Combat:** Enemies walk toward the Core via the cheapest route. Empty cells cost 1, cells with a player die cost 4, so enemies prefer open detours but will push through dice when that is cheaper or the only way. Clashes happen when an enemy steps into a die, or when you swipe a die into an enemy:
 
