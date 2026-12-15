@@ -1,7 +1,8 @@
-import { addPos, getExpansionShift, isDeployCell, isSamePos, keyOf, rayCells } from '../game/grid';
+import { addPos, findDieAt, getExpansionShift, isDeployCell, isSamePos, keyOf, rayCells } from '../game/grid';
 import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { getEmptyDeployCells } from '../game/supply';
 import type {
+  EnemyIntentPlan,
   EnemyKind,
   GameEvent,
   GameState,
@@ -717,6 +718,7 @@ export class BoardRenderer {
     this.drawCore(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
     this.drawDice(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
     this.drawEnemies(ctx, state, layout, oldLayout, gridChanged, intents, now, tokenLayout);
+    this.drawDangerTargets(ctx, state, layout, intents, now);
     this.drawProjectiles(ctx, state, layout, now);
     this.drawGhosts(ctx, state, layout, oldLayout, gridChanged, tokenLayout, now);
     this.drawShots(ctx, now);
@@ -1164,6 +1166,101 @@ export class BoardRenderer {
         ctx.restore();
       }
     }
+  }
+
+  private enemyAttackTarget(
+    state: GameState,
+    enemyPos: Pos,
+    plan: EnemyIntentPlan | null,
+  ): Pos | null {
+    if (!plan) {
+      return null;
+    }
+    if (plan.kind === 'diagonal') {
+      return { ...plan.target };
+    }
+    if (plan.kind === 'move') {
+      const last = plan.path[plan.path.length - 1];
+      if (!last) {
+        return null;
+      }
+      if (isSamePos(last, state.core.pos) || findDieAt(state.dice, last)) {
+        return { ...last };
+      }
+      return null;
+    }
+    for (const cell of rayCells(state.grid, enemyPos, plan.dir)) {
+      if (isSamePos(cell, state.core.pos) || findDieAt(state.dice, cell)) {
+        return { ...cell };
+      }
+    }
+    return null;
+  }
+
+  private drawDangerTargets(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    intents: EnemyIntent[],
+    now: number,
+  ): void {
+    for (const intent of intents) {
+      const enemy = state.enemies.find((candidate) => candidate.id === intent.enemyId);
+      if (!enemy) {
+        continue;
+      }
+      if (this.expandedFrom && this.prev && !this.prev.enemies.has(enemy.id)) {
+        if (this.expansionPopForCell(enemy.pos, state, now) <= 0.35) {
+          continue;
+        }
+      }
+      const target = this.enemyAttackTarget(state, enemy.pos, intent.plan);
+      if (target) {
+        this.drawDangerCell(ctx, target, layout, now, intent.actsNextAction);
+      }
+    }
+  }
+
+  private drawDangerCell(
+    ctx: CanvasRenderingContext2D,
+    pos: Pos,
+    layout: Layout,
+    now: number,
+    urgent: boolean,
+  ): void {
+    const box = tileBox(pos, layout);
+    const size = box.size;
+    const radius = Math.max(6, size * 0.22);
+    const pulse = 0.5 + 0.5 * Math.sin(now / 130 + (pos.c + pos.r) * 0.55);
+
+    ctx.save();
+    roundedRectPath(ctx, box.x, box.y, size, size, radius);
+    ctx.fillStyle = COLORS.coral;
+    ctx.globalAlpha = (urgent ? 0.16 : 0.1) + 0.06 * pulse;
+    ctx.fill();
+
+    ctx.save();
+    roundedRectPath(ctx, box.x, box.y, size, size, radius);
+    ctx.clip();
+    ctx.strokeStyle = COLORS.coralDark;
+    ctx.globalAlpha = (urgent ? 0.24 : 0.15) + 0.09 * pulse;
+    ctx.lineWidth = Math.max(4, layout.slot * 0.08);
+    const step = Math.max(9, size * 0.22);
+    for (let offset = -size; offset < size * 2; offset += step) {
+      ctx.beginPath();
+      ctx.moveTo(box.x + offset, box.y);
+      ctx.lineTo(box.x + offset - size, box.y + size);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    roundedRectPath(ctx, box.x + 1.5, box.y + 1.5, size - 3, size - 3, Math.max(4, radius - 2));
+    ctx.globalAlpha = (urgent ? 0.8 : 0.56) + 0.24 * pulse;
+    ctx.strokeStyle = COLORS.coralDark;
+    ctx.lineWidth = Math.max(2.5, layout.slot * (urgent ? 0.056 : 0.045));
+    ctx.setLineDash(urgent ? [] : [Math.max(5, size * 0.12), Math.max(3, size * 0.08)]);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawProjectiles(

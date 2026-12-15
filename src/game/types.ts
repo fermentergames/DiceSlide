@@ -110,6 +110,7 @@ export interface GameState {
   waveIndex: number;
   phase: Phase;
   debugMode: boolean;
+  cantLose: boolean;
 }
 
 export type GameAction =
@@ -121,6 +122,7 @@ export type GameAction =
   | { type: 'attackEnemy'; from: Pos; to: Pos }
   | { type: 'wait' }
   | { type: 'debugSetEnabled'; enabled: boolean }
+  | { type: 'debugSetCantLose'; enabled: boolean }
   | { type: 'debugPlaceEnemy'; kind: EnemyKind; pos: Pos }
   | { type: 'debugClearEnemies' };
 

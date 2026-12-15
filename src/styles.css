@@ -791,25 +791,25 @@ button:focus-visible {
 }
 
 .debug-title {
+  margin-right: auto;
   font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .debug-hint {
-  flex: 1;
-  min-width: 0;
+  display: block;
   color: var(--ink-soft);
   font-size: 0.7rem;
   line-height: 1.15;
 }
 
-.debug-clear {
+.debug-clear,
+.debug-toggle {
   flex: 0 0 auto;
   padding: 3px 8px;
   border: 1.5px solid var(--ink);
   border-radius: 999px;
-  background: var(--coral-soft);
   color: var(--ink);
   font-family: inherit;
   font-size: 0.66rem;
@@ -818,7 +818,20 @@ button:focus-visible {
   touch-action: manipulation;
 }
 
-.debug-clear:disabled {
+.debug-clear {
+  background: var(--coral-soft);
+}
+
+.debug-toggle {
+  background: var(--card);
+}
+
+.debug-toggle.is-active {
+  background: var(--mint-soft);
+}
+
+.debug-clear:disabled,
+.debug-toggle:disabled {
   opacity: 0.45;
   cursor: default;
 }

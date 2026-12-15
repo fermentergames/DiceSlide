@@ -17,6 +17,7 @@ const ENEMY_ORDER: readonly EnemyKind[] = [
 export interface DebugPanelCallbacks {
   onSelect: (kind: EnemyKind | null) => void;
   onClear: () => void;
+  onToggleCantLose: (enabled: boolean) => void;
 }
 
 function requireEl<T extends HTMLElement>(id: string): T {
@@ -31,9 +32,11 @@ export class DebugPanel {
   private readonly root: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly clearBtn: HTMLButtonElement;
+  private readonly cantLoseBtn: HTMLButtonElement;
   private readonly buttons = new Map<EnemyKind, HTMLButtonElement>();
   private readonly callbacks: DebugPanelCallbacks;
   private selected: EnemyKind | null = null;
+  private cantLose = true;
   private enabled = false;
 
   constructor(callbacks: DebugPanelCallbacks) {
@@ -41,6 +44,7 @@ export class DebugPanel {
     this.root = requireEl('debug-panel');
     this.hint = requireEl('debug-hint');
     this.clearBtn = requireEl<HTMLButtonElement>('debug-clear-btn');
+    this.cantLoseBtn = requireEl<HTMLButtonElement>('debug-cantlose-btn');
     const list = requireEl('debug-enemy-list');
 
     for (const kind of ENEMY_ORDER) {
@@ -75,6 +79,15 @@ export class DebugPanel {
         this.callbacks.onClear();
       }
     });
+    this.cantLoseBtn.addEventListener('click', () => {
+      if (!this.enabled) {
+        return;
+      }
+      const next = !this.cantLose;
+      this.cantLose = next;
+      this.render();
+      this.callbacks.onToggleCantLose(next);
+    });
     this.render();
   }
 
@@ -96,6 +109,11 @@ export class DebugPanel {
     this.render();
   }
 
+  setCantLose(enabled: boolean): void {
+    this.cantLose = enabled;
+    this.render();
+  }
+
   private render(): void {
     this.root.hidden = !this.enabled;
     for (const [kind, button] of this.buttons) {
@@ -105,6 +123,9 @@ export class DebugPanel {
       button.disabled = !this.enabled;
     }
     this.clearBtn.disabled = !this.enabled;
+    this.cantLoseBtn.disabled = !this.enabled;
+    this.cantLoseBtn.classList.toggle('is-active', this.enabled && this.cantLose);
+    this.cantLoseBtn.setAttribute('aria-pressed', String(this.enabled && this.cantLose));
     if (this.selected) {
       this.hint.textContent = `Tap an empty cell to spawn ${ENEMY_STATS[this.selected].name}.`;
     } else {

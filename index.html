@@ -98,9 +98,10 @@
       <section id="debug-panel" class="debug-panel" aria-label="Debug enemy spawn menu" hidden>
         <div class="debug-head">
           <span class="debug-title">🐞 Debug spawn</span>
-          <span id="debug-hint" class="debug-hint">Pick an enemy, then tap an empty cell.</span>
+          <button id="debug-cantlose-btn" class="debug-toggle" type="button" aria-pressed="true">🛡 Can't lose</button>
           <button id="debug-clear-btn" class="debug-clear" type="button">Clear enemies</button>
         </div>
+        <span id="debug-hint" class="debug-hint">Pick an enemy, then tap an empty cell.</span>
         <div id="debug-enemy-list" class="debug-enemy-list" role="toolbar" aria-label="Enemy types"></div>
       </section>
 

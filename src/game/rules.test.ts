@@ -898,4 +898,48 @@ describe('debug mode', () => {
     expect(clearedAction.changed).toBe(true);
     expect(clearedAction.state.enemies).toEqual([]);
   });
+
+  it('only prevents Core defeat in debug mode while Can\'t lose is enabled', () => {
+    const debugState = makeState(
+      {
+        debugMode: true,
+        cantLose: true,
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp },
+        enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
+      },
+      'large',
+    );
+    const disabled = dispatchPlayerAction(debugState, {
+      type: 'debugSetCantLose',
+      enabled: false,
+    });
+    expect(disabled.changed).toBe(true);
+    expect(disabled.state.cantLose).toBe(false);
+    expect(disabled.state.actionsTaken).toBe(0);
+
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(disabled.state, events);
+    expect(disabled.state.core.hp).toBe(0);
+    expect(disabled.state.phase).toBe('defeat');
+    expect(events.some((event) => event.type === 'defeat')).toBe(true);
+
+    expect(
+      dispatchPlayerAction(makeState({ debugMode: false }), {
+        type: 'debugSetCantLose',
+        enabled: false,
+      }).changed,
+    ).toBe(false);
+
+    const normal = makeState(
+      {
+        debugMode: false,
+        cantLose: true,
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp },
+        enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
+      },
+      'large',
+    );
+    runEnemyPhase(normal, []);
+    expect(normal.phase).toBe('defeat');
+  });
 });

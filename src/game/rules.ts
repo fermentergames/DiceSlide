@@ -131,12 +131,16 @@ function createPoisonCloud(state: GameState, enemy: Enemy, events: GameEvent[]):
   }
 }
 
+function isInvincible(state: GameState): boolean {
+  return state.debugMode && state.cantLose;
+}
+
 function applyCoreDamage(state: GameState, amount: number): void {
-  state.core.hp = Math.max(state.debugMode ? 1 : 0, state.core.hp - amount);
+  state.core.hp = Math.max(isInvincible(state) ? 1 : 0, state.core.hp - amount);
 }
 
 function isCoreDefeated(state: GameState): boolean {
-  return !state.debugMode && state.core.hp <= 0;
+  return !isInvincible(state) && state.core.hp <= 0;
 }
 
 function damageCore(
@@ -235,6 +239,7 @@ function createStateForWave(seed: number, waveIndex: number, wave: WaveDef): Gam
     waveIndex,
     phase: 'playing',
     debugMode: false,
+    cantLose: true,
   };
   spawnWave(state, wave, []);
   return state;
@@ -1101,6 +1106,15 @@ function handleDebugSetEnabled(state: GameState, enabled: boolean): ReducerResul
   return { state: next, events: [], changed: true };
 }
 
+function handleDebugSetCantLose(state: GameState, enabled: boolean): ReducerResult {
+  if (!state.debugMode || state.cantLose === enabled) {
+    return unchanged(state);
+  }
+  const next = structuredClone(state);
+  next.cantLose = enabled;
+  return { state: next, events: [], changed: true };
+}
+
 function handleDebugPlaceEnemy(state: GameState, kind: EnemyKind, pos: Pos): ReducerResult {
   if (!state.debugMode || !isInBounds(state.grid, pos)) {
     return unchanged(state);
@@ -1181,6 +1195,8 @@ export function dispatchPlayerAction(state: GameState, action: GameAction): Redu
       return handleWait(state);
     case 'debugSetEnabled':
       return handleDebugSetEnabled(state, action.enabled);
+    case 'debugSetCantLose':
+      return handleDebugSetCantLose(state, action.enabled);
     case 'debugPlaceEnemy':
       return handleDebugPlaceEnemy(state, action.kind, action.pos);
     case 'debugClearEnemies':

@@ -111,10 +111,30 @@ function labKindFromQuery(): EnemyKind | null {
 }
 
 const labKind = labKindFromQuery();
+const CANT_LOSE_STORAGE_KEY = 'diceslide.cantLose';
+
+function readCantLosePreference(): boolean {
+  try {
+    const stored = window.localStorage.getItem(CANT_LOSE_STORAGE_KEY);
+    return stored === null ? true : stored === '1';
+  } catch {
+    return true;
+  }
+}
+
+function saveCantLosePreference(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(CANT_LOSE_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Storage can be unavailable in private or embedded contexts.
+  }
+}
 
 function createRunState(seed?: number): GameState {
   const resolvedSeed = seed ?? randomSeed();
-  return labKind ? createLabState(labKind, resolvedSeed) : createInitialState(resolvedSeed);
+  const next = labKind ? createLabState(labKind, resolvedSeed) : createInitialState(resolvedSeed);
+  next.cantLose = readCantLosePreference();
+  return next;
 }
 
 function startBannerLabel(): string {
@@ -136,6 +156,7 @@ function syncDebugUi(enabled: boolean): void {
     button.setAttribute('aria-pressed', String(enabled));
   }
   debugPanel?.setEnabled(enabled);
+  debugPanel?.setCantLose(state.cantLose);
   if (!enabled) {
     debugArmed = null;
   }
@@ -345,6 +366,7 @@ function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: Re
 function isDebugAction(action: GameAction): boolean {
   return (
     action.type === 'debugSetEnabled' ||
+    action.type === 'debugSetCantLose' ||
     action.type === 'debugPlaceEnemy' ||
     action.type === 'debugClearEnemies'
   );
@@ -414,6 +436,14 @@ debugPanel = new DebugPanel({
   },
   onClear: () => {
     dispatchAction({ type: 'debugClearEnemies' });
+  },
+  onToggleCantLose: (enabled) => {
+    dispatchAction({ type: 'debugSetCantLose', enabled });
+    const actual = state.cantLose;
+    debugPanel?.setCantLose(actual);
+    if (actual === enabled) {
+      saveCantLosePreference(actual);
+    }
   },
 });
 
