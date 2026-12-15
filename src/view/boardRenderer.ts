@@ -151,6 +151,30 @@ function heartPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: 
   ctx.closePath();
 }
 
+function textInkOffset(ctx: CanvasRenderingContext2D, text: string): { dx: number; dy: number } {
+  const metrics = ctx.measureText(text);
+  const left = metrics.actualBoundingBoxLeft;
+  const right = metrics.actualBoundingBoxRight;
+  const ascent = metrics.actualBoundingBoxAscent;
+  const descent = metrics.actualBoundingBoxDescent;
+  if (![left, right, ascent, descent].every(Number.isFinite)) {
+    return { dx: 0, dy: 0 };
+  }
+  return { dx: (left - right) / 2, dy: (ascent - descent) / 2 };
+}
+
+function fillInkCentered(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  cx: number,
+  cy: number,
+): void {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const { dx, dy } = textInkOffset(ctx, text);
+  ctx.fillText(text, cx + dx, cy + dy);
+}
+
 function cellCenter(pos: Pos, layout: Layout): { x: number; y: number } {
   return {
     x: layout.originX + (pos.c + 0.5) * layout.slot,
@@ -182,7 +206,8 @@ export class BoardRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private width = 1;
   private height = 1;
-  private dpr = 1;
+  private scaleX = 1;
+  private scaleY = 1;
 
   private prev: PrevSnapshot | null = null;
   private prevValues = new Map<string, number>();
@@ -227,15 +252,19 @@ export class BoardRenderer {
 
   resize(): void {
     const rect = this.canvas.getBoundingClientRect();
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.width = Math.max(1, rect.width);
     this.height = Math.max(1, rect.height);
-    const backingWidth = Math.round(this.width * this.dpr);
-    const backingHeight = Math.round(this.height * this.dpr);
+    const backingWidth = Math.max(1, Math.round(this.width * dpr));
+    const backingHeight = Math.max(1, Math.round(this.height * dpr));
     if (this.canvas.width !== backingWidth || this.canvas.height !== backingHeight) {
       this.canvas.width = backingWidth;
       this.canvas.height = backingHeight;
     }
+    // Map CSS coordinates onto the rounded backing store so fractional mobile
+    // viewport sizes don't clip or scale the canvas contents.
+    this.scaleX = backingWidth / this.width;
+    this.scaleY = backingHeight / this.height;
   }
 
   reset(): void {
@@ -446,7 +475,7 @@ export class BoardRenderer {
 
   draw(state: GameState, now: number): void {
     const ctx = this.ctx;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.setTransform(this.scaleX, 0, 0, this.scaleY, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
 
     const layout = this.computeLayout(state.grid);
@@ -1039,9 +1068,7 @@ export class BoardRenderer {
     const fontSize = base * (digits >= 3 ? 0.34 : digits === 2 ? 0.4 : 0.46);
     ctx.fillStyle = COLORS.ink;
     ctx.font = `600 ${fontSize}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(value), cx, cy + fontSize * 0.04);
+    fillInkCentered(ctx, String(value), cx, cy);
   }
 
   private drawEnemies(
@@ -1218,7 +1245,9 @@ export class BoardRenderer {
     ctx.fillStyle = COLORS.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(valueText, badgeX + padX + iconW + iconGap, badgeY + badgeH * 0.54);
+    const badgeText = textInkOffset(ctx, valueText);
+    const badgeTextCx = badgeX + padX + iconW + iconGap + textWidth / 2;
+    ctx.fillText(valueText, badgeTextCx + badgeText.dx, badgeY + badgeH / 2 + badgeText.dy);
     ctx.restore();
   }
 
@@ -1246,9 +1275,7 @@ export class BoardRenderer {
     ctx.stroke();
     ctx.fillStyle = COLORS.white;
     ctx.font = `600 ${Math.max(9, radius * 1.25)}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(countdown), x, y + 0.5);
+    fillInkCentered(ctx, String(countdown), x, y);
     ctx.restore();
   }
 
@@ -1346,12 +1373,15 @@ export class BoardRenderer {
       ctx.font = `600 ${floater.size}px ${FONT}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      const textOffset = textInkOffset(ctx, floater.text);
+      const textX = x + textOffset.dx;
+      const textY = y + textOffset.dy;
       ctx.lineWidth = Math.max(4, floater.size * 0.22);
       ctx.strokeStyle = COLORS.card;
       ctx.lineJoin = 'round';
-      ctx.strokeText(floater.text, x, y);
+      ctx.strokeText(floater.text, textX, textY);
       ctx.fillStyle = floater.color;
-      ctx.fillText(floater.text, x, y);
+      ctx.fillText(floater.text, textX, textY);
       ctx.restore();
     }
   }
