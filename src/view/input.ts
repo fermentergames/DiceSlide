@@ -18,7 +18,6 @@ export interface InputCallbacks {
   onTarget: (from: Pos, to: Pos) => void;
   onInspectEnemy: (pos: Pos) => void;
   onInspectDie: (pos: Pos) => void;
-  onDebugCellTap: (pos: Pos) => void;
 }
 
 /**
@@ -104,22 +103,6 @@ export class BoardInput {
       return;
     }
 
-    if (state.pendingRoll) {
-      if (findEnemyAt(state.enemies, pos)) {
-        event.preventDefault();
-        this.callbacks.onInspectEnemy(pos);
-        return;
-      }
-      if (findDieAt(state.dice, pos)) {
-        event.preventDefault();
-        this.callbacks.onInspectDie(pos);
-        return;
-      }
-      this.clearSelection();
-      this.callbacks.onCellTap(pos);
-      return;
-    }
-
     let startedSelected = false;
     if (this.selected) {
       const selectedDie = findDieAt(state.dice, this.selected.from);
@@ -138,9 +121,9 @@ export class BoardInput {
           if (findEnemyAt(state.enemies, pos)) {
             event.preventDefault();
             this.callbacks.onInspectEnemy(pos);
-          } else if (state.debugMode) {
+          } else {
             event.preventDefault();
-            this.callbacks.onDebugCellTap(pos);
+            this.callbacks.onCellTap(pos);
           }
           return;
         }
@@ -154,9 +137,9 @@ export class BoardInput {
       if (findEnemyAt(state.enemies, pos)) {
         event.preventDefault();
         this.callbacks.onInspectEnemy(pos);
-      } else if (state.debugMode) {
+      } else {
         event.preventDefault();
-        this.callbacks.onDebugCellTap(pos);
+        this.callbacks.onCellTap(pos);
       }
       return;
     }

@@ -111,7 +111,7 @@ function targetInCardinalRange(from: Pos, to: Pos, range: number): boolean {
  * attack is not legal.
  */
 export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): AttackPreview | null {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return null;
   }
   const die = findDieAt(state.dice, from);
@@ -207,7 +207,7 @@ export function findAttackTargetInDirection(
   from: Pos,
   direction: Pos,
 ): Pos | null {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return null;
   }
   const die = findDieAt(state.dice, from);
@@ -238,7 +238,7 @@ export function findAttackTargetInDirection(
 
 /** Enemy cells a die at `from` can attack, including unlocked diagonal and pierce targets. */
 export function getValidAttackTargets(state: GameState, from: Pos): Pos[] {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return [];
   }
   const die = findDieAt(state.dice, from);

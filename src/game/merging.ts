@@ -17,7 +17,7 @@ function isAligned(a: Pos, b: Pos): boolean {
 
 /** Returns the pair when a swipe-merge is legal, otherwise null. */
 export function findMergePair(state: GameState, from: Pos, to: Pos): MergePair | null {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return null;
   }
   if (isSamePos(from, to) || !isAligned(from, to)) {
@@ -37,7 +37,7 @@ export function findMergeTargetInDirection(
   from: Pos,
   direction: Pos,
 ): Pos | null {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return null;
   }
   const dc = Math.sign(direction.c);
@@ -65,7 +65,7 @@ export function findMergeTargetInDirection(
 
 /** Nearest legal merge target in each cardinal direction from `from`. */
 export function getValidMergeTargets(state: GameState, from: Pos): Pos[] {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return [];
   }
   if (!findDieAt(state.dice, from)) {

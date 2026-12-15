@@ -19,6 +19,7 @@ import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import { DebugPanel } from './view/debugPanel';
 import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
+import { RackUi } from './view/rackUi';
 import { Tooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
 
 function getEl<T extends HTMLElement>(id: string): T {
@@ -81,11 +82,7 @@ function animationLockMs(events: GameEvent[]): number {
   if (events.some((event) => event.type === 'dieMoved')) {
     return 220;
   }
-  if (
-    events.some(
-      (event) => event.type === 'placementStarted' || event.type === 'placementCancelled',
-    )
-  ) {
+  if (events.every((event) => event.type === 'rackSlotFilled')) {
     return 0;
   }
   return 160;
@@ -148,6 +145,23 @@ let busyToken = 0;
 let input: BoardInput | null = null;
 let debugPanel: DebugPanel | null = null;
 let debugArmed: EnemyKind | null = null;
+let rackUi: RackUi | null = null;
+let selectedRackSlot: number | null = null;
+
+const hud = new Hud({
+  onWait: () => handleWait(),
+});
+
+function updateUi(uiBusy: boolean): void {
+  hud.update(state, uiBusy);
+  rackUi?.update(state, uiBusy);
+}
+
+function clearRackSelection(): void {
+  selectedRackSlot = null;
+  rackUi?.setSelected(null);
+  renderer.setDeployPreview(false);
+}
 
 function syncDebugUi(enabled: boolean): void {
   const button = document.getElementById('debug-btn');
@@ -160,19 +174,6 @@ function syncDebugUi(enabled: boolean): void {
   if (!enabled) {
     debugArmed = null;
   }
-}
-
-const hud = new Hud({
-  onDeploy: () => handleDeploy(),
-  onWait: () => handleWait(),
-});
-
-function handleDeploy(): void {
-  if (busy) {
-    return;
-  }
-  sfx.unlock();
-  dispatchAction({ type: state.pendingRoll ? 'cancelPlacement' : 'rollDie' });
 }
 
 function handleWait(): void {
@@ -193,10 +194,11 @@ function startNewRun(seed?: number): void {
   state = createRunState(seed);
   renderer.reset();
   input?.clearSelection();
+  clearRackSelection();
   tooltip.hide();
   syncDebugUi(false);
   hud.hideModal();
-  hud.update(state, false);
+  updateUi(false);
   hud.showBanner(startBannerLabel(), 'wave');
 }
 
@@ -213,8 +215,7 @@ function handleEvents(events: GameEvent[]): void {
   let playedHazardHit = false;
   for (const event of events) {
     switch (event.type) {
-      case 'placementStarted':
-      case 'placementCancelled':
+      case 'rackSlotFilled':
         sfx.play('ui');
         break;
       case 'diePlaced':
@@ -290,7 +291,7 @@ function finishBusy(token: number): void {
   }
   busy = false;
   busyTimer = null;
-  hud.update(state, false);
+  updateUi(false);
   if (state.phase !== 'playing') {
     hud.showEnd(state, () => startNewRun());
   }
@@ -298,19 +299,20 @@ function finishBusy(token: number): void {
 
 function applyResult(prev: GameState, result: ReducerResult, skipLock = false): void {
   input?.clearSelection();
+  clearRackSelection();
   tooltip.hide();
   state = result.state;
   const now = performance.now();
   renderer.sync(prev, state, result.events, now);
   handleEvents(result.events);
-  hud.update(state, busy);
+  updateUi(busy);
 
   const lockMs = skipLock ? 0 : animationLockMs(result.events);
   if (lockMs > 0) {
     busyToken += 1;
     const token = busyToken;
     busy = true;
-    hud.update(state, true);
+    updateUi(true);
     if (busyTimer !== null) {
       clearTimeout(busyTimer);
     }
@@ -324,6 +326,7 @@ function applyResult(prev: GameState, result: ReducerResult, skipLock = false): 
  */
 function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: ReducerResult): void {
   input?.clearSelection();
+  clearRackSelection();
   tooltip.hide();
   const playerVisible = playerResult.events.length > 0;
   const enemyVisible = enemyResult.events.length > 0;
@@ -347,7 +350,7 @@ function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: Re
   state = playerResult.state;
   renderer.sync(prev, state, playerResult.events, performance.now());
   handleEvents(playerResult.events);
-  hud.update(state, true);
+  updateUi(true);
 
   const beatMs = animationLockMs(playerResult.events) + TURN_BEAT_MS;
   busyTimer = setTimeout(() => {
@@ -358,7 +361,7 @@ function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: Re
     state = enemyResult.state;
     renderer.sync(prevStage, state, enemyResult.events, performance.now());
     handleEvents(enemyResult.events);
-    hud.update(state, true);
+    updateUi(true);
     busyTimer = setTimeout(() => finishBusy(token), animationLockMs(enemyResult.events));
   }, beatMs);
 }
@@ -389,6 +392,7 @@ function dispatchAction(action: GameAction): void {
 }
 
 function handleSwipe(from: Pos, to: Pos): void {
+  clearRackSelection();
   if (busy || state.phase !== 'playing') {
     return;
   }
@@ -410,6 +414,7 @@ function handleSwipe(from: Pos, to: Pos): void {
 }
 
 function handleTarget(from: Pos, to: Pos): void {
+  clearRackSelection();
   if (busy || state.phase !== 'playing') {
     return;
   }
@@ -426,10 +431,45 @@ function handleTarget(from: Pos, to: Pos): void {
   }
 }
 
+function toggleRackSelection(slot: number): void {
+  if (busy || state.phase !== 'playing') {
+    return;
+  }
+  const next = selectedRackSlot === slot ? null : slot;
+  selectedRackSlot = next;
+  rackUi?.setSelected(next);
+  renderer.setDeployPreview(next !== null);
+  if (next !== null) {
+    sfx.unlock();
+    sfx.play('ui');
+    input?.clearSelection();
+    tooltip.hide();
+    if (debugArmed) {
+      debugArmed = null;
+      debugPanel?.setSelected(null);
+    }
+  }
+}
+
+function handleEmptyCellTap(pos: Pos): void {
+  if (busy || state.phase !== 'playing') {
+    return;
+  }
+  sfx.unlock();
+  if (state.debugMode && debugArmed) {
+    dispatchAction({ type: 'debugPlaceEnemy', kind: debugArmed, pos });
+    return;
+  }
+  if (selectedRackSlot !== null) {
+    dispatchAction({ type: 'placeRackDie', slot: selectedRackSlot, pos });
+  }
+}
+
 debugPanel = new DebugPanel({
   onSelect: (kind) => {
     debugArmed = kind;
     if (kind) {
+      clearRackSelection();
       input?.clearSelection();
       tooltip.hide();
     }
@@ -447,13 +487,37 @@ debugPanel = new DebugPanel({
   },
 });
 
+rackUi = new RackUi({
+  getState: () => state,
+  isBusy: () => busy || state.phase !== 'playing',
+  onSelect: (slot) => toggleRackSelection(slot),
+  onDragStart: () => {
+    clearRackSelection();
+    input?.clearSelection();
+    tooltip.hide();
+    sfx.unlock();
+    renderer.setDeployPreview(true);
+  },
+  onDrop: (slot, clientX, clientY) => {
+    const pos = renderer.posFromClient(clientX, clientY, state);
+    if (!busy && state.phase === 'playing' && pos) {
+      dispatchAction({ type: 'placeRackDie', slot, pos });
+    }
+    renderer.setDeployPreview(selectedRackSlot !== null);
+  },
+  onDragCancel: () => {
+    renderer.setDeployPreview(selectedRackSlot !== null);
+  },
+});
+
 input = new BoardInput(canvas, renderer, {
   getState: () => state,
   isBusy: () => busy || state.phase !== 'playing',
   onSwipe: (from, to) => handleSwipe(from, to),
-  onCellTap: (pos) => dispatchAction({ type: 'placeRolledDie', pos }),
+  onCellTap: (pos) => handleEmptyCellTap(pos),
   onTarget: (from, to) => handleTarget(from, to),
   onInspectEnemy: (pos) => {
+    clearRackSelection();
     const enemy = findEnemyAt(state.enemies, pos);
     if (!enemy) {
       return;
@@ -465,6 +529,7 @@ input = new BoardInput(canvas, renderer, {
     );
   },
   onInspectDie: (pos) => {
+    clearRackSelection();
     const die = findDieAt(state.dice, pos);
     if (!die) {
       return;
@@ -474,12 +539,6 @@ input = new BoardInput(canvas, renderer, {
       renderer.clientCenterForCell(pos, state),
       renderer.getSlotSize(state),
     );
-  },
-  onDebugCellTap: (pos) => {
-    if (!state.debugMode || !debugArmed) {
-      return;
-    }
-    dispatchAction({ type: 'debugPlaceEnemy', kind: debugArmed, pos });
   },
 });
 
@@ -527,7 +586,7 @@ getEl<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
 renderer.reset();
 syncDebugUi(false);
 hud.setSoundMuted(sfx.isMuted());
-hud.update(state, false);
+updateUi(false);
 hud.showBanner(startBannerLabel(), 'wave');
 
 function frame(now: number): void {

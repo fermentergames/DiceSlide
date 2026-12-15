@@ -4,7 +4,7 @@ import type { GameState, PlayerDie, Pos } from './types';
 import { getDieAbilities } from './upgrades';
 
 export function findMovableDie(state: GameState, from: Pos): PlayerDie | null {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return null;
   }
   return findDieAt(state.dice, from) ?? null;

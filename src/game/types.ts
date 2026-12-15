@@ -78,8 +78,11 @@ export interface CoreState {
 
 export type Phase = 'playing' | 'victory' | 'defeat';
 
-export interface PendingRoll {
-  value: number;
+export interface RackSlot {
+  /** Die value 1–3 when ready; null while empty/filling. */
+  die: number | null;
+  /** Completed turns of progress toward the next die while empty. */
+  fillTurns: number;
 }
 
 export interface WaveSpawnDef {
@@ -104,8 +107,7 @@ export interface GameState {
   enemies: Enemy[];
   projectiles: Projectile[];
   hazards: Hazard[];
-  energy: number;
-  pendingRoll: PendingRoll | null;
+  rack: RackSlot[];
   actionsTaken: number;
   waveIndex: number;
   phase: Phase;
@@ -114,9 +116,7 @@ export interface GameState {
 }
 
 export type GameAction =
-  | { type: 'rollDie' }
-  | { type: 'cancelPlacement' }
-  | { type: 'placeRolledDie'; pos: Pos }
+  | { type: 'placeRackDie'; slot: number; pos: Pos }
   | { type: 'swipeMerge'; from: Pos; to: Pos }
   | { type: 'moveDie'; from: Pos; to: Pos }
   | { type: 'attackEnemy'; from: Pos; to: Pos }
@@ -141,8 +141,7 @@ export interface PierceTargetResult {
 }
 
 export type GameEvent =
-  | { type: 'placementStarted'; value: number }
-  | { type: 'placementCancelled' }
+  | { type: 'rackSlotFilled'; slot: number; value: number }
   | { type: 'diePlaced'; dieId: number; pos: Pos; level: number; hp: number }
   | {
       type: 'diceMerged';

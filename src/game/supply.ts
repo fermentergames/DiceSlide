@@ -1,13 +1,11 @@
-import { BALANCE } from './balance';
 import { findDieAt, findEnemyAt, getDeployCells, isDeployCell, isSamePos } from './grid';
-import { rollDie } from './rng';
 import type { GameState, Pos } from './types';
 
-export type RollBlockReason = 'notPlaying' | 'pendingRoll' | 'energy' | 'zoneFull';
+export type RackAvailabilityReason = 'notPlaying' | 'noDice' | 'zoneFull';
 
-export interface RollAvailability {
+export interface RackAvailability {
   ok: boolean;
-  reason: RollBlockReason | null;
+  reason: RackAvailabilityReason | null;
 }
 
 export function getDeployCellsForState(state: GameState): Pos[] {
@@ -25,20 +23,22 @@ export function getEmptyDeployCells(state: GameState): Pos[] {
   );
 }
 
-/** The die that the Place button will hand you, peeked without advancing the RNG. */
-export function getNextDieValue(state: GameState): number {
-  return rollDie(state.rngState).value;
+export function getReadyRackIndices(state: GameState): number[] {
+  const indices: number[] = [];
+  state.rack.forEach((slot, index) => {
+    if (slot.die !== null) {
+      indices.push(index);
+    }
+  });
+  return indices;
 }
 
-export function getRollAvailability(state: GameState): RollAvailability {
+export function getRackAvailability(state: GameState): RackAvailability {
   if (state.phase !== 'playing') {
     return { ok: false, reason: 'notPlaying' };
   }
-  if (state.pendingRoll !== null) {
-    return { ok: false, reason: 'pendingRoll' };
-  }
-  if (state.energy < BALANCE.deployCost) {
-    return { ok: false, reason: 'energy' };
+  if (getReadyRackIndices(state).length === 0) {
+    return { ok: false, reason: 'noDice' };
   }
   if (getEmptyDeployCells(state).length === 0) {
     return { ok: false, reason: 'zoneFull' };
@@ -46,12 +46,8 @@ export function getRollAvailability(state: GameState): RollAvailability {
   return { ok: true, reason: null };
 }
 
-export function canRoll(state: GameState): boolean {
-  return getRollAvailability(state).ok;
-}
-
 export function isValidPlacementCell(state: GameState, pos: Pos): boolean {
-  if (state.phase !== 'playing' || state.pendingRoll === null) {
+  if (state.phase !== 'playing') {
     return false;
   }
   if (!isDeployCell(state.grid, state.core.pos, pos) || isSamePos(pos, state.core.pos)) {

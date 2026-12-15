@@ -1,10 +1,12 @@
 import type { EnemyBehavior, EnemyKind, GridPresetName, GridSize } from './types';
 
 export const BALANCE = {
-  startingEnergy: 4,
-  maxEnergy: 5,
-  energyPerAction: 1,
-  deployCost: 3,
+  /** Number of visible dice rack slots. */
+  rackSlots: 3,
+  /** Completed turns needed for each empty slot to produce a die, one slot at a time. */
+  rackFillTurns: 3,
+  /** Ready dice available in the rack when a run starts. */
+  initialRackDice: 1,
   coreHp: 10,
   /** Dice only roll values 1, 2, or 3. */
   dieSides: 3,

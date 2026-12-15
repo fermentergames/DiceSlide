@@ -16,7 +16,7 @@ import { findMergePair, getMergedLevel } from './merging';
 import { canMoveDie } from './movement';
 import { computeDistanceField, planEnemyIntent } from './pathing';
 import { rollDie } from './rng';
-import { canRoll, isValidPlacementCell } from './supply';
+import { isValidPlacementCell } from './supply';
 import type {
   BattleOutcome,
   Enemy,
@@ -31,6 +31,7 @@ import type {
   PlayerDie,
   Pos,
   Projectile,
+  RackSlot,
   ReducerResult,
   WaveDef,
 } from './types';
@@ -223,9 +224,22 @@ function createStateForWave(seed: number, waveIndex: number, wave: WaveDef): Gam
   const normalizedSeed = seed >>> 0;
   const grid = { ...GRID_PRESETS[wave.grid] };
   const corePos = getCorePos(grid);
+  const rack: RackSlot[] = Array.from({ length: BALANCE.rackSlots }, () => ({
+    die: null,
+    fillTurns: 0,
+  }));
+  let rngState = normalizedSeed;
+  for (let i = 0; i < Math.min(BALANCE.initialRackDice, rack.length); i += 1) {
+    const roll = rollDie(rngState);
+    rngState = roll.state;
+    const slot = rack[i];
+    if (slot) {
+      slot.die = roll.value;
+    }
+  }
   const state: GameState = {
     seed: normalizedSeed,
-    rngState: normalizedSeed,
+    rngState,
     nextId: 1,
     grid,
     core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
@@ -233,8 +247,7 @@ function createStateForWave(seed: number, waveIndex: number, wave: WaveDef): Gam
     enemies: [],
     projectiles: [],
     hazards: [],
-    energy: BALANCE.startingEnergy,
-    pendingRoll: null,
+    rack,
     actionsTaken: 0,
     waveIndex,
     phase: 'playing',
@@ -920,14 +933,33 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
   }
 }
 
-/** Applies the player half of a turn: action count and energy reward. */
-function finishPlayerAction(state: GameState): void {
+function advanceRack(state: GameState, events: GameEvent[]): void {
+  const slotIndex = state.rack.findIndex((slot) => slot.die === null);
+  if (slotIndex < 0) {
+    return;
+  }
+  const slot = state.rack[slotIndex];
+  if (!slot) {
+    return;
+  }
+  slot.fillTurns = Math.min(BALANCE.rackFillTurns, slot.fillTurns + 1);
+  if (slot.fillTurns >= BALANCE.rackFillTurns) {
+    const roll = rollDie(state.rngState);
+    state.rngState = roll.state;
+    slot.die = roll.value;
+    slot.fillTurns = 0;
+    events.push({ type: 'rackSlotFilled', slot: slotIndex, value: roll.value });
+  }
+}
+
+/** Applies the player half of a turn: action count and one step of rack filling. */
+function finishPlayerAction(state: GameState, events: GameEvent[]): void {
   state.actionsTaken += 1;
-  state.energy = Math.min(BALANCE.maxEnergy, state.energy + BALANCE.energyPerAction);
+  advanceRack(state, events);
 }
 
 const TURN_ACTIONS: ReadonlySet<GameAction['type']> = new Set([
-  'placeRolledDie',
+  'placeRackDie',
   'swipeMerge',
   'moveDie',
   'attackEnemy',
@@ -957,43 +989,22 @@ export function resolveEnemyPhase(state: GameState): ReducerResult {
   return { state: next, events, changed: true };
 }
 
-function handleRollDie(state: GameState): ReducerResult {
-  if (!canRoll(state)) {
+function handlePlaceRackDie(state: GameState, slotIndex: number, pos: Pos): ReducerResult {
+  if (state.phase !== 'playing') {
     return unchanged(state);
   }
-  const next = structuredClone(state);
-  next.energy -= BALANCE.deployCost;
-  const roll = rollDie(next.rngState);
-  next.pendingRoll = { value: roll.value };
-  return {
-    state: next,
-    events: [{ type: 'placementStarted', value: roll.value }],
-    changed: true,
-  };
-}
-
-function handleCancelPlacement(state: GameState): ReducerResult {
-  if (state.pendingRoll === null) {
+  const slot = state.rack[slotIndex];
+  if (!slot || slot.die === null || !isValidPlacementCell(state, pos)) {
     return unchanged(state);
   }
+  const level = slot.die;
   const next = structuredClone(state);
-  next.pendingRoll = null;
-  next.energy = Math.min(BALANCE.maxEnergy, next.energy + BALANCE.deployCost);
-  return {
-    state: next,
-    events: [{ type: 'placementCancelled' }],
-    changed: true,
-  };
-}
-
-function handlePlaceRolledDie(state: GameState, pos: Pos): ReducerResult {
-  if (state.pendingRoll === null || !isValidPlacementCell(state, pos)) {
+  const nextSlot = next.rack[slotIndex];
+  if (!nextSlot) {
     return unchanged(state);
   }
-  const level = state.pendingRoll.value;
-  const next = structuredClone(state);
-  next.pendingRoll = null;
-  next.rngState = rollDie(next.rngState).state;
+  nextSlot.die = null;
+  nextSlot.fillTurns = 0;
   const die: PlayerDie = {
     id: next.nextId,
     pos: { ...pos },
@@ -1005,7 +1016,7 @@ function handlePlaceRolledDie(state: GameState, pos: Pos): ReducerResult {
   const events: GameEvent[] = [
     { type: 'diePlaced', dieId: die.id, pos: { ...die.pos }, level: die.level, hp: die.hp },
   ];
-  finishPlayerAction(next);
+  finishPlayerAction(next, events);
   return { state: next, events, changed: true };
 }
 
@@ -1038,7 +1049,7 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
       hp: mergedLevel,
     },
   ];
-  finishPlayerAction(next);
+  finishPlayerAction(next, events);
   return { state: next, events, changed: true };
 }
 
@@ -1065,7 +1076,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
       hp: die.hp,
     },
   ];
-  finishPlayerAction(next);
+  finishPlayerAction(next, events);
   applyFireOnEnter(next, die, events);
   return { state: next, events, changed: true };
 }
@@ -1080,7 +1091,7 @@ function handleAttackEnemy(state: GameState, from: Pos, to: Pos): ReducerResult 
     return unchanged(state);
   }
   const events: GameEvent[] = [];
-  finishPlayerAction(next);
+  finishPlayerAction(next, events);
   if (!applyPlayerAttack(next, die, to, events)) {
     return unchanged(state);
   }
@@ -1088,12 +1099,12 @@ function handleAttackEnemy(state: GameState, from: Pos, to: Pos): ReducerResult 
 }
 
 function handleWait(state: GameState): ReducerResult {
-  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+  if (state.phase !== 'playing') {
     return unchanged(state);
   }
   const next = structuredClone(state);
   const events: GameEvent[] = [];
-  finishPlayerAction(next);
+  finishPlayerAction(next, events);
   return { state: next, events, changed: true };
 }
 
@@ -1179,12 +1190,8 @@ export function dispatchPlayerAction(state: GameState, action: GameAction): Redu
   }
 
   switch (action.type) {
-    case 'rollDie':
-      return handleRollDie(state);
-    case 'cancelPlacement':
-      return handleCancelPlacement(state);
-    case 'placeRolledDie':
-      return handlePlaceRolledDie(state, action.pos);
+    case 'placeRackDie':
+      return handlePlaceRackDie(state, action.slot, action.pos);
     case 'swipeMerge':
       return handleSwipeMerge(state, action.from, action.to);
     case 'moveDie':

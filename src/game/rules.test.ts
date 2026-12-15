@@ -12,7 +12,6 @@ import {
   runEnemyPhase,
 } from './rules';
 import { getEnemyIntents } from './selectors';
-import { canRoll, getNextDieValue } from './supply';
 import type { Enemy, EnemyKind, GameState, GridPresetName, PlayerDie, Pos } from './types';
 import { getDieAbilities } from './upgrades';
 import { LAB_WAVES, WAVES } from './waves';
@@ -57,8 +56,6 @@ function makeState(
     enemies: [],
     projectiles: [],
     hazards: [],
-    energy: BALANCE.startingEnergy,
-    pendingRoll: null,
     actionsTaken: 0,
     waveIndex: 0,
     phase: 'playing',
@@ -110,50 +107,92 @@ describe('setup and rolls', () => {
     }
   });
 
-  it('previews the next die, arms placement without ticking, then places its level and HP', () => {
-    const state = makeState({ energy: 4 });
-    const next = getNextDieValue(state);
-    const armed = dispatchPlayerAction(state, { type: 'rollDie' });
-    expect(armed.changed).toBe(true);
-    expect(armed.state.pendingRoll).toEqual({ value: next });
-    expect(armed.state.energy).toBe(1);
-    expect(armed.state.actionsTaken).toBe(0);
+  it('starts with one ready rack die and two empty slots', () => {
+    const state = createInitialState(2);
+    expect(state.rack).toHaveLength(BALANCE.rackSlots);
+    expect(state.rack[0]?.die).toBeGreaterThanOrEqual(1);
+    expect(state.rack[0]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
+    expect(state.rack[1]).toEqual({ die: null, fillTurns: 0 });
+    expect(state.rack[2]).toEqual({ die: null, fillTurns: 0 });
+  });
 
-    const placed = dispatchPlayerAction(armed.state, {
-      type: 'placeRolledDie',
+  it('places a ready rack die, spends a turn, and starts refilling its slot', () => {
+    const state = makeState({
+      rack: [
+        { die: 2, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    const placed = dispatchPlayerAction(state, {
+      type: 'placeRackDie',
+      slot: 0,
       pos: { c: 0, r: 4 },
     });
     expect(placed.changed).toBe(true);
     const die = placed.state.dice[0];
-    expect(die).toBeDefined();
-    expect(die?.level).toBe(next);
-    expect(die?.hp).toBe(next);
-    expect(placed.state.energy).toBe(2);
+    expect(die).toMatchObject({ level: 2, hp: 2, pos: { c: 0, r: 4 } });
     expect(placed.state.actionsTaken).toBe(1);
-    expect(placed.events[0]).toMatchObject({ type: 'diePlaced', level: next, hp: next });
+    expect(placed.state.rack[0]).toEqual({ die: null, fillTurns: 1 });
+    expect(placed.state.rack[1]).toEqual({ die: null, fillTurns: 0 });
+    expect(placed.events[0]).toMatchObject({ type: 'diePlaced', level: 2, hp: 2 });
   });
 
-  it('cancels placement, refunds energy, and keeps the same previewed die', () => {
-    const state = makeState({ energy: 4 });
-    const armed = dispatchPlayerAction(state, { type: 'rollDie' });
-    const cancelled = dispatchPlayerAction(armed.state, { type: 'cancelPlacement' });
-    expect(cancelled.changed).toBe(true);
-    expect(cancelled.state.pendingRoll).toBeNull();
-    expect(cancelled.state.energy).toBe(4);
-    expect(getNextDieValue(cancelled.state)).toBe(armed.state.pendingRoll?.value);
+  it('fills empty rack slots one at a time, left to right, after 3 turns each', () => {
+    let state = makeState({
+      rack: [
+        { die: 1, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    const wait = () => {
+      const result = dispatchPlayerAction(state, { type: 'wait' });
+      expect(result.changed).toBe(true);
+      state = result.state;
+      return result;
+    };
+    wait();
+    expect(state.rack[1]).toEqual({ die: null, fillTurns: 1 });
+    expect(state.rack[2]).toEqual({ die: null, fillTurns: 0 });
+    wait();
+    expect(state.rack[1]).toEqual({ die: null, fillTurns: 2 });
+    expect(state.rack[2]).toEqual({ die: null, fillTurns: 0 });
+    const filled = wait();
+    expect(state.rack[1]?.die).toBeGreaterThanOrEqual(1);
+    expect(state.rack[1]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
+    expect(state.rack[1]?.fillTurns).toBe(0);
+    expect(state.rack[2]).toEqual({ die: null, fillTurns: 0 });
+    expect(filled.events).toContainEqual({
+      type: 'rackSlotFilled',
+      slot: 1,
+      value: state.rack[1]?.die,
+    });
+    wait();
+    expect(state.rack[2]).toEqual({ die: null, fillTurns: 1 });
+    wait();
+    wait();
+    expect(state.rack[2]?.die).toBeGreaterThanOrEqual(1);
+    expect(state.rack[2]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
   });
 
-  it('rejects bad placement cells without ticking or spending the pending die', () => {
+  it('rejects placement from empty rack slots and invalid placement cells', () => {
     const state = makeState({
-      pendingRoll: { value: 2 },
+      rack: [
+        { die: null, fillTurns: 1 },
+        { die: 2, fillTurns: 0 },
+        { die: 3, fillTurns: 0 },
+      ],
       dice: [makeDie(1, { c: 0, r: 4 }, 1)],
       enemies: [makeEnemy('grunt', 1, { c: 1, r: 4 })],
       hazards: [
         { id: 20, kind: 'fire', pos: { c: 0, r: 5 }, turnsLeft: 2, damage: 1, createdAtAction: 0 },
       ],
       projectiles: [{ id: 21, pos: { c: 1, r: 5 }, dir: { c: 0, r: 1 }, damage: 2, speed: 1 }],
-      energy: 4,
     });
+    expect(
+      dispatchPlayerAction(state, { type: 'placeRackDie', slot: 0, pos: { c: 0, r: 4 } }).changed,
+    ).toBe(false);
     for (const pos of [
       { c: 0, r: 0 },
       { c: 0, r: 4 },
@@ -161,20 +200,10 @@ describe('setup and rolls', () => {
       { c: 0, r: 5 },
       { c: 1, r: 5 },
     ]) {
-      const result = dispatchPlayerAction(state, { type: 'placeRolledDie', pos });
-      expect(result.changed).toBe(false);
+      expect(dispatchPlayerAction(state, { type: 'placeRackDie', slot: 1, pos }).changed).toBe(
+        false,
+      );
     }
-  });
-
-  it('blocks rolls without energy or with a pending die, and wait caps energy', () => {
-    expect(canRoll(makeState({ energy: 1 }))).toBe(false);
-    expect(canRoll(makeState({ energy: 4, pendingRoll: { value: 2 } }))).toBe(false);
-    expect(canRoll(makeState({ energy: 4, dice: [makeDie(1, { c: 1, r: 4 }, 1)] }))).toBe(true);
-
-    const waited = dispatchPlayerAction(makeState({ energy: BALANCE.maxEnergy }), { type: 'wait' });
-    expect(waited.changed).toBe(true);
-    expect(waited.state.energy).toBe(BALANCE.maxEnergy);
-    expect(waited.state.actionsTaken).toBe(1);
   });
 });
 
@@ -194,7 +223,6 @@ describe('merging and movement tiers', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice).toHaveLength(1);
     expect(result.state.dice[0]).toMatchObject({ level: 4, hp: 4, pos: { c: 2, r: 3 } });
-    expect(result.state.energy).toBe(BALANCE.startingEnergy + 1);
     expect(result.state.actionsTaken).toBe(1);
     expect(result.events[0]).toMatchObject({ type: 'diceMerged', level: 4, hp: 4 });
   });
@@ -250,7 +278,6 @@ describe('merging and movement tiers', () => {
     });
     expect(moved.changed).toBe(true);
     expect(moved.state.dice[0]?.pos).toEqual({ c: 1, r: 4 });
-    expect(moved.state.energy).toBe(BALANCE.startingEnergy + 1);
 
     for (const to of [
       { c: 2, r: 3 },
@@ -808,7 +835,7 @@ describe('waves, expansion, and victory', () => {
 });
 
 describe('debug mode', () => {
-  it('toggles debug mode and places chosen enemies without spending a turn or energy', () => {
+  it('toggles debug mode and places chosen enemies without spending a turn or changing the rack', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 4 }, 2, 2)],
       enemies: [makeEnemy('grunt', 1, { c: 0, r: 0 })],
@@ -817,7 +844,7 @@ describe('debug mode', () => {
     expect(enabled.changed).toBe(true);
     expect(enabled.state.debugMode).toBe(true);
     expect(enabled.state.actionsTaken).toBe(state.actionsTaken);
-    expect(enabled.state.energy).toBe(state.energy);
+    expect(enabled.state.rack).toEqual(state.rack);
 
     const placed = dispatchPlayerAction(enabled.state, {
       type: 'debugPlaceEnemy',
@@ -826,7 +853,7 @@ describe('debug mode', () => {
     });
     expect(placed.changed).toBe(true);
     expect(placed.state.actionsTaken).toBe(0);
-    expect(placed.state.energy).toBe(enabled.state.energy);
+    expect(placed.state.rack).toEqual(enabled.state.rack);
     expect(placed.state.enemies.find((enemy) => enemy.kind === 'toxic')).toMatchObject({
       kind: 'toxic',
       pos: { c: 1, r: 2 },

@@ -47,7 +47,6 @@ function makeState(overrides: Partial<GameState>): GameState {
     enemies: [],
     projectiles: [],
     hazards: [],
-    pendingRoll: null,
     ...overrides,
   };
 }

@@ -315,6 +315,7 @@ export class BoardRenderer {
   private coreHitStart = 0;
 
   private drag: DragVisual | null = null;
+  private deployPreview = false;
   private reducedMotion = false;
 
   private intentState: GameState | null = null;
@@ -374,12 +375,17 @@ export class BoardRenderer {
     this.coreHitStart = 0;
     this.animStart = 0;
     this.drag = null;
+    this.deployPreview = false;
     this.intentState = null;
     this.intents = [];
   }
 
   setDrag(drag: DragVisual | null): void {
     this.drag = drag;
+  }
+
+  setDeployPreview(active: boolean): void {
+    this.deployPreview = active;
   }
 
   getSlotSize(state: GameState): number {
@@ -801,8 +807,7 @@ export class BoardRenderer {
   }
 
   private drawCells(ctx: CanvasRenderingContext2D, state: GameState, layout: Layout, now: number): void {
-    const pending = state.pendingRoll !== null;
-    const emptyCells = pending
+    const emptyCells = this.deployPreview
       ? new Set(getEmptyDeployCells(state).map((pos) => keyOf(pos)))
       : null;
     const pulse = 0.72 + 0.28 * Math.sin(now / 190);

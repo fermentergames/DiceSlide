@@ -3,7 +3,7 @@ import { findDieAt, isDeployCell, isSamePos, manhattan, rayCells } from './grid'
 import { findMergePair, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
-import { canRoll, getEmptyDeployCells } from './supply';
+import { getEmptyDeployCells, getReadyRackIndices } from './supply';
 import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, Pos } from './types';
 
 export type BotPolicy = 'bunker' | 'active';
@@ -359,23 +359,32 @@ function chooseInterceptMove(state: GameState): GameAction | null {
   return best?.action ?? null;
 }
 
-export function chooseBotAction(state: GameState, policy: BotPolicy): GameAction {
-  if (state.pendingRoll) {
-    const pos = choosePlacement(state, policy, state.pendingRoll.value);
-    return pos ? { type: 'placeRolledDie', pos } : { type: 'cancelPlacement' };
+function chooseRackPlacement(state: GameState, policy: BotPolicy): GameAction | null {
+  const ready = getReadyRackIndices(state)
+    .map((slot) => ({ slot, die: state.rack[slot]?.die ?? 0 }))
+    .sort((a, b) => b.die - a.die || a.slot - b.slot);
+  for (const { slot, die } of ready) {
+    const pos = choosePlacement(state, policy, die);
+    if (pos) {
+      return { type: 'placeRackDie', slot, pos };
+    }
   }
+  return null;
+}
 
+export function chooseBotAction(state: GameState, policy: BotPolicy): GameAction {
+  const placement = chooseRackPlacement(state, policy);
   const merge = chooseBestMerge(state, policy);
 
   if (policy === 'bunker') {
-    if (hasEmptyGuardCell(state) && canRoll(state)) {
-      return { type: 'rollDie' };
+    if (placement && hasEmptyGuardCell(state)) {
+      return placement;
     }
     if (merge) {
       return merge.action;
     }
-    if (canRoll(state)) {
-      return { type: 'rollDie' };
+    if (placement) {
+      return placement;
     }
     return { type: 'wait' };
   }
@@ -394,8 +403,8 @@ export function chooseBotAction(state: GameState, policy: BotPolicy): GameAction
   if (attack && attack.score >= 80) {
     return attack.action;
   }
-  if (canRoll(state)) {
-    return { type: 'rollDie' };
+  if (placement) {
+    return placement;
   }
   const advance = chooseAdvanceMove(state);
   if (advance) {

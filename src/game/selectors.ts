@@ -1,7 +1,7 @@
 import { getValidMergeTargets } from './merging';
 import { planEnemyIntent } from './pathing';
 import { simulateNextEnemyPhase } from './rules';
-import { getEmptyDeployCells, getRollAvailability } from './supply';
+import { getEmptyDeployCells } from './supply';
 import type { EnemyIntentPlan, GameState, Pos } from './types';
 
 export type EnemyPreview =
@@ -149,6 +149,6 @@ export { getValidMoveTargets } from './movement';
 export { getAttackTargetStatuses, getValidAttackTargets, previewPlayerAttack } from './combat';
 export type { AttackPreview, AttackTargetStatus } from './combat';
 
-export { getRollAvailability };
-export type { RollAvailability, RollBlockReason } from './supply';
+export { getRackAvailability } from './supply';
+export type { RackAvailability, RackAvailabilityReason } from './supply';
 export { getEmptyDeployCells };

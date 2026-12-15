@@ -28,16 +28,16 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ## How to play
 
-- **Place:** The **Place** button previews the next die (levels 1–3). Press it (costs 3 energy), then tap any highlighted mint cell to drop that die at full HP. Placing completes your turn. While placing, the button becomes **Cancel**; tapping it backs out, refunds the energy, and leaves the same die previewed. You cannot place on dice, enemies, hazards, or projectiles.
+- **Dice rack:** Three rack slots fill with dice (levels 1–3) over time. Each completed action advances the leftmost empty slot one step toward its 3-turn fill, so slots fill one at a time from left to right. Empty slots show only their fill progress — never the future die value. When a slot is ready, **drag its die onto a highlighted mint cell** to place it at full HP, or tap the slot and then tap a mint cell. Placing completes your turn and empties that slot, which restarts filling. You cannot place on dice, enemies, hazards, or projectiles.
 - **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination doubles and repairs to full HP, so two wounded 2s make a healthy 4). Swipe one cell into an empty cell to **move**, over an adjacent die or the Core into the empty cell beyond to **jump** (level 2+), or two cells through a clear path to **stride** (level 8+). Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. A valid merge in a direction takes priority over a move or attack in that direction.
 - **Tap to target:** Tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range. Merge targets are outlined in sunny yellow, move targets in sky blue, safe attacks in mint, and attacks that will take return damage in coral. Tap the selected die again to deselect it.
 - **Inspect:** Tap any enemy or die for a concise tooltip — enemy stats/gimmick or that die's cumulative unlocks. Only one tooltip stays open at a time.
 - **Attack timing:** Player-initiated attacks get **+1 attack (initiative)**. If the target enemy's countdown is 2+, the **safe window** applies and it deals no return damage during your attack. If its countdown is 1 (its chip is pulsing), it returns its full attack even if the hit kills it; if it survives, it still acts in the enemy phase. Enemy-initiated attacks have no safe window and no initiative: the die always counters at full attack.
 - **Stats and damage:** A die's level is its attack and maximum HP. Damage dims pips (or shortens the HP bar on level 7+ dice) but never lowers its attack. An enemy's sword badge is its attack; the small bar above the badge is its HP. Wounded enemies still hit at their full attack. Merging a die repairs it to full HP.
 - **Clash resolution:** Attack damage is subtracted from the defender's HP, and the defender's attack is subtracted from the attacker's HP in return. If the enemy dies and the attacking die survives, a melee die advances into the enemy's cell. A piercing die advances to the chosen target cell if that enemy dies and the die survives; otherwise it stays put. Equal dice still merge normally.
-- **Energy and clock:** Start at 4 energy, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Every one of those actions increments the turn counter. Enemy counters tick down each turn; at 0 the enemy acts. Multi-turn enemies start staggered, so their first moves don't all land together.
+- **Clock:** Every completed action (merge, move, attack, placement, or wait) increments the turn counter and fills the rack one step. Enemy counters tick down each turn; at 0 the enemy acts. Multi-turn enemies start staggered, so their first moves don't all land together.
 - **Win / lose:** Clear all five waves to win. If the Core's HP reaches 0, the run ends. An end card shows results and **Play again** starts a fresh run.
-- **Debug mode:** The topbar bug button toggles a sandbox mode. Clearing all enemies does not advance waves or trigger victory, and a spawn menu appears above the controls: pick any enemy type, then tap an empty board cell to place it. **Clear enemies** wipes the field. The panel's **🛡 Can't lose** toggle is persistent (saved in `localStorage` across reloads and new runs): while on in debug mode, the Core floors at 1 HP instead of being defeated; turn it off to allow defeat. Toggling, spawning, clearing, and changing Can't lose do not cost energy or advance the turn.
+- **Debug mode:** The topbar bug button toggles a sandbox mode. Clearing all enemies does not advance waves or trigger victory, and a spawn menu appears above the controls: pick any enemy type, then tap an empty board cell to place it. **Clear enemies** wipes the field. The panel's **🛡 Can't lose** toggle is persistent (saved in `localStorage` across reloads and new runs): while on in debug mode, the Core floors at 1 HP instead of being defeated; turn it off to allow defeat. Toggling, spawning, clearing, and changing Can't lose do not advance the turn or the rack.
 
 ### Dice tier upgrades
 
@@ -94,8 +94,9 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts) and [src/game/up
 
 | Knob | Current value |
 | --- | --- |
-| Starting energy / cap / gain per action | 4 / 5 / +1 |
-| Place cost | 3 |
+| Rack slots | 3 |
+| Rack fill time per slot | 3 completed actions |
+| Starting ready dice | 1 |
 | Die roll values | 1, 2, 3 |
 | Core HP | 10 |
 | Enemy path cost through a die | 4 (empty cell = 1) |
@@ -109,20 +110,14 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts) and [src/game/up
 | Launcher projectile speed | 1 cell per enemy phase |
 | Die unlock thresholds | Jump 2, Diagonal 3, Pierce 4, Armor 1 at 6, Stride 8 |
 
-`npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts) and the deterministic scripted bots in [src/game/simulation.ts](./src/game/simulation.ts). The harness drives full runs through the real reducer and supports two policies: `active` (merges, intercepts firing lanes, attacks safe targets, rolls, and chases enemies) and `bunker` (rolls and merges only, never attacks or chases).
+`npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts) and the deterministic scripted bots in [src/game/simulation.ts](./src/game/simulation.ts). The harness drives full runs through the real reducer and supports two policies: `active` (merges, intercepts firing lanes, attacks safe targets, places rack dice, and chases enemies) and `bunker` (places and merges only, never attacks or chases). The tests assert that active play clears all five waves across most seeds, that safe-window attacks plus initiative outperform turning both off, and that a passive bunker cannot clear while active play does.
 
-Default-tuning measurements during implementation (3-energy deploy):
-
-- **Active policy:** wins 80/80 seeds, averaging about 92 turns, 24 attacks, 23 attack kills, and 10 dice lost.
-- **Combat incentives:** with safe window + initiative on versus both off over seeds 1–20, the active policy wins 20/20 (about 90 turns and 10 dice lost) versus 11/20 (about 97 turns, 13 dice lost, ending around Wave 4).
-- **Never-attack bunker:** wins 0/5 probe seeds, ending around Wave 4 with the Core destroyed.
-
-Re-run the harness after changing constants, waves, enemy stats, or tier thresholds.
+Re-run the harness after changing constants, waves, enemy stats, rack pacing, or tier thresholds.
 
 ## Architecture
 
 - **Stack:** Vite + TypeScript (strict), Canvas 2D for the board, DOM for HUD/controls/modals, Vitest for logic tests. No game engine or framework.
-- **Rules core:** a pure reducer `dispatch(state, action) -> { state, events, changed }` in [src/game/rules.ts](./src/game/rules.ts). Player-stage actions are also exposed through `dispatchPlayerAction` so the view can show movement/attacks before resolving the enemy phase. Seeded RNG ([rng.ts](./src/game/rng.ts)) makes next-die previews, tests, and replays deterministic.
+- **Rules core:** a pure reducer `dispatch(state, action) -> { state, events, changed }` in [src/game/rules.ts](./src/game/rules.ts). Player-stage actions are also exposed through `dispatchPlayerAction` so the view can show movement/attacks before resolving the enemy phase. Seeded RNG ([rng.ts](./src/game/rng.ts)) makes rack die rolls, tests, and replays deterministic.
 - **Modules:**
   - [types.ts](./src/game/types.ts) — states, actions, enemy/projectile/hazard shapes, plans, and the full event union.
   - [grid.ts](./src/game/grid.ts) — geometry, place-zone cells, Core placement, rays, Manhattan clouds, expansion transform.
@@ -131,12 +126,12 @@ Re-run the harness after changing constants, waves, enemy stats, or tier thresho
   - [movement.ts](./src/game/movement.ts) — one-step moves, earned jump/stride targets, projectile blocking, and valid move targets.
   - [combat.ts](./src/game/combat.ts) — pure attack previews (safe window, initiative, diagonal gate, pierce rays, armor), incoming damage, line targets, and attack-target statuses.
   - [upgrades.ts](./src/game/upgrades.ts) — fixed cumulative die-level abilities.
-  - [supply.ts](./src/game/supply.ts) — next-die preview, placement validity, empty place-zone cells, energy gating.
+  - [supply.ts](./src/game/supply.ts) — rack readiness and availability, placement validity, empty place-zone cells.
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase plans and previews.
   - [waves.ts](./src/game/waves.ts) — five wave definitions plus the dev enemy lab presets.
   - [simulation.ts](./src/game/simulation.ts) — deterministic bot policies and run metrics for balance checks.
-- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, hazards, pulsing red danger highlights on enemy attack targets, projectiles and lanes, dice with hp-dimmed pips / numbered HP bars, enemy attack badges + hp bars, Core, plan arrows/rays, countdown chips, selection outlines, ghosts, short-lived gunner shot beams/impacts, particles, and longer-lasting damage floaters. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, updated help, restart confirm, and end modal. [input.ts](./src/view/input.ts) handles drag/swipe (including diagonal swipes), tap-to-select exact targets, placement taps, enemy/die inspection taps, and debug spawn taps. [debugPanel.ts](./src/view/debugPanel.ts) owns the debug spawn menu (enemy picker, selection state, persistent Can't lose toggle, Clear enemies button). [tooltip.ts](./src/view/tooltip.ts) renders the single compact tooltip overlay (enemy stats/gimmick or die cumulative unlocks) and dismisses it on outside taps or actions. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds (including shot, launch, block, and hazard cues) with a mute toggle.
-- **Events & playback:** reducers return a flat event list (`diePlaced`, `diceMerged`, `dieMoved`, `battle`, `pierce`, `enemyShot`, `projectileLaunched`, `projectileMoved`, `projectileHit`, `hazardCreated`, `hazardTriggered`, `hazardExpired`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
+- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, hazards, pulsing red danger highlights on enemy attack targets, projectiles and lanes, dice with hp-dimmed pips / numbered HP bars, enemy attack badges + hp bars, Core, plan arrows/rays, countdown chips, selection outlines, ghosts, short-lived gunner shot beams/impacts, particles, and longer-lasting damage floaters. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, updated help, restart confirm, and end modal. [rackUi.ts](./src/view/rackUi.ts) owns the three rack slots, fill progress display, tap selection, and drag-to-board ghost. [input.ts](./src/view/input.ts) handles drag/swipe (including diagonal swipes), tap-to-select exact targets, empty-cell placement taps, enemy/die inspection taps, and debug spawn taps. [debugPanel.ts](./src/view/debugPanel.ts) owns the debug spawn menu (enemy picker, selection state, persistent Can't lose toggle, Clear enemies button). [tooltip.ts](./src/view/tooltip.ts) renders the single compact tooltip overlay (enemy stats/gimmick or die cumulative unlocks) and dismisses it on outside taps or actions. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds (including shot, launch, block, and hazard cues) with a mute toggle.
+- **Events & playback:** reducers return a flat event list (`rackSlotFilled`, `diePlaced`, `diceMerged`, `dieMoved`, `battle`, `pierce`, `enemyShot`, `projectileLaunched`, `projectileMoved`, `projectileHit`, `hazardCreated`, `hazardTriggered`, `hazardExpired`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
 - **Accessibility & motion:** real `<button>` controls with focus styles and labels; `prefers-reduced-motion` shortens CSS transitions and makes canvas motion/ghosts/particles instant.
 
 ## Project layout
@@ -155,7 +150,6 @@ src/
 
 - **Roguelite upgrades:** tier unlocks are centralized in [upgrades.ts](./src/game/upgrades.ts). Replacing the fixed thresholds with a per-run unlock table and presenting choices from `waveCleared` events would add roguelite build variety without touching movement/combat callers.
 - **Full-board 2048 swipe:** add a `slide(direction)` action and board-shift resolver alongside `swipeMerge` / `moveDie`; input already produces a direction intent, and collision/wave/render event flow can stay the same.
-- **Queued dice rack:** reuse placement validation and place-zone cells; a new rack mode can add preview slots, cooldowns, and `placeFromRack(slot, cell)` with drag/drop from the rack.
 - **More enemies and hazards:** extend `EnemyKind`, `ENEMY_STATS`, `planEnemyIntent`, and `waves.ts`. Plan previews, execution, and the renderer's per-kind looks localize most additions.
 - **More growth / stages:** expansion is already a grid-preset transform triggered by wave data; wave-clear events are a natural hook for rewards, upgrades, or additional stages.
 
