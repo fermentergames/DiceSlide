@@ -28,6 +28,42 @@ export function isAdjacent(a: Pos, b: Pos): boolean {
   return manhattan(a, b) === 1;
 }
 
+export function isDiagonalAdjacent(a: Pos, b: Pos): boolean {
+  return Math.abs(a.c - b.c) === 1 && Math.abs(a.r - b.r) === 1;
+}
+
+/** Cells along a straight ray from `from` (excluding it) until the edge or maxSteps. */
+export function rayCells(grid: GridSize, from: Pos, dir: Pos, maxSteps = Infinity): Pos[] {
+  const dc = Math.sign(dir.c);
+  const dr = Math.sign(dir.r);
+  if (dc === 0 && dr === 0) {
+    return [];
+  }
+  const result: Pos[] = [];
+  const limit = Number.isFinite(maxSteps) ? Math.max(0, Math.floor(maxSteps)) : Number.MAX_SAFE_INTEGER;
+  for (let i = 1; i <= limit; i += 1) {
+    const pos = { c: from.c + dc * i, r: from.r + dr * i };
+    if (!isInBounds(grid, pos)) {
+      break;
+    }
+    result.push(pos);
+  }
+  return result;
+}
+
+export function getCellsInManhattanRadius(grid: GridSize, center: Pos, radius: number): Pos[] {
+  const cells: Pos[] = [];
+  for (let r = center.r - radius; r <= center.r + radius; r += 1) {
+    for (let c = center.c - radius; c <= center.c + radius; c += 1) {
+      const pos = { c, r };
+      if (isInBounds(grid, pos) && manhattan(pos, center) <= radius) {
+        cells.push(pos);
+      }
+    }
+  }
+  return cells;
+}
+
 export function isInBounds(grid: GridSize, pos: Pos): boolean {
   return pos.c >= 0 && pos.c < grid.cols && pos.r >= 0 && pos.r < grid.rows;
 }
@@ -92,6 +128,12 @@ export function expandArena(state: GameState, newGrid: GridSize): { dc: number; 
   }
   for (const enemy of state.enemies) {
     enemy.pos = addPos(enemy.pos, { c: dc, r: dr });
+  }
+  for (const projectile of state.projectiles) {
+    projectile.pos = addPos(projectile.pos, { c: dc, r: dr });
+  }
+  for (const hazard of state.hazards) {
+    hazard.pos = addPos(hazard.pos, { c: dc, r: dr });
   }
   return { dc, dr };
 }

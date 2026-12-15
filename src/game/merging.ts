@@ -6,9 +6,9 @@ export interface MergePair {
   target: PlayerDie;
 }
 
-/** Merging two equal dice doubles the value (2 + 2 -> 4). */
-export function getMergedValue(value: number): number {
-  return value * 2;
+/** Merging two equal-level dice doubles the level (2 + 2 -> 4). */
+export function getMergedLevel(level: number): number {
+  return level * 2;
 }
 
 function isAligned(a: Pos, b: Pos): boolean {
@@ -25,13 +25,13 @@ export function findMergePair(state: GameState, from: Pos, to: Pos): MergePair |
   }
   const source = findDieAt(state.dice, from);
   const target = findDieAt(state.dice, to);
-  if (!source || !target || source.id === target.id || source.value !== target.value) {
+  if (!source || !target || source.id === target.id || source.level !== target.level) {
     return null;
   }
   return { source, target };
 }
 
-/** Nearest equal die in a cardinal direction, scanned along the full row/column. */
+/** Nearest equal-level die in a cardinal direction, scanned along the full row/column. */
 export function findMergeTargetInDirection(
   state: GameState,
   from: Pos,
@@ -54,7 +54,7 @@ export function findMergeTargetInDirection(
   let r = from.r + dr;
   while (c >= 0 && c < state.grid.cols && r >= 0 && r < state.grid.rows) {
     const other = findDieAt(state.dice, { c, r });
-    if (other && other.id !== source.id && other.value === source.value) {
+    if (other && other.id !== source.id && other.level === source.level) {
       return { c, r };
     }
     c += dc;

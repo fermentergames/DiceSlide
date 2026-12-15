@@ -1,42 +1,73 @@
 import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
-import { findAttackPair } from './combat';
+import { findLineTarget, getIncomingDamage, previewPlayerAttack } from './combat';
 import {
+  addPos,
   expandArena,
   findDieAt,
   findEnemyAt,
+  getCellsInManhattanRadius,
   getCorePos,
   isAdjacent,
+  isDiagonalAdjacent,
   isInBounds,
   isSamePos,
-  keyOf,
 } from './grid';
-import { findMergePair, getMergedValue } from './merging';
+import { findMergePair, getMergedLevel } from './merging';
 import { canMoveDie } from './movement';
-import { chooseEnemyStep, computeDistanceField } from './pathing';
+import { computeDistanceField, planEnemyIntent } from './pathing';
 import { rollDie } from './rng';
 import { canRoll, isValidPlacementCell } from './supply';
 import type {
+  BattleOutcome,
   Enemy,
+  EnemyIntentPlan,
+  EnemyKind,
   GameAction,
   GameEvent,
   GameState,
+  Hazard,
+  HazardKind,
+  PierceTargetResult,
   PlayerDie,
   Pos,
+  Projectile,
   ReducerResult,
   WaveDef,
 } from './types';
-import { getFinalWaveIndex, getWave } from './waves';
+import { getFinalWaveIndex, getLabWave, getWave } from './waves';
 
 function unchanged(state: GameState): ReducerResult {
   return { state, events: [], changed: false };
 }
 
-function removeEnemyById(state: GameState, enemyId: number): void {
-  state.enemies = state.enemies.filter((enemy) => enemy.id !== enemyId);
+function removeEnemyById(state: GameState, enemyId: number): Enemy | null {
+  const index = state.enemies.findIndex((enemy) => enemy.id === enemyId);
+  if (index < 0) {
+    return null;
+  }
+  const [removed] = state.enemies.splice(index, 1);
+  return removed ?? null;
 }
 
 function removeDieById(state: GameState, dieId: number): void {
   state.dice = state.dice.filter((die) => die.id !== dieId);
+}
+
+function removeProjectileById(state: GameState, projectileId: number): void {
+  state.projectiles = state.projectiles.filter((projectile) => projectile.id !== projectileId);
+}
+
+function battleOutcome(enemyRemoved: boolean, dieRemoved: boolean): BattleOutcome {
+  if (enemyRemoved && dieRemoved) {
+    return 'tie';
+  }
+  if (enemyRemoved) {
+    return 'dieWins';
+  }
+  if (dieRemoved) {
+    return 'enemyWins';
+  }
+  return 'bothSurvive';
 }
 
 /** Staggers multi-turn enemies so their first moves don't all land on the same turn. */
@@ -45,6 +76,102 @@ function initialEnemyCountdown(speed: number, spawnIndex: number): number {
     return 1;
   }
   return speed - (spawnIndex % speed);
+}
+
+function spawnHazard(
+  state: GameState,
+  kind: HazardKind,
+  pos: Pos,
+  damage: number,
+  duration: number,
+  events: GameEvent[],
+): void {
+  const existing = state.hazards.find((hazard) => hazard.kind === kind && isSamePos(hazard.pos, pos));
+  if (existing) {
+    existing.turnsLeft = duration;
+    existing.createdAtAction = state.actionsTaken;
+    existing.damage = Math.max(existing.damage, damage);
+    events.push({
+      type: 'hazardCreated',
+      hazardId: existing.id,
+      kind,
+      pos: { ...existing.pos },
+      turnsLeft: existing.turnsLeft,
+      damage: existing.damage,
+    });
+    return;
+  }
+  const hazard: Hazard = {
+    id: state.nextId,
+    kind,
+    pos: { ...pos },
+    turnsLeft: duration,
+    damage,
+    createdAtAction: state.actionsTaken,
+  };
+  state.nextId += 1;
+  state.hazards.push(hazard);
+  events.push({
+    type: 'hazardCreated',
+    hazardId: hazard.id,
+    kind,
+    pos: { ...hazard.pos },
+    turnsLeft: hazard.turnsLeft,
+    damage: hazard.damage,
+  });
+}
+
+function createPoisonCloud(state: GameState, enemy: Enemy, events: GameEvent[]): void {
+  const radius = ENEMY_STATS[enemy.kind].deathPoisonRadius;
+  if (radius <= 0) {
+    return;
+  }
+  for (const pos of getCellsInManhattanRadius(state.grid, enemy.pos, radius)) {
+    spawnHazard(state, 'poison', pos, BALANCE.poisonDamage, BALANCE.poisonDuration, events);
+  }
+}
+
+function damageCore(
+  state: GameState,
+  amount: number,
+  enemyId: number | null,
+  enemyPos: Pos,
+  events: GameEvent[],
+): boolean {
+  if (amount <= 0) {
+    return false;
+  }
+  state.core.hp = Math.max(0, state.core.hp - amount);
+  events.push({ type: 'coreDamaged', enemyId, enemyPos: { ...enemyPos }, amount, hp: state.core.hp });
+  if (state.core.hp <= 0) {
+    state.phase = 'defeat';
+    events.push({ type: 'defeat' });
+    return true;
+  }
+  return false;
+}
+
+function applyFireOnEnter(state: GameState, die: PlayerDie, events: GameEvent[]): void {
+  const fires = state.hazards.filter((hazard) => hazard.kind === 'fire' && isSamePos(hazard.pos, die.pos));
+  for (const hazard of fires) {
+    const hpBefore = die.hp;
+    const amount = getIncomingDamage(die, hazard.damage);
+    die.hp = Math.max(0, hpBefore - amount);
+    events.push({
+      type: 'hazardTriggered',
+      hazardId: hazard.id,
+      kind: 'fire',
+      pos: { ...hazard.pos },
+      dieId: die.id,
+      dieHpBefore: hpBefore,
+      dieHpAfter: die.hp,
+      amount,
+    });
+    if (die.hp <= 0) {
+      removeDieById(state, die.id);
+      break;
+    }
+  }
 }
 
 function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
@@ -56,7 +183,9 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       id: state.nextId,
       kind: spawn.kind,
       pos: { ...spawn.pos },
-      value: stats.value,
+      hp: stats.hp,
+      maxHp: stats.hp,
+      attack: stats.attack,
       speed: stats.speed,
       countdown: initialEnemyCountdown(stats.speed, index),
       intent: null,
@@ -69,17 +198,17 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       enemyId: enemy.id,
       kind: enemy.kind,
       pos: { ...enemy.pos },
-      value: enemy.value,
+      hp: enemy.hp,
+      attack: enemy.attack,
     });
   });
   for (const enemy of spawned) {
-    enemy.intent = chooseEnemyStep(state, enemy);
+    enemy.intent = planEnemyIntent(state, enemy);
   }
 }
 
-export function createInitialState(seed: number = BALANCE.startingSeed): GameState {
+function createStateForWave(seed: number, waveIndex: number, wave: WaveDef): GameState {
   const normalizedSeed = seed >>> 0;
-  const wave = getWave(0);
   const grid = { ...GRID_PRESETS[wave.grid] };
   const corePos = getCorePos(grid);
   const state: GameState = {
@@ -90,104 +219,573 @@ export function createInitialState(seed: number = BALANCE.startingSeed): GameSta
     core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
     dice: [],
     enemies: [],
+    projectiles: [],
+    hazards: [],
     energy: BALANCE.startingEnergy,
     pendingRoll: null,
     actionsTaken: 0,
-    waveIndex: 0,
+    waveIndex,
     phase: 'playing',
   };
   spawnWave(state, wave, []);
   return state;
 }
 
-function resolveClash(
+export function createInitialState(seed: number = BALANCE.startingSeed): GameState {
+  return createStateForWave(seed, 0, getWave(0));
+}
+
+export function createLabState(kind: EnemyKind, seed: number = BALANCE.startingSeed): GameState {
+  return createStateForWave(seed, getFinalWaveIndex(), getLabWave(kind));
+}
+
+function applyPlayerAttack(
   state: GameState,
   die: PlayerDie,
-  enemy: Enemy,
-  attacker: 'enemy' | 'die',
+  to: Pos,
   events: GameEvent[],
-): void {
-  const enemyValue = enemy.value;
-  const dieValue = die.value;
-  const enemyPos: Pos = { ...enemy.pos };
+): boolean {
+  const preview = previewPlayerAttack(state, die.pos, to);
+  if (!preview) {
+    return false;
+  }
+  const dieHpBefore = die.hp;
   const diePos: Pos = { ...die.pos };
+  const dieId = die.id;
+  const dieLevel = die.level;
 
-  if (dieValue > enemyValue) {
-    const remaining = dieValue - enemyValue;
-    die.value = remaining;
-    removeEnemyById(state, enemy.id);
-    let dieTo: Pos | null = null;
-    if (attacker === 'die') {
-      die.pos = { ...enemyPos };
-      dieTo = { ...enemyPos };
+  if (preview.kind === 'pierce') {
+    const targets: PierceTargetResult[] = [];
+    for (const target of preview.targets) {
+      const enemy = state.enemies.find((candidate) => candidate.id === target.enemyId);
+      if (!enemy) {
+        continue;
+      }
+      enemy.hp = target.enemyHpAfter;
+      targets.push({
+        enemyId: enemy.id,
+        enemyPos: { ...enemy.pos },
+        enemyAttack: target.enemyAttack,
+        enemyHpBefore: target.enemyHpBefore,
+        enemyHpAfter: target.enemyHpAfter,
+        returnDamage: target.returnDamage,
+        enemyRemoved: target.enemyRemoved,
+      });
+      if (target.enemyRemoved) {
+        const removed = removeEnemyById(state, enemy.id);
+        if (removed) {
+          createPoisonCloud(state, removed, events);
+        }
+      }
+    }
+    die.hp = preview.dieHpAfter;
+    if (preview.dieRemoved) {
+      removeDieById(state, die.id);
     }
     events.push({
-      type: 'battle',
-      attacker,
-      enemyId: enemy.id,
-      enemyPos,
-      enemyValue,
-      enemyAfter: 0,
-      enemyTo: null,
-      dieId: die.id,
+      type: 'pierce',
+      dieId,
       diePos,
-      dieValue,
-      dieAfter: remaining,
-      dieTo,
-      outcome: 'dieWins',
+      dieLevel,
+      dieHpBefore,
+      dieHpAfter: preview.dieHpAfter,
+      dir: { ...preview.dir },
+      targets,
+      dieRemoved: preview.dieRemoved,
+      dieAttack: preview.dieAttack,
     });
-    return;
+    return true;
   }
 
-  if (dieValue < enemyValue) {
-    const remaining = enemyValue - dieValue;
-    enemy.value = remaining;
+  const enemy = state.enemies.find((candidate) => candidate.id === preview.enemyId);
+  if (!enemy) {
+    return false;
+  }
+  const enemyKind = enemy.kind;
+  const enemyPos: Pos = { ...enemy.pos };
+  enemy.hp = preview.enemyHpAfter;
+  die.hp = preview.dieHpAfter;
+  let dieTo: Pos | null = null;
+  if (preview.dieAdvances) {
+    die.pos = { ...enemyPos };
+    dieTo = { ...enemyPos };
+  }
+  if (preview.enemyRemoved) {
+    const removed = removeEnemyById(state, enemy.id);
+    if (removed) {
+      createPoisonCloud(state, removed, events);
+    }
+  }
+  if (preview.dieRemoved) {
     removeDieById(state, die.id);
-    let enemyTo: Pos | null = null;
-    if (attacker === 'enemy') {
-      enemy.pos = { ...diePos };
-      enemyTo = { ...diePos };
-    }
-    events.push({
-      type: 'battle',
-      attacker,
-      enemyId: enemy.id,
-      enemyPos,
-      enemyValue,
-      enemyAfter: remaining,
-      enemyTo,
-      dieId: die.id,
-      diePos,
-      dieValue,
-      dieAfter: 0,
-      dieTo: null,
-      outcome: 'enemyWins',
-    });
-    return;
   }
-
-  removeDieById(state, die.id);
-  removeEnemyById(state, enemy.id);
   events.push({
     type: 'battle',
-    attacker,
-    enemyId: enemy.id,
+    attacker: 'die',
+    attackKind: preview.kind,
+    enemyId: preview.enemyId,
+    enemyKind,
     enemyPos,
-    enemyValue,
-    enemyAfter: 0,
+    enemyHpBefore: preview.enemyHpBefore,
+    enemyHpAfter: preview.enemyHpAfter,
     enemyTo: null,
-    dieId: die.id,
+    dieId,
     diePos,
-    dieValue,
-    dieAfter: 0,
-    dieTo: null,
-    outcome: 'tie',
+    dieLevel,
+    dieHpBefore,
+    dieHpAfter: preview.dieHpAfter,
+    dieTo,
+    dieAttack: preview.dieAttack,
+    enemyAttack: preview.returnDamage,
+    safeWindow: preview.safeWindow,
+    outcome: battleOutcome(preview.enemyRemoved, preview.dieRemoved),
   });
+  return true;
+}
+
+function resolveEnemyAttack(
+  state: GameState,
+  enemy: Enemy,
+  die: PlayerDie,
+  attackKind: 'melee' | 'diagonal',
+  events: GameEvent[],
+): void {
+  const enemyId = enemy.id;
+  const enemyKind = enemy.kind;
+  const enemyPos: Pos = { ...enemy.pos };
+  const dieId = die.id;
+  const diePos: Pos = { ...die.pos };
+  const dieLevel = die.level;
+  const enemyHpBefore = enemy.hp;
+  const dieHpBefore = die.hp;
+  const enemyAttack = getIncomingDamage(die, enemy.attack);
+  const dieAttack = die.level;
+  const dieHpAfter = Math.max(0, dieHpBefore - enemyAttack);
+  const enemyHpAfter = Math.max(0, enemyHpBefore - dieAttack);
+  const dieRemoved = dieHpAfter <= 0;
+  const enemyRemoved = enemyHpAfter <= 0;
+
+  enemy.hp = enemyHpAfter;
+  die.hp = dieHpAfter;
+  if (dieRemoved) {
+    removeDieById(state, die.id);
+  }
+
+  let enemyTo: Pos | null = null;
+  if (!enemyRemoved && dieRemoved && attackKind === 'melee') {
+    enemy.pos = { ...diePos };
+    enemyTo = { ...diePos };
+    if (ENEMY_STATS[enemy.kind].leavesFire) {
+      spawnHazard(state, 'fire', enemyPos, BALANCE.fireDamage, BALANCE.fireDuration, events);
+    }
+  }
+  if (enemyRemoved) {
+    const removed = removeEnemyById(state, enemy.id);
+    if (removed) {
+      createPoisonCloud(state, removed, events);
+    }
+  }
+
+  events.push({
+    type: 'battle',
+    attacker: 'enemy',
+    attackKind,
+    enemyId,
+    enemyKind,
+    enemyPos,
+    enemyHpBefore,
+    enemyHpAfter,
+    enemyTo,
+    dieId,
+    diePos,
+    dieLevel,
+    dieHpBefore,
+    dieHpAfter,
+    dieTo: null,
+    dieAttack,
+    enemyAttack,
+    safeWindow: false,
+    outcome: battleOutcome(enemyRemoved, dieRemoved),
+  });
+}
+
+function resolveEnemyShot(
+  state: GameState,
+  enemy: Enemy,
+  dir: Pos,
+  events: GameEvent[],
+): void {
+  const target = findLineTarget(state, enemy.pos, dir);
+  if (!target) {
+    events.push({
+      type: 'enemyShot',
+      enemyId: enemy.id,
+      enemyPos: { ...enemy.pos },
+      dir: { ...dir },
+      targetPos: null,
+      target: 'wall',
+      dieId: null,
+      dieHpBefore: null,
+      dieHpAfter: null,
+      damage: 0,
+      coreHp: null,
+    });
+    return;
+  }
+  if (target.target === 'core') {
+    const amount = enemy.attack;
+    state.core.hp = Math.max(0, state.core.hp - amount);
+    events.push({
+      type: 'enemyShot',
+      enemyId: enemy.id,
+      enemyPos: { ...enemy.pos },
+      dir: { ...dir },
+      targetPos: { ...target.pos },
+      target: 'core',
+      dieId: null,
+      dieHpBefore: null,
+      dieHpAfter: null,
+      damage: amount,
+      coreHp: state.core.hp,
+    });
+    events.push({
+      type: 'coreDamaged',
+      enemyId: enemy.id,
+      enemyPos: { ...enemy.pos },
+      amount,
+      hp: state.core.hp,
+    });
+    if (state.core.hp <= 0) {
+      state.phase = 'defeat';
+      events.push({ type: 'defeat' });
+    }
+    return;
+  }
+
+  const die = findDieAt(state.dice, target.pos);
+  if (!die) {
+    return;
+  }
+  const hpBefore = die.hp;
+  const amount = getIncomingDamage(die, enemy.attack);
+  die.hp = Math.max(0, hpBefore - amount);
+  events.push({
+    type: 'enemyShot',
+    enemyId: enemy.id,
+    enemyPos: { ...enemy.pos },
+    dir: { ...dir },
+    targetPos: { ...target.pos },
+    target: 'die',
+    dieId: die.id,
+    dieHpBefore: hpBefore,
+    dieHpAfter: die.hp,
+    damage: amount,
+    coreHp: null,
+  });
+  if (die.hp <= 0) {
+    removeDieById(state, die.id);
+  }
+}
+
+function resolveProjectileContact(
+  state: GameState,
+  projectile: Projectile,
+  events: GameEvent[],
+): boolean {
+  if (isSamePos(projectile.pos, state.core.pos)) {
+    const amount = projectile.damage;
+    state.core.hp = Math.max(0, state.core.hp - amount);
+    events.push({
+      type: 'projectileHit',
+      projectileId: projectile.id,
+      pos: { ...projectile.pos },
+      target: 'core',
+      dieId: null,
+      dieHpBefore: null,
+      dieHpAfter: null,
+      damage: amount,
+      coreHp: state.core.hp,
+    });
+    events.push({
+      type: 'coreDamaged',
+      enemyId: null,
+      enemyPos: { ...projectile.pos },
+      amount,
+      hp: state.core.hp,
+    });
+    removeProjectileById(state, projectile.id);
+    if (state.core.hp <= 0) {
+      state.phase = 'defeat';
+      events.push({ type: 'defeat' });
+    }
+    return true;
+  }
+
+  const die = findDieAt(state.dice, projectile.pos);
+  if (die) {
+    const hpBefore = die.hp;
+    const amount = getIncomingDamage(die, projectile.damage);
+    die.hp = Math.max(0, hpBefore - amount);
+    events.push({
+      type: 'projectileHit',
+      projectileId: projectile.id,
+      pos: { ...projectile.pos },
+      target: 'die',
+      dieId: die.id,
+      dieHpBefore: hpBefore,
+      dieHpAfter: die.hp,
+      damage: amount,
+      coreHp: null,
+    });
+    removeProjectileById(state, projectile.id);
+    if (die.hp <= 0) {
+      removeDieById(state, die.id);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+function advanceProjectiles(state: GameState, events: GameEvent[]): void {
+  const ordered = [...state.projectiles].sort((a, b) => a.id - b.id);
+  for (const projectile of ordered) {
+    if (state.phase !== 'playing') {
+      break;
+    }
+    if (!state.projectiles.some((candidate) => candidate.id === projectile.id)) {
+      continue;
+    }
+    for (let step = 0; step < projectile.speed; step += 1) {
+      const from: Pos = { ...projectile.pos };
+      const next = addPos(projectile.pos, projectile.dir);
+      if (!isInBounds(state.grid, next)) {
+        events.push({
+          type: 'projectileHit',
+          projectileId: projectile.id,
+          pos: from,
+          target: 'wall',
+          dieId: null,
+          dieHpBefore: null,
+          dieHpAfter: null,
+          damage: 0,
+          coreHp: null,
+        });
+        removeProjectileById(state, projectile.id);
+        break;
+      }
+      projectile.pos = next;
+      events.push({
+        type: 'projectileMoved',
+        projectileId: projectile.id,
+        from,
+        to: { ...next },
+        dir: { ...projectile.dir },
+      });
+      if (resolveProjectileContact(state, projectile, events)) {
+        break;
+      }
+    }
+  }
+}
+
+function applyPoisonTicks(state: GameState, events: GameEvent[]): void {
+  const poisons = state.hazards.filter((hazard) => hazard.kind === 'poison');
+  for (const hazard of poisons) {
+    const victims = state.dice.filter((die) => isSamePos(die.pos, hazard.pos));
+    for (const die of victims) {
+      if (!state.dice.some((candidate) => candidate.id === die.id)) {
+        continue;
+      }
+      const hpBefore = die.hp;
+      const amount = getIncomingDamage(die, hazard.damage);
+      die.hp = Math.max(0, hpBefore - amount);
+      events.push({
+        type: 'hazardTriggered',
+        hazardId: hazard.id,
+        kind: 'poison',
+        pos: { ...hazard.pos },
+        dieId: die.id,
+        dieHpBefore: hpBefore,
+        dieHpAfter: die.hp,
+        amount,
+      });
+      if (die.hp <= 0) {
+        removeDieById(state, die.id);
+      }
+    }
+  }
+}
+
+function ageHazards(state: GameState, events: GameEvent[]): void {
+  const remaining: Hazard[] = [];
+  for (const hazard of state.hazards) {
+    if (hazard.createdAtAction < state.actionsTaken) {
+      hazard.turnsLeft -= 1;
+    }
+    if (hazard.turnsLeft <= 0) {
+      events.push({
+        type: 'hazardExpired',
+        hazardId: hazard.id,
+        kind: hazard.kind,
+        pos: { ...hazard.pos },
+      });
+    } else {
+      remaining.push(hazard);
+    }
+  }
+  state.hazards = remaining;
+}
+
+function isEnemyPlanValid(state: GameState, enemy: Enemy, plan: EnemyIntentPlan | null): boolean {
+  if (!plan) {
+    return false;
+  }
+  if (plan.kind === 'move') {
+    if (plan.path.length === 0) {
+      return false;
+    }
+    let previous = enemy.pos;
+    for (const cell of plan.path) {
+      if (!isInBounds(state.grid, cell) || !isAdjacent(previous, cell)) {
+        return false;
+      }
+      previous = cell;
+    }
+    return true;
+  }
+  if (plan.kind === 'diagonal') {
+    return isInBounds(state.grid, plan.target) && isDiagonalAdjacent(enemy.pos, plan.target);
+  }
+  const dc = Math.abs(plan.dir.c);
+  const dr = Math.abs(plan.dir.r);
+  return dc + dr === 1 && isInBounds(state.grid, addPos(enemy.pos, plan.dir));
+}
+
+function executeEnemyMove(
+  state: GameState,
+  enemy: Enemy,
+  path: Pos[],
+  events: GameEvent[],
+): void {
+  const startPos: Pos = { ...enemy.pos };
+  let traversed: Pos[] = [];
+
+  const flushMove = (): void => {
+    if (traversed.length === 0) {
+      return;
+    }
+    if (ENEMY_STATS[enemy.kind].leavesFire) {
+      let previous = startPos;
+      for (const cell of traversed) {
+        spawnHazard(state, 'fire', previous, BALANCE.fireDamage, BALANCE.fireDuration, events);
+        previous = cell;
+      }
+    }
+    events.push({
+      type: 'enemyMoved',
+      enemyId: enemy.id,
+      from: startPos,
+      to: { ...enemy.pos },
+      path: traversed.map((cell) => ({ ...cell })),
+      hp: enemy.hp,
+      attack: enemy.attack,
+      speed: enemy.speed,
+    });
+    traversed = [];
+  };
+
+  let moved = false;
+  for (const cell of path) {
+    if (state.phase !== 'playing') {
+      break;
+    }
+    if (isSamePos(cell, state.core.pos)) {
+      flushMove();
+      const enemyId = enemy.id;
+      const enemyPos: Pos = { ...enemy.pos };
+      const amount = enemy.attack;
+      removeEnemyById(state, enemy.id);
+      damageCore(state, amount, enemyId, enemyPos, events);
+      return;
+    }
+    const targetDie = findDieAt(state.dice, cell);
+    if (targetDie) {
+      flushMove();
+      resolveEnemyAttack(state, enemy, targetDie, 'melee', events);
+      return;
+    }
+    const blockingEnemy = findEnemyAt(state.enemies, cell);
+    if (blockingEnemy && blockingEnemy.id !== enemy.id) {
+      flushMove();
+      if (!moved) {
+        events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+      }
+      return;
+    }
+    enemy.pos = { ...cell };
+    traversed.push({ ...cell });
+    moved = true;
+  }
+
+  flushMove();
+  if (!moved) {
+    events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+  }
+}
+
+function executeEnemyLaunch(
+  state: GameState,
+  enemy: Enemy,
+  dir: Pos,
+  events: GameEvent[],
+): void {
+  const spawn = addPos(enemy.pos, dir);
+  if (!isInBounds(state.grid, spawn)) {
+    events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+    return;
+  }
+  const projectile: Projectile = {
+    id: state.nextId,
+    pos: { ...spawn },
+    dir: { ...dir },
+    damage: enemy.attack,
+    speed: Math.max(1, ENEMY_STATS[enemy.kind].projectileSpeed),
+  };
+  state.nextId += 1;
+  state.projectiles.push(projectile);
+  events.push({
+    type: 'projectileLaunched',
+    projectileId: projectile.id,
+    enemyId: enemy.id,
+    pos: { ...spawn },
+    dir: { ...dir },
+    damage: projectile.damage,
+  });
+  resolveProjectileContact(state, projectile, events);
+}
+
+function finishEnemyAction(state: GameState, enemy: Enemy): void {
+  if (state.phase !== 'playing' || !state.enemies.some((candidate) => candidate.id === enemy.id)) {
+    return;
+  }
+  enemy.countdown = enemy.speed;
+  enemy.intent = planEnemyIntent(state, enemy);
 }
 
 function advanceAfterClear(state: GameState, events: GameEvent[]): void {
   const clearedIndex = state.waveIndex;
   events.push({ type: 'waveCleared', waveIndex: clearedIndex });
+  for (const hazard of state.hazards) {
+    events.push({
+      type: 'hazardExpired',
+      hazardId: hazard.id,
+      kind: hazard.kind,
+      pos: { ...hazard.pos },
+    });
+  }
+  state.hazards = [];
+  state.projectiles = [];
 
   const nextIndex = clearedIndex + 1;
   if (nextIndex > getFinalWaveIndex()) {
@@ -217,8 +815,8 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
 }
 
 /**
- * Runs one enemy phase in place: ticks every countdown, moves due enemies in
- * deterministic order, resolves battles and Core hits, then advances waves.
+ * Runs one enemy phase in place: ticks every countdown, advances projectiles,
+ * resolves due enemies in deterministic order, ticks hazards, then advances waves.
  */
 export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
   if (state.phase !== 'playing' || state.enemies.length === 0) {
@@ -229,9 +827,14 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
     enemy.countdown = Math.max(0, enemy.countdown - 1);
   }
 
+  advanceProjectiles(state, events);
+  if (state.phase !== 'playing') {
+    return;
+  }
+
   const field = computeDistanceField(state);
   const distanceOf = (pos: Pos): number =>
-    field.get(keyOf(pos)) ?? Number.POSITIVE_INFINITY;
+    field.get(`${pos.c},${pos.r}`) ?? Number.POSITIVE_INFINITY;
   const due = state.enemies
     .filter((enemy) => enemy.countdown === 0)
     .sort((a, b) => distanceOf(a.pos) - distanceOf(b.pos) || a.id - b.id);
@@ -244,65 +847,47 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       continue;
     }
 
-    let target = enemy.intent;
-    if (!target || !isInBounds(state.grid, target) || !isAdjacent(enemy.pos, target)) {
-      target = chooseEnemyStep(state, enemy);
-      enemy.intent = target;
+    let plan = enemy.intent;
+    if (!isEnemyPlanValid(state, enemy, plan)) {
+      plan = planEnemyIntent(state, enemy);
+      enemy.intent = plan;
     }
-    if (!target) {
+    if (!plan) {
+      events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+      finishEnemyAction(state, enemy);
       continue;
     }
 
-    if (isSamePos(target, state.core.pos)) {
-      const amount = enemy.value;
-      state.core.hp = Math.max(0, state.core.hp - amount);
-      removeEnemyById(state, enemy.id);
-      events.push({
-        type: 'coreDamaged',
-        enemyId: enemy.id,
-        enemyPos: { ...enemy.pos },
-        amount,
-        hp: state.core.hp,
-      });
-      if (state.core.hp <= 0) {
-        state.phase = 'defeat';
-        events.push({ type: 'defeat' });
+    switch (plan.kind) {
+      case 'move':
+        executeEnemyMove(state, enemy, plan.path, events);
+        break;
+      case 'diagonal': {
+        const targetDie = findDieAt(state.dice, plan.target);
+        if (targetDie) {
+          resolveEnemyAttack(state, enemy, targetDie, 'diagonal', events);
+        } else {
+          events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+        }
         break;
       }
-      continue;
+      case 'shoot':
+        resolveEnemyShot(state, enemy, plan.dir, events);
+        break;
+      case 'launch':
+        executeEnemyLaunch(state, enemy, plan.dir, events);
+        break;
+      default:
+        break;
     }
-
-    const targetDie = findDieAt(state.dice, target);
-    if (targetDie) {
-      resolveClash(state, targetDie, enemy, 'enemy', events);
-      if (state.enemies.some((candidate) => candidate.id === enemy.id)) {
-        enemy.countdown = enemy.speed;
-        enemy.intent = chooseEnemyStep(state, enemy);
-      }
-      continue;
-    }
-
-    const blockingEnemy = findEnemyAt(state.enemies, target);
-    if (blockingEnemy && blockingEnemy.id !== enemy.id) {
-      enemy.countdown = enemy.speed;
-      enemy.intent = chooseEnemyStep(state, enemy);
-      events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
-      continue;
-    }
-
-    const from: Pos = { ...enemy.pos };
-    enemy.pos = { ...target };
-    enemy.countdown = enemy.speed;
-    events.push({
-      type: 'enemyMoved',
-      enemyId: enemy.id,
-      from,
-      to: { ...target },
-      value: enemy.value,
-    });
-    enemy.intent = chooseEnemyStep(state, enemy);
+    finishEnemyAction(state, enemy);
   }
 
+  if (state.phase !== 'playing') {
+    return;
+  }
+  applyPoisonTicks(state, events);
+  ageHazards(state, events);
   if (state.phase !== 'playing') {
     return;
   }
@@ -381,19 +966,20 @@ function handlePlaceRolledDie(state: GameState, pos: Pos): ReducerResult {
   if (state.pendingRoll === null || !isValidPlacementCell(state, pos)) {
     return unchanged(state);
   }
-  const value = state.pendingRoll.value;
+  const level = state.pendingRoll.value;
   const next = structuredClone(state);
   next.pendingRoll = null;
   next.rngState = rollDie(next.rngState).state;
   const die: PlayerDie = {
     id: next.nextId,
     pos: { ...pos },
-    value,
+    level,
+    hp: level,
   };
   next.nextId += 1;
   next.dice.push(die);
   const events: GameEvent[] = [
-    { type: 'diePlaced', dieId: die.id, pos: { ...die.pos }, value: die.value },
+    { type: 'diePlaced', dieId: die.id, pos: { ...die.pos }, level: die.level, hp: die.hp },
   ];
   finishPlayerAction(next);
   return { state: next, events, changed: true };
@@ -412,9 +998,10 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
     return unchanged(state);
   }
 
-  const mergedValue = getMergedValue(source.value);
+  const mergedLevel = getMergedLevel(source.level);
   next.dice = next.dice.filter((die) => die.id !== source.id);
-  target.value = mergedValue;
+  target.level = mergedLevel;
+  target.hp = mergedLevel;
 
   const events: GameEvent[] = [
     {
@@ -423,7 +1010,8 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
       sourceId: source.id,
       from: { ...source.pos },
       to: { ...target.pos },
-      value: mergedValue,
+      level: mergedLevel,
+      hp: mergedLevel,
     },
   ];
   finishPlayerAction(next);
@@ -449,29 +1037,29 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
       dieId: die.id,
       from: fromPos,
       to: { ...to },
-      value: die.value,
+      level: die.level,
+      hp: die.hp,
     },
   ];
   finishPlayerAction(next);
+  applyFireOnEnter(next, die, events);
   return { state: next, events, changed: true };
 }
 
 function handleAttackEnemy(state: GameState, from: Pos, to: Pos): ReducerResult {
-  const pair = findAttackPair(state, from, to);
-  if (!pair) {
+  if (!previewPlayerAttack(state, from, to)) {
     return unchanged(state);
   }
-
   const next = structuredClone(state);
-  const die = findDieAt(next.dice, pair.diePos);
-  const enemy = findEnemyAt(next.enemies, pair.enemyPos);
-  if (!die || !enemy) {
+  const die = findDieAt(next.dice, from);
+  if (!die) {
     return unchanged(state);
   }
-
   const events: GameEvent[] = [];
-  resolveClash(next, die, enemy, 'die', events);
   finishPlayerAction(next);
+  if (!applyPlayerAttack(next, die, to, events)) {
+    return unchanged(state);
+  }
   return { state: next, events, changed: true };
 }
 

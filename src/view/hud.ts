@@ -1,6 +1,7 @@
 import { BALANCE } from '../game/balance';
 import { getNextDieValue, getRollAvailability } from '../game/supply';
 import type { GameState } from '../game/types';
+import { TIER_UNLOCKS } from '../game/upgrades';
 import { WAVES } from '../game/waves';
 
 export interface HudCallbacks {
@@ -180,7 +181,8 @@ export class Hud {
     } else if (state.energy < BALANCE.deployCost) {
       this.tip.textContent = 'Not enough energy — merge or wait to earn more.';
     } else {
-      this.tip.textContent = 'Drag equal dice to merge, into an empty cell to move, or into an enemy to attack.';
+      this.tip.textContent =
+        'Drag to merge, move, or attack. Tap a die to pick targets (mint = safe hit).';
     }
   }
 
@@ -260,13 +262,20 @@ export class Hud {
 
   showHelp(): void {
     const list = makeEl('ol', 'rules-list');
+    const tierText = TIER_UNLOCKS.map((unlock) => `${unlock.level}+: ${unlock.name}`).join(' · ');
     list.append(
-      ruleItem('Place:', `the button previews your next die (1–3). Press Place (${BALANCE.deployCost} energy), then tap a mint cell to drop it. Tap Cancel to back out and keep your energy.`),
-      ruleItem('Move, merge, attack:', 'swipe a die toward an equal die anywhere in the same row or column to merge (the destination doubles, so two 2s make a 4), or one cell into an empty cell to move, or two cells over an adjacent die into the empty cell beyond it to jump, or one cell into an enemy to attack. Each costs one turn.'),
-      ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Multi-turn enemies start with staggered counters, so some act sooner than others. Arrows preview what happens after your next turn.'),
-      ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),
-      ruleItem('Enemy AI:', 'Grunt and Brute enemies hunt the nearest dice they would strictly beat before heading for the Core. Runners stay focused on the Core. Each enemy locks its next step when it spawns and after it acts, so intent arrows stay fixed until that enemy acts.'),
-      ruleItem('Goal:', 'clear all three waves. The board grows before Wave 2 and again before Wave 3. Merging, moving, attacking, placing, and waiting each earn 1 energy.'),
+      ruleItem('Place:', `the button previews your next die (1–3). Press Place (${BALANCE.deployCost} energy), then tap a mint cell to drop it. Tap Cancel to back out and keep your energy. You cannot place on hazards or projectiles.`),
+      ruleItem('Swipe:', 'swipe a die toward an equal die in the same row or column to merge (the destination doubles and repairs to full HP), one cell into an empty cell to move, or into an enemy to attack. Level 2+ dice can jump over an adjacent die or the Core; level 8+ dice can stride two cells through an empty path.'),
+      ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or cumulative unlocks for dice.'),
+      ruleItem('Tap to target:', 'tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range; mint attack rings mean the enemy deals no return damage.'),
+      ruleItem('Stats:', 'a die\'s level is both its attack and maximum HP. Damage dims its pips but never lowers its attack. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),
+      ruleItem('Attack timing:', 'attacking an enemy whose counter is 2+ is safe: it is not acting this turn, so it deals no return damage. Attacking a pulsing-1 enemy lets it counterattack at full attack; if it survives it still acts this turn. Player-initiated attacks get +1 attack.'),
+      ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Multi-turn enemies start with staggered counters, so some act sooner than others. Arrows, rays, and lanes preview what happens after your next turn.'),
+      ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers attack diagonally. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated.'),
+      ruleItem('Hazards:', 'fire hurts a die that enters it; poison hurts dice standing in it at the end of the enemy phase. Hazards last a couple of turns, never hurt enemies, and clear when a wave ends.'),
+      ruleItem('Dice tiers:', `fixed, cumulative unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
+      ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
+      ruleItem('Goal:', `clear all ${WAVES.length} waves. The board grows before Wave 2 and again before Wave 3. Merging, moving, attacking, placing, and waiting each earn 1 energy.`),
     );
     this.showModal({
       title: 'How to play',
@@ -297,7 +306,7 @@ export class Hud {
 
     const stats = makeEl('div', 'result-stats');
     const wavesCleared = victory ? WAVES.length : state.waveIndex;
-    const biggestDie = state.dice.reduce((max, die) => Math.max(max, die.value), 0);
+    const biggestDie = state.dice.reduce((max, die) => Math.max(max, die.level), 0);
     stats.append(
       statBox('Waves cleared', `${wavesCleared} / ${WAVES.length}`),
       statBox('Turns taken', String(state.actionsTaken)),

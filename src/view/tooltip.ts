@@ -1,0 +1,206 @@
+import { ENEMY_STATS } from '../game/balance';
+import { getDieAbilities, TIER_UNLOCKS } from '../game/upgrades';
+import type { Enemy, EnemyKind, PlayerDie } from '../game/types';
+
+export interface TooltipStat {
+  icon: string;
+  text: string;
+  label: string;
+}
+
+export interface TooltipNote {
+  icon: string;
+  text: string;
+}
+
+export interface TooltipContent {
+  titleIcon: string;
+  title: string;
+  badge: string | null;
+  stats: TooltipStat[];
+  note: TooltipNote | null;
+  chipsTitle: string | null;
+  chips: string[];
+}
+
+interface EnemyTooltipInfo {
+  icon: string;
+  gimmickIcon: string;
+  gimmick: string;
+}
+
+const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
+  grunt: { icon: '👾', gimmickIcon: '🏹', gimmick: 'Hunts weaker dice' },
+  runner: { icon: '🏃', gimmickIcon: '🏁', gimmick: 'Rushes the Core' },
+  brute: { icon: '💪', gimmickIcon: '🏹', gimmick: 'Hunts; heavy hitter' },
+  dasher: { icon: '💨', gimmickIcon: '⏩', gimmick: 'Moves 2 cells' },
+  striker: { icon: '🗡️', gimmickIcon: '↗', gimmick: 'Diagonal attack' },
+  gunner: { icon: '🎯', gimmickIcon: '➡️', gimmick: 'Line shot' },
+  launcher: { icon: '💣', gimmickIcon: '🚀', gimmick: 'Block the projectile' },
+  torch: { icon: '🔥', gimmickIcon: '🔥', gimmick: 'Leaves fire' },
+  toxic: { icon: '☠️', gimmickIcon: '☠️', gimmick: 'Poison cloud on death' },
+};
+
+export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
+  const info = ENEMY_TOOLTIP_INFO[enemy.kind];
+  return {
+    titleIcon: info.icon,
+    title: ENEMY_STATS[enemy.kind].name,
+    badge: null,
+    stats: [
+      { icon: '⚔', text: String(enemy.attack), label: `Attack ${enemy.attack}` },
+      {
+        icon: '♥',
+        text: `${enemy.hp}/${enemy.maxHp}`,
+        label: `HP ${enemy.hp} of ${enemy.maxHp}`,
+      },
+      { icon: '⏱', text: String(enemy.speed), label: `Acts every ${enemy.speed} turns` },
+    ],
+    note: { icon: info.gimmickIcon, text: info.gimmick },
+    chipsTitle: null,
+    chips: [],
+  };
+}
+
+export function buildDieTooltip(die: PlayerDie): TooltipContent {
+  const abilities = getDieAbilities(die.level);
+  const chips = TIER_UNLOCKS.filter((unlock) => Boolean(abilities[unlock.id])).map(
+    (unlock) => `${unlock.icon} ${unlock.short}`,
+  );
+  return {
+    titleIcon: '🎲',
+    title: 'Die',
+    badge: `Lv ${die.level}`,
+    stats: [
+      { icon: '⚔', text: String(die.level), label: `Attack ${die.level}` },
+      { icon: '♥', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
+    ],
+    note: null,
+    chipsTitle: '✨ Unlocks',
+    chips: chips.length > 0 ? chips : ['🔒 None'],
+  };
+}
+
+export class Tooltip {
+  private readonly element: HTMLDivElement;
+
+  constructor() {
+    const element = document.createElement('div');
+    element.className = 'board-tooltip';
+    element.setAttribute('role', 'tooltip');
+    element.hidden = true;
+    document.body.append(element);
+    this.element = element;
+
+    element.addEventListener('pointerdown', () => this.hide());
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (this.element.hidden) {
+          return;
+        }
+        const target = event.target;
+        if (target instanceof Node && this.element.contains(target)) {
+          return;
+        }
+        this.hide();
+      },
+      true,
+    );
+    window.addEventListener('resize', () => this.hide(), { passive: true });
+    window.addEventListener('scroll', () => this.hide(), true);
+  }
+
+  show(content: TooltipContent, anchor: { x: number; y: number }, cellSize: number): void {
+    const element = this.element;
+    element.replaceChildren();
+
+    const title = document.createElement('div');
+    title.className = 'tt-title';
+    const titleIcon = document.createElement('span');
+    titleIcon.className = 'tt-title-icon';
+    titleIcon.textContent = content.titleIcon;
+    const titleText = document.createElement('span');
+    titleText.className = 'tt-title-text';
+    titleText.textContent = content.title;
+    title.append(titleIcon, titleText);
+    if (content.badge) {
+      const badge = document.createElement('span');
+      badge.className = 'tt-badge';
+      badge.textContent = content.badge;
+      title.append(badge);
+    }
+    element.append(title);
+
+    const stats = document.createElement('div');
+    stats.className = 'tt-stats';
+    for (const stat of content.stats) {
+      const item = document.createElement('span');
+      item.className = 'tt-stat';
+      item.setAttribute('aria-label', stat.label);
+      const icon = document.createElement('span');
+      icon.className = 'tt-icon';
+      icon.textContent = stat.icon;
+      const value = document.createElement('span');
+      value.textContent = stat.text;
+      item.append(icon, value);
+      stats.append(item);
+    }
+    element.append(stats);
+
+    if (content.note) {
+      const note = document.createElement('div');
+      note.className = 'tt-note';
+      const icon = document.createElement('span');
+      icon.className = 'tt-icon';
+      icon.textContent = content.note.icon;
+      const text = document.createElement('span');
+      text.textContent = content.note.text;
+      note.append(icon, text);
+      element.append(note);
+    }
+
+    if (content.chips.length > 0) {
+      const unlocks = document.createElement('div');
+      unlocks.className = 'tt-unlocks';
+      if (content.chipsTitle) {
+        const titleRow = document.createElement('div');
+        titleRow.className = 'tt-unlocks-title';
+        titleRow.textContent = content.chipsTitle;
+        unlocks.append(titleRow);
+      }
+      const chips = document.createElement('div');
+      chips.className = 'tt-chips';
+      for (const chip of content.chips) {
+        const chipEl = document.createElement('span');
+        chipEl.className = 'tt-chip';
+        chipEl.textContent = chip;
+        chips.append(chipEl);
+      }
+      unlocks.append(chips);
+      element.append(unlocks);
+    }
+
+    element.hidden = false;
+    element.style.left = '0px';
+    element.style.top = '0px';
+    const rect = element.getBoundingClientRect();
+    const margin = 8;
+    const gap = 8;
+    const half = cellSize / 2;
+    let left = anchor.x - rect.width / 2;
+    let top = anchor.y - half - rect.height - gap;
+    if (top < margin) {
+      top = anchor.y + half + gap;
+    }
+    left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
+    top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
+    element.style.left = `${Math.round(left)}px`;
+    element.style.top = `${Math.round(top)}px`;
+  }
+
+  hide(): void {
+    this.element.hidden = true;
+    this.element.replaceChildren();
+  }
+}

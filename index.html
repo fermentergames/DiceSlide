@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#FFF7EA" />
     <meta
       name="description"
-      content="DiceSlide — merge dice, defend your Core, and hold off three waves of friendly monsters."
+      content="DiceSlide — merge dice, time your attacks, and hold off five waves of monsters."
     />
     <title>DiceSlide</title>
   </head>
@@ -71,7 +71,7 @@
       <main class="board-wrap" id="board-wrap">
         <canvas
           id="board"
-          aria-label="DiceSlide board. Drag a die toward an equal adjacent die to merge."
+          aria-label="DiceSlide board. Drag dice to merge, move, or attack, or tap a die to pick a target."
         ></canvas>
         <div id="banner" class="banner" aria-live="polite"></div>
       </main>
@@ -94,7 +94,7 @@
               <span id="energy-max" class="energy-max">/ 5</span>
             </span>
           </span>
-          <span class="btn-sub" id="deploy-sub">2 energy · tap to place</span>
+          <span class="btn-sub" id="deploy-sub">3 energy · tap to place</span>
         </button>
         <button id="wait-btn" class="btn btn-secondary" type="button">
           <span class="btn-main">Wait</span>
@@ -102,7 +102,7 @@
       </footer>
 
       <p class="tip" id="tip">
-        Drag equal dice to merge, into an empty cell to move, or into an enemy to attack.
+        Drag to merge, move, or attack. Tap a die to pick targets (mint = safe hit).
       </p>
     </div>
 

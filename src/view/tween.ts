@@ -24,3 +24,30 @@ export function progressBetween(now: number, start: number, duration: number, in
   }
   return clamp01((now - start) / duration);
 }
+
+export interface IdleSquish {
+  scaleX: number;
+  scaleY: number;
+  lift: number;
+}
+
+export function idleSquish(
+  now: number,
+  period: number,
+  phaseOffset: number,
+  amount: number,
+  reducedMotion = false,
+): IdleSquish {
+  if (reducedMotion || period <= 0 || amount <= 0) {
+    return { scaleX: 1, scaleY: 1, lift: 0 };
+  }
+  const wrapped = (((now + phaseOffset) % period) + period) % period;
+  const wave = Math.sin((wrapped / period) * Math.PI * 2);
+  const squash = wave * amount;
+  const stretch = Math.max(0, -wave);
+  return {
+    scaleX: 1 + squash,
+    scaleY: 1 - squash,
+    lift: stretch * stretch,
+  };
+}

@@ -19,13 +19,25 @@ export const COLORS = {
   dice: '#FFFDF8',
   diceTier2: '#FFE9A8',
   diceTier3: '#FFD0C6',
+  fire: '#FF9B54',
+  fireSoft: '#FFE0C9',
+  poison: '#63B86B',
+  poisonSoft: '#D6F0D8',
+  projectile: '#FFB703',
+  projectileDark: '#B87400',
   white: '#FFFFFF',
 } as const;
 
 export const ENEMY_LOOKS = {
-  grunt: { fill: '#FF8A7A', dark: '#E45F53', shape: 'round' },
-  runner: { fill: '#7FC8F5', dark: '#3E9BDC', shape: 'egg' },
-  brute: { fill: '#B59BF2', dark: '#8A6CDD', shape: 'square' },
+  grunt: { fill: '#FF8A7A', dark: '#E45F53' },
+  runner: { fill: '#7FC8F5', dark: '#3E9BDC' },
+  brute: { fill: '#B59BF2', dark: '#8A6CDD' },
+  dasher: { fill: '#FFC94A', dark: '#C9982C' },
+  striker: { fill: '#F78FB3', dark: '#C95C83' },
+  gunner: { fill: '#7ED6C4', dark: '#2E9C8A' },
+  launcher: { fill: '#FFA45C', dark: '#C9702C' },
+  torch: { fill: '#FF6F59', dark: '#C23F2B' },
+  toxic: { fill: '#9BD770', dark: '#5FA23B' },
 } as const;
 
 export const FONT = "'Fredoka Variable', 'Fredoka', 'Arial Rounded MT Bold', 'Segoe UI', system-ui, sans-serif";

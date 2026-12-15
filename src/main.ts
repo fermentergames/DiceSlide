@@ -1,19 +1,24 @@
 import '@fontsource-variable/fredoka/index.css';
 import './styles.css';
 import { Sfx } from './audio/sfx';
-import { findMoveTargetInDirection } from './game/movement';
-import { findMergeTargetInDirection } from './game/merging';
+import { ENEMY_STATS } from './game/balance';
+import { findAttackTargetInDirection, previewPlayerAttack } from './game/combat';
+import { findDieAt, findEnemyAt } from './game/grid';
+import { canMoveDie, findMoveTargetInDirection } from './game/movement';
+import { findMergePair, findMergeTargetInDirection } from './game/merging';
 import {
   actionEndsTurn,
   createInitialState,
+  createLabState,
   dispatchPlayerAction,
   resolveEnemyPhase,
 } from './game/rules';
-import type { GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
+import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { WAVES } from './game/waves';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
+import { Tooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
 
 function getEl<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -37,16 +42,39 @@ function animationLockMs(events: GameEvent[]): number {
   if (events.some((event) => event.type === 'victory' || event.type === 'defeat')) {
     return 560;
   }
-  if (events.some((event) => event.type === 'coreDamaged' || event.type === 'battle')) {
+  if (
+    events.some(
+      (event) =>
+        event.type === 'coreDamaged' ||
+        event.type === 'battle' ||
+        event.type === 'pierce' ||
+        event.type === 'enemyShot',
+    )
+  ) {
     return 480;
+  }
+  if (
+    events.some(
+      (event) =>
+        event.type === 'projectileHit' ||
+        event.type === 'hazardTriggered' ||
+        event.type === 'projectileLaunched',
+    )
+  ) {
+    return 380;
   }
   if (events.some((event) => event.type === 'enemySpawned')) {
     return 420;
   }
-  if (events.some((event) => event.type === 'enemyMoved')) {
+  if (events.some((event) => event.type === 'enemyMoved' || event.type === 'projectileMoved')) {
     return 300;
   }
-  if (events.some((event) => event.type === 'diceMerged' || event.type === 'diePlaced')) {
+  if (
+    events.some(
+      (event) =>
+        event.type === 'diceMerged' || event.type === 'diePlaced' || event.type === 'hazardCreated',
+    )
+  ) {
     return 240;
   }
   if (events.some((event) => event.type === 'dieMoved')) {
@@ -68,11 +96,35 @@ const TURN_BEAT_MS = 80;
 const canvas = getEl<HTMLCanvasElement>('board');
 const renderer = new BoardRenderer(canvas);
 const sfx = new Sfx();
+const tooltip = new Tooltip();
 
-let state: GameState = createInitialState(randomSeed());
+function labKindFromQuery(): EnemyKind | null {
+  if (!import.meta.env.DEV) {
+    return null;
+  }
+  const raw = new URLSearchParams(window.location.search).get('lab');
+  if (!raw || !(raw in ENEMY_STATS)) {
+    return null;
+  }
+  return raw as EnemyKind;
+}
+
+const labKind = labKindFromQuery();
+
+function createRunState(seed?: number): GameState {
+  const resolvedSeed = seed ?? randomSeed();
+  return labKind ? createLabState(labKind, resolvedSeed) : createInitialState(resolvedSeed);
+}
+
+function startBannerLabel(): string {
+  return labKind ? `Lab: ${ENEMY_STATS[labKind].name}` : 'Wave 1';
+}
+
+let state: GameState = createRunState();
 let busy = false;
 let busyTimer: ReturnType<typeof setTimeout> | null = null;
 let busyToken = 0;
+let input: BoardInput | null = null;
 
 const hud = new Hud({
   onDeploy: () => handleDeploy(),
@@ -102,11 +154,13 @@ function startNewRun(seed?: number): void {
     busyTimer = null;
   }
   busy = false;
-  state = createInitialState(seed ?? randomSeed());
+  state = createRunState(seed);
   renderer.reset();
+  input?.clearSelection();
+  tooltip.hide();
   hud.hideModal();
   hud.update(state, false);
-  hud.showBanner('Wave 1', 'wave');
+  hud.showBanner(startBannerLabel(), 'wave');
 }
 
 function handleEvents(events: GameEvent[]): void {
@@ -117,6 +171,9 @@ function handleEvents(events: GameEvent[]): void {
   const victory = events.some((event) => event.type === 'victory');
   const defeat = events.some((event) => event.type === 'defeat');
 
+  let playedHazard = false;
+  let playedBlock = false;
+  let playedHazardHit = false;
   for (const event of events) {
     switch (event.type) {
       case 'placementStarted':
@@ -133,7 +190,32 @@ function handleEvents(events: GameEvent[]): void {
         sfx.play('move');
         break;
       case 'battle':
+      case 'pierce':
         sfx.play('hit');
+        break;
+      case 'enemyShot':
+        sfx.play('shoot');
+        break;
+      case 'projectileLaunched':
+        sfx.play('launch');
+        break;
+      case 'projectileHit':
+        if (!playedBlock) {
+          sfx.play('block');
+          playedBlock = true;
+        }
+        break;
+      case 'hazardCreated':
+        if (!playedHazard) {
+          sfx.play('hazard');
+          playedHazard = true;
+        }
+        break;
+      case 'hazardTriggered':
+        if (!playedHazardHit) {
+          sfx.play('hurt');
+          playedHazardHit = true;
+        }
         break;
       case 'coreDamaged':
         sfx.play('hurt');
@@ -178,6 +260,8 @@ function finishBusy(token: number): void {
 }
 
 function applyResult(prev: GameState, result: ReducerResult): void {
+  input?.clearSelection();
+  tooltip.hide();
   state = result.state;
   const now = performance.now();
   renderer.sync(prev, state, result.events, now);
@@ -202,6 +286,8 @@ function applyResult(prev: GameState, result: ReducerResult): void {
  * movement/action first, then the enemy phase after a short beat.
  */
 function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: ReducerResult): void {
+  input?.clearSelection();
+  tooltip.hide();
   const playerVisible = playerResult.events.length > 0;
   const enemyVisible = enemyResult.events.length > 0;
   if (!playerVisible || !enemyVisible) {
@@ -260,42 +346,74 @@ function handleSwipe(from: Pos, to: Pos): void {
   if (busy || state.phase !== 'playing') {
     return;
   }
-  const prev = state;
-  const direction: Pos = { c: to.c - from.c, r: to.r - from.r };
+  const direction: Pos = { c: Math.sign(to.c - from.c), r: Math.sign(to.r - from.r) };
   const mergeTarget = findMergeTargetInDirection(state, from, direction);
-
-  let action: GameAction;
-  let result: ReducerResult;
   if (mergeTarget) {
-    action = { type: 'swipeMerge', from, to: mergeTarget };
-    result = dispatchPlayerAction(state, action);
-  } else {
-    const moveTarget = findMoveTargetInDirection(state, from, direction);
-    action = moveTarget
-      ? { type: 'moveDie', from, to: moveTarget }
-      : { type: 'attackEnemy', from, to };
-    result = dispatchPlayerAction(state, action);
-  }
-  if (!result.changed) {
-    action = { type: 'attackEnemy', from, to };
-    result = dispatchPlayerAction(state, action);
-  }
-  if (!result.changed) {
+    dispatchAction({ type: 'swipeMerge', from, to: mergeTarget });
     return;
   }
-  applyTurn(prev, result, resolveEnemyPhase(result.state));
+  const moveTarget = findMoveTargetInDirection(state, from, direction);
+  if (moveTarget) {
+    dispatchAction({ type: 'moveDie', from, to: moveTarget });
+    return;
+  }
+  const attackTarget = findAttackTargetInDirection(state, from, direction);
+  if (attackTarget) {
+    dispatchAction({ type: 'attackEnemy', from, to: attackTarget });
+  }
 }
 
-new BoardInput(canvas, renderer, {
+function handleTarget(from: Pos, to: Pos): void {
+  if (busy || state.phase !== 'playing') {
+    return;
+  }
+  if (findMergePair(state, from, to)) {
+    dispatchAction({ type: 'swipeMerge', from, to });
+    return;
+  }
+  if (previewPlayerAttack(state, from, to)) {
+    dispatchAction({ type: 'attackEnemy', from, to });
+    return;
+  }
+  if (canMoveDie(state, from, to)) {
+    dispatchAction({ type: 'moveDie', from, to });
+  }
+}
+
+input = new BoardInput(canvas, renderer, {
   getState: () => state,
   isBusy: () => busy || state.phase !== 'playing',
   onSwipe: (from, to) => handleSwipe(from, to),
   onCellTap: (pos) => dispatchAction({ type: 'placeRolledDie', pos }),
+  onTarget: (from, to) => handleTarget(from, to),
+  onInspectEnemy: (pos) => {
+    const enemy = findEnemyAt(state.enemies, pos);
+    if (!enemy) {
+      return;
+    }
+    tooltip.show(
+      buildEnemyTooltip(enemy),
+      renderer.clientCenterForCell(pos, state),
+      renderer.getSlotSize(state),
+    );
+  },
+  onInspectDie: (pos) => {
+    const die = findDieAt(state.dice, pos);
+    if (!die) {
+      return;
+    }
+    tooltip.show(
+      buildDieTooltip(die),
+      renderer.clientCenterForCell(pos, state),
+      renderer.getSlotSize(state),
+    );
+  },
 });
 
 document.addEventListener('pointerdown', () => sfx.unlock(), { passive: true });
 
 getEl<HTMLButtonElement>('help-btn').addEventListener('click', () => {
+  tooltip.hide();
   sfx.unlock();
   sfx.play('ui');
   hud.showHelp();
@@ -311,6 +429,7 @@ getEl<HTMLButtonElement>('sound-btn').addEventListener('click', () => {
 });
 
 getEl<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
+  tooltip.hide();
   sfx.unlock();
   sfx.play('ui');
   hud.showRestartConfirm(() => startNewRun());
@@ -319,7 +438,7 @@ getEl<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
 renderer.reset();
 hud.setSoundMuted(sfx.isMuted());
 hud.update(state, false);
-hud.showBanner('Wave 1', 'wave');
+hud.showBanner(startBannerLabel(), 'wave');
 
 function frame(now: number): void {
   renderer.draw(state, now);

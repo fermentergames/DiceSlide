@@ -1,23 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCE, GRID_PRESETS } from './balance';
+import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
 import { getCorePos } from './grid';
-import { chooseEnemyStep, computeDistanceField, distanceToCore, nextStep } from './pathing';
+import {
+  chooseEnemyStep,
+  computeDistanceField,
+  distanceToCore,
+  nextStep,
+  planEnemyIntent,
+} from './pathing';
 import { createInitialState } from './rules';
-import type { Enemy, GameState, PlayerDie, Pos } from './types';
+import type { Enemy, EnemyKind, GameState, PlayerDie, Pos } from './types';
 
 function makeEnemy(
   id: number,
   pos: Pos,
-  value = 3,
-  speed = 2,
-  countdown = speed,
-  kind: Enemy['kind'] = 'runner',
+  kind: EnemyKind = 'runner',
+  overrides: Partial<Enemy> = {},
 ): Enemy {
-  return { id, kind, pos, value, speed, countdown, intent: null };
+  const stats = ENEMY_STATS[kind];
+  return {
+    id,
+    kind,
+    pos,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    attack: stats.attack,
+    speed: stats.speed,
+    countdown: stats.speed,
+    intent: null,
+    ...overrides,
+  };
 }
 
-function makeDie(id: number, pos: Pos, value: number): PlayerDie {
-  return { id, pos, value };
+function makeDie(id: number, pos: Pos, level: number, hp = level): PlayerDie {
+  return { id, pos, level, hp };
 }
 
 function makeState(overrides: Partial<GameState>): GameState {
@@ -29,6 +45,8 @@ function makeState(overrides: Partial<GameState>): GameState {
     core: { pos: getCorePos(grid), hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
     dice: [],
     enemies: [],
+    projectiles: [],
+    hazards: [],
     pendingRoll: null,
     ...overrides,
   };
@@ -87,7 +105,7 @@ describe('pathfinding', () => {
     const state = makeState({
       grid,
       core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
-      enemies: [makeEnemy(1, { c: 1, r: 0 }, 3, 2)],
+      enemies: [makeEnemy(1, { c: 1, r: 0 }, 'grunt')],
     });
     expect(nextStep(state, { c: 1, r: 0 })).toEqual({ c: 1, r: 1 });
     expect(distanceToCore(state, { c: 1, r: 0 })).toBe(4);
@@ -100,34 +118,117 @@ describe('pathfinding', () => {
     const state = makeState({
       grid,
       core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
-      enemies: [makeEnemy(1, { c: 3, r: 0 }, 3, 2)],
+      enemies: [makeEnemy(1, { c: 3, r: 0 }, 'grunt')],
     });
     expect(nextStep(state, { c: 3, r: 0 })).toEqual({ c: 3, r: 1 });
   });
 
-  it('lets hunter enemies step toward strictly weaker dice instead of the Core', () => {
-    const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1)] });
-    const grunt = makeEnemy(1, { c: 0, r: 0 }, 2, 2, 2, 'grunt');
+  it('lets hunter enemies step toward dice they kill while surviving the counterattack', () => {
+    const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1, 1)] });
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
     expect(chooseEnemyStep(state, grunt)).toEqual({ c: 1, r: 0 });
-    const brute = makeEnemy(2, { c: 0, r: 0 }, 6, 3, 3, 'brute');
+    const brute = makeEnemy(2, { c: 0, r: 0 }, 'brute');
     expect(chooseEnemyStep(state, brute)).toEqual({ c: 1, r: 0 });
   });
 
   it('ignores equal or stronger dice and keeps non-hunters Core-focused', () => {
-    const equalState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 2)] });
-    const grunt = makeEnemy(1, { c: 0, r: 0 }, 2, 2, 2, 'grunt');
+    const equalState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 2, 2)] });
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
     expect(chooseEnemyStep(equalState, grunt)).toEqual(nextStep(equalState, grunt.pos));
 
-    const runnerState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1)] });
-    const runner = makeEnemy(2, { c: 0, r: 0 }, 2, 1, 1, 'runner');
+    const runnerState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1, 1)] });
+    const runner = makeEnemy(2, { c: 0, r: 0 }, 'runner');
     expect(chooseEnemyStep(runnerState, runner)).toEqual(nextStep(runnerState, runner.pos));
+  });
+
+  it('ignores dice that would survive the counterattack', () => {
+    const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 4, 1)] });
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
+    expect(chooseEnemyStep(state, grunt)).toEqual(nextStep(state, grunt.pos));
   });
 
   it('picks the nearest beatable die when a hunter has several prey', () => {
     const state = makeState({
-      dice: [makeDie(1, { c: 3, r: 0 }, 1), makeDie(2, { c: 0, r: 2 }, 1)],
+      dice: [makeDie(1, { c: 3, r: 0 }, 1, 1), makeDie(2, { c: 0, r: 2 }, 1, 1)],
     });
-    const grunt = makeEnemy(1, { c: 0, r: 0 }, 2, 2, 2, 'grunt');
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
     expect(chooseEnemyStep(state, grunt)).toEqual({ c: 0, r: 1 });
+  });
+});
+
+describe('enemy plans', () => {
+  it('plans two path cells for a dasher', () => {
+    const grid = { ...GRID_PRESETS.large };
+    const core = getCorePos(grid);
+    const dasher = makeEnemy(1, { c: 0, r: 0 }, 'dasher');
+    const state = makeState({
+      grid,
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      enemies: [dasher],
+    });
+    const plan = planEnemyIntent(state, dasher);
+    expect(plan?.kind).toBe('move');
+    if (plan?.kind === 'move') {
+      expect(plan.path).toHaveLength(2);
+      expect(plan.path[0]).toEqual({ c: 0, r: 1 });
+      expect(plan.path[1]).toEqual({ c: 0, r: 2 });
+    }
+  });
+
+  it('picks a diagonal strike only for a beatable diagonal die', () => {
+    const striker = makeEnemy(1, { c: 1, r: 1 }, 'striker');
+    const weakState = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
+      enemies: [striker],
+    });
+    const weakPlan = planEnemyIntent(weakState, striker);
+    expect(weakPlan).toEqual({ kind: 'diagonal', target: { c: 2, r: 2 } });
+
+    const strongState = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 5, 5)],
+      enemies: [striker],
+    });
+    const strongPlan = planEnemyIntent(strongState, striker);
+    expect(strongPlan?.kind).toBe('move');
+  });
+
+  it('gunners and launchers aim down the Core lane even through other enemies', () => {
+    const grid = { ...GRID_PRESETS.large };
+    const core = getCorePos(grid);
+    const gunner = makeEnemy(1, { c: 3, r: 0 }, 'gunner');
+    const launcher = makeEnemy(2, { c: 3, r: 0 }, 'launcher');
+    const blocker = makeEnemy(3, { c: 3, r: 3 }, 'grunt');
+    const state = makeState({
+      grid,
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      enemies: [gunner, blocker],
+    });
+    expect(planEnemyIntent(state, gunner)).toEqual({
+      kind: 'shoot',
+      dir: { c: 0, r: 1 },
+    });
+
+    const launcherState = makeState({
+      grid,
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      enemies: [launcher, blocker],
+    });
+    expect(planEnemyIntent(launcherState, launcher)).toEqual({
+      kind: 'launch',
+      dir: { c: 0, r: 1 },
+    });
+  });
+
+  it('ranged enemies move toward the Core when no lane target exists', () => {
+    const grid = { ...GRID_PRESETS.large };
+    const core = getCorePos(grid);
+    const gunner = makeEnemy(1, { c: 0, r: 0 }, 'gunner');
+    const state = makeState({
+      grid,
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+      enemies: [gunner],
+    });
+    const plan = planEnemyIntent(state, gunner);
+    expect(plan?.kind).toBe('move');
   });
 });

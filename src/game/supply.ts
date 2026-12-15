@@ -14,10 +14,14 @@ export function getDeployCellsForState(state: GameState): Pos[] {
   return getDeployCells(state.grid, state.core.pos);
 }
 
-/** Deploy-zone cells that are completely free of dice and enemies. */
+/** Deploy-zone cells that are completely free of dice, enemies, projectiles, and hazards. */
 export function getEmptyDeployCells(state: GameState): Pos[] {
   return getDeployCellsForState(state).filter(
-    (pos) => !findDieAt(state.dice, pos) && !findEnemyAt(state.enemies, pos),
+    (pos) =>
+      !findDieAt(state.dice, pos) &&
+      !findEnemyAt(state.enemies, pos) &&
+      !state.projectiles.some((projectile) => isSamePos(projectile.pos, pos)) &&
+      !state.hazards.some((hazard) => isSamePos(hazard.pos, pos)),
   );
 }
 
@@ -53,5 +57,10 @@ export function isValidPlacementCell(state: GameState, pos: Pos): boolean {
   if (!isDeployCell(state.grid, state.core.pos, pos) || isSamePos(pos, state.core.pos)) {
     return false;
   }
-  return !findDieAt(state.dice, pos) && !findEnemyAt(state.enemies, pos);
+  return (
+    !findDieAt(state.dice, pos) &&
+    !findEnemyAt(state.enemies, pos) &&
+    !state.projectiles.some((projectile) => isSamePos(projectile.pos, pos)) &&
+    !state.hazards.some((hazard) => isSamePos(hazard.pos, pos))
+  );
 }

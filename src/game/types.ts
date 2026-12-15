@@ -13,20 +13,61 @@ export type GridPresetName = 'tiny' | 'small' | 'large';
 export interface PlayerDie {
   id: number;
   pos: Pos;
-  value: number;
+  /** Attack power and maximum HP of the die. */
+  level: number;
+  hp: number;
 }
 
-export type EnemyKind = 'grunt' | 'runner' | 'brute';
+export type EnemyKind =
+  | 'grunt'
+  | 'runner'
+  | 'brute'
+  | 'dasher'
+  | 'striker'
+  | 'gunner'
+  | 'launcher'
+  | 'torch'
+  | 'toxic';
+
+export type EnemyBehavior = 'walker' | 'striker' | 'gunner' | 'launcher' | 'torch' | 'toxic';
+
+export type EnemyIntentPlan =
+  | { kind: 'move'; path: Pos[] }
+  | { kind: 'diagonal'; target: Pos }
+  | { kind: 'shoot'; dir: Pos }
+  | { kind: 'launch'; dir: Pos };
 
 export interface Enemy {
   id: number;
   kind: EnemyKind;
   pos: Pos;
-  value: number;
+  hp: number;
+  maxHp: number;
+  attack: number;
   speed: number;
   countdown: number;
-  /** Locked next cell for this enemy's upcoming action; arrows preview this exact step. */
-  intent: Pos | null;
+  /** Locked action for this enemy's upcoming turn; arrows preview this exact plan. */
+  intent: EnemyIntentPlan | null;
+}
+
+export interface Projectile {
+  id: number;
+  pos: Pos;
+  dir: Pos;
+  damage: number;
+  speed: number;
+}
+
+export type HazardKind = 'fire' | 'poison';
+
+export interface Hazard {
+  id: number;
+  kind: HazardKind;
+  pos: Pos;
+  turnsLeft: number;
+  damage: number;
+  /** Action counter when this hazard appeared, so it keeps its full duration for the next player turn. */
+  createdAtAction: number;
 }
 
 export interface CoreState {
@@ -61,6 +102,8 @@ export interface GameState {
   core: CoreState;
   dice: PlayerDie[];
   enemies: Enemy[];
+  projectiles: Projectile[];
+  hazards: Hazard[];
   energy: number;
   pendingRoll: PendingRoll | null;
   actionsTaken: number;
@@ -77,40 +120,139 @@ export type GameAction =
   | { type: 'attackEnemy'; from: Pos; to: Pos }
   | { type: 'wait' };
 
-export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie';
+export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie' | 'bothSurvive';
+
+export type AttackKind = 'melee' | 'diagonal' | 'pierce';
+
+export interface PierceTargetResult {
+  enemyId: number;
+  enemyPos: Pos;
+  enemyAttack: number;
+  enemyHpBefore: number;
+  enemyHpAfter: number;
+  returnDamage: number;
+  enemyRemoved: boolean;
+}
 
 export type GameEvent =
   | { type: 'placementStarted'; value: number }
   | { type: 'placementCancelled' }
-  | { type: 'diePlaced'; dieId: number; pos: Pos; value: number }
+  | { type: 'diePlaced'; dieId: number; pos: Pos; level: number; hp: number }
   | {
       type: 'diceMerged';
       survivorId: number;
       sourceId: number;
       from: Pos;
       to: Pos;
-      value: number;
+      level: number;
+      hp: number;
     }
-  | { type: 'dieMoved'; dieId: number; from: Pos; to: Pos; value: number }
-  | { type: 'enemySpawned'; enemyId: number; kind: EnemyKind; pos: Pos; value: number }
-  | { type: 'enemyMoved'; enemyId: number; from: Pos; to: Pos; value: number }
+  | { type: 'dieMoved'; dieId: number; from: Pos; to: Pos; level: number; hp: number }
+  | {
+      type: 'enemySpawned';
+      enemyId: number;
+      kind: EnemyKind;
+      pos: Pos;
+      hp: number;
+      attack: number;
+    }
+  | {
+      type: 'enemyMoved';
+      enemyId: number;
+      from: Pos;
+      to: Pos;
+      path: Pos[];
+      hp: number;
+      attack: number;
+      speed: number;
+    }
   | { type: 'enemyWaited'; enemyId: number; pos: Pos }
   | {
       type: 'battle';
       attacker: 'enemy' | 'die';
+      attackKind: AttackKind;
       enemyId: number;
+      enemyKind: EnemyKind;
       enemyPos: Pos;
-      enemyValue: number;
-      enemyAfter: number;
+      enemyHpBefore: number;
+      enemyHpAfter: number;
       enemyTo: Pos | null;
       dieId: number;
       diePos: Pos;
-      dieValue: number;
-      dieAfter: number;
+      dieLevel: number;
+      dieHpBefore: number;
+      dieHpAfter: number;
       dieTo: Pos | null;
+      dieAttack: number;
+      enemyAttack: number;
+      safeWindow: boolean;
       outcome: BattleOutcome;
     }
-  | { type: 'coreDamaged'; enemyId: number; enemyPos: Pos; amount: number; hp: number }
+  | {
+      type: 'pierce';
+      dieId: number;
+      diePos: Pos;
+      dieLevel: number;
+      dieHpBefore: number;
+      dieHpAfter: number;
+      dir: Pos;
+      targets: PierceTargetResult[];
+      dieRemoved: boolean;
+      dieAttack: number;
+    }
+  | {
+      type: 'enemyShot';
+      enemyId: number;
+      enemyPos: Pos;
+      dir: Pos;
+      targetPos: Pos | null;
+      target: 'die' | 'core' | 'wall';
+      dieId: number | null;
+      dieHpBefore: number | null;
+      dieHpAfter: number | null;
+      damage: number;
+      coreHp: number | null;
+    }
+  | {
+      type: 'projectileLaunched';
+      projectileId: number;
+      enemyId: number;
+      pos: Pos;
+      dir: Pos;
+      damage: number;
+    }
+  | { type: 'projectileMoved'; projectileId: number; from: Pos; to: Pos; dir: Pos }
+  | {
+      type: 'projectileHit';
+      projectileId: number;
+      pos: Pos;
+      target: 'die' | 'core' | 'wall';
+      dieId: number | null;
+      dieHpBefore: number | null;
+      dieHpAfter: number | null;
+      damage: number;
+      coreHp: number | null;
+    }
+  | {
+      type: 'hazardCreated';
+      hazardId: number;
+      kind: HazardKind;
+      pos: Pos;
+      turnsLeft: number;
+      damage: number;
+    }
+  | {
+      type: 'hazardTriggered';
+      hazardId: number;
+      kind: HazardKind;
+      pos: Pos;
+      dieId: number;
+      dieHpBefore: number;
+      dieHpAfter: number;
+      amount: number;
+    }
+  | { type: 'hazardExpired'; hazardId: number; kind: HazardKind; pos: Pos }
+  | { type: 'coreDamaged'; enemyId: number | null; enemyPos: Pos; amount: number; hp: number }
   | { type: 'waveCleared'; waveIndex: number }
   | { type: 'arenaExpanded'; grid: GridSize; shiftCols: number; shiftRows: number }
   | { type: 'waveSpawned'; waveIndex: number }

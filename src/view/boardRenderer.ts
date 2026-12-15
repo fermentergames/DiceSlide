@@ -1,5 +1,5 @@
-import { addPos, getExpansionShift, isDeployCell, isSamePos, keyOf } from '../game/grid';
-import { getEnemyIntents, type EnemyIntent } from '../game/selectors';
+import { addPos, getExpansionShift, isDeployCell, isSamePos, keyOf, rayCells } from '../game/grid';
+import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { getEmptyDeployCells } from '../game/supply';
 import type {
   EnemyKind,
@@ -9,12 +9,88 @@ import type {
   Pos,
 } from '../game/types';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
-import { clamp01, easeOutBack, easeOutCubic, lerp, progressBetween } from './tween';
+import {
+  clamp01,
+  easeOutBack,
+  easeOutCubic,
+  idleSquish,
+  lerp,
+  progressBetween,
+  type IdleSquish,
+} from './tween';
 
 const EXPAND_ZOOM_MS = 360;
 const EXPAND_POP_MS = 280;
 const EXPAND_STAGGER_MS = 60;
 export const ARENA_EXPAND_ANIM_MS = 840;
+
+interface IdleConfig {
+  period: number;
+  amount: number;
+  lift: number;
+}
+
+const IDLE_NEUTRAL: IdleSquish = { scaleX: 1, scaleY: 1, lift: 0 };
+
+const IDLE_ANIM: Record<EnemyKind | 'core' | 'die', IdleConfig> = {
+  core: { period: 2600, amount: 0.04, lift: 0.03 },
+  die: { period: 1900, amount: 0.032, lift: 0.022 },
+  grunt: { period: 1600, amount: 0.055, lift: 0.032 },
+  runner: { period: 900, amount: 0.05, lift: 0.055 },
+  brute: { period: 2900, amount: 0.042, lift: 0.018 },
+  dasher: { period: 1100, amount: 0.05, lift: 0.04 },
+  striker: { period: 1500, amount: 0.05, lift: 0.032 },
+  gunner: { period: 1900, amount: 0.04, lift: 0.022 },
+  launcher: { period: 2200, amount: 0.045, lift: 0.022 },
+  torch: { period: 850, amount: 0.065, lift: 0.045 },
+  toxic: { period: 1800, amount: 0.05, lift: 0.03 },
+};
+
+function idlePhaseOffset(seed: number, period: number): number {
+  return ((seed * 0.6180339887498949) % 1) * period;
+}
+
+interface GazeDirection {
+  x: number;
+  y: number;
+}
+
+const NEUTRAL_GAZE: GazeDirection = { x: 0, y: 0 };
+
+function intentGazeDirection(from: Pos, target: Pos | null): GazeDirection {
+  if (!target) {
+    return NEUTRAL_GAZE;
+  }
+  const dc = target.c - from.c;
+  const dr = target.r - from.r;
+  const distance = Math.hypot(dc, dr);
+  if (distance < 1) {
+    return NEUTRAL_GAZE;
+  }
+  return { x: dc / distance, y: dr / distance };
+}
+
+function isAttackIntent(
+  state: GameState,
+  intent: EnemyIntent | undefined,
+  target: Pos | null,
+): boolean {
+  if (!intent || !target) {
+    return false;
+  }
+  if (intent.actsNextAction && intent.preview) {
+    return (
+      intent.preview.kind === 'battle' ||
+      intent.preview.kind === 'core' ||
+      intent.preview.kind === 'launch' ||
+      (intent.preview.kind === 'shoot' && intent.preview.target !== 'wall')
+    );
+  }
+  if (isSamePos(target, state.core.pos)) {
+    return true;
+  }
+  return state.dice.some((die) => isSamePos(die.pos, target));
+}
 
 interface Layout {
   originX: number;
@@ -31,19 +107,24 @@ export interface DragVisual {
   mergeTargets: Pos[];
   moveTargets: Pos[];
   attackTargets: Pos[];
+  safeAttackTargets: Pos[];
 }
 
 interface PrevSnapshot {
   grid: GridSize;
   corePos: Pos;
   dice: Map<number, Pos>;
-  enemies: Map<number, { pos: Pos; value: number; kind: EnemyKind }>;
+  enemies: Map<
+    number,
+    { pos: Pos; kind: EnemyKind; hp: number; maxHp: number; attack: number }
+  >;
 }
 
 type Ghost =
   | {
       kind: 'die';
-      value: number;
+      level: number;
+      hp: number;
       fromPos: Pos;
       toPos: Pos | null;
       grid: GridSize;
@@ -53,7 +134,9 @@ type Ghost =
   | {
       kind: 'enemy';
       enemyKind: EnemyKind;
-      value: number;
+      attack: number;
+      hp: number;
+      maxHp: number;
       fromPos: Pos;
       toPos: Pos | null;
       grid: GridSize;
@@ -291,6 +374,13 @@ export class BoardRenderer {
     return this.computeLayout(state.grid).slot;
   }
 
+  clientCenterForCell(pos: Pos, state: GameState): { x: number; y: number } {
+    const rect = this.canvas.getBoundingClientRect();
+    const layout = this.computeLayout(state.grid);
+    const center = cellCenter(pos, layout);
+    return { x: rect.left + center.x, y: rect.top + center.y };
+  }
+
   posFromClient(clientX: number, clientY: number, state: GameState): Pos | null {
     const rect = this.canvas.getBoundingClientRect();
     const x = clientX - rect.left;
@@ -332,12 +422,21 @@ export class BoardRenderer {
     const prevDice = new Map<number, Pos>();
     for (const die of prev.dice) {
       prevDice.set(die.id, { ...die.pos });
-      this.prevValues.set(`die-${die.id}`, die.value);
+      this.prevValues.set(`die-${die.id}`, die.level * 10000 + die.hp);
     }
-    const prevEnemies = new Map<number, { pos: Pos; value: number; kind: EnemyKind }>();
+    const prevEnemies = new Map<
+      number,
+      { pos: Pos; kind: EnemyKind; hp: number; maxHp: number; attack: number }
+    >();
     for (const enemy of prev.enemies) {
-      prevEnemies.set(enemy.id, { pos: { ...enemy.pos }, value: enemy.value, kind: enemy.kind });
-      this.prevValues.set(`enemy-${enemy.id}`, enemy.value);
+      prevEnemies.set(enemy.id, {
+        pos: { ...enemy.pos },
+        kind: enemy.kind,
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
+        attack: enemy.attack,
+      });
+      this.prevValues.set(`enemy-${enemy.id}`, enemy.attack * 10000 + enemy.hp);
     }
     this.prev = {
       grid: { ...prev.grid },
@@ -360,7 +459,8 @@ export class BoardRenderer {
       );
       this.ghosts.push({
         kind: 'die',
-        value: die.value,
+        level: die.level,
+        hp: die.hp,
         fromPos: { ...die.pos },
         toPos: merged ? { ...merged.to } : null,
         grid: { ...prev.grid },
@@ -379,7 +479,9 @@ export class BoardRenderer {
       this.ghosts.push({
         kind: 'enemy',
         enemyKind: enemy.kind,
-        value: enemy.value,
+        attack: enemy.attack,
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
         fromPos: { ...enemy.pos },
         toPos: coreHit ? { ...prev.core.pos } : null,
         grid: { ...prev.grid },
@@ -389,6 +491,25 @@ export class BoardRenderer {
     }
 
     const layout = this.computeLayout(next.grid);
+    const addFloater = (
+      pos: Pos,
+      text: string,
+      color: string,
+      sizeFactor = 0.32,
+      liftFactor = 0.18,
+    ): void => {
+      const center = cellCenter(pos, layout);
+      this.floaters.push({
+        text,
+        x: center.x,
+        y: center.y - layout.slot * liftFactor,
+        start: now,
+        duration: 1550,
+        color,
+        size: Math.max(13, layout.slot * sizeFactor),
+      });
+    };
+
     for (const event of events) {
       switch (event.type) {
         case 'diceMerged':
@@ -408,8 +529,65 @@ export class BoardRenderer {
             COLORS.card,
             COLORS.sunny,
           ], now);
+          if (event.dieAttack > 0) {
+            addFloater(event.enemyPos, `-${event.dieAttack}`, COLORS.coralDark);
+          }
+          if (event.enemyAttack > 0) {
+            addFloater(event.diePos, `-${event.enemyAttack}`, COLORS.inkSoft, 0.28, 0.04);
+          }
           break;
         }
+        case 'pierce':
+          for (const target of event.targets) {
+            this.spawnParticles(cellCenter(target.enemyPos, layout), layout.slot, 7, [
+              COLORS.coral,
+              COLORS.sunny,
+              COLORS.card,
+            ], now);
+            addFloater(target.enemyPos, `-${event.dieAttack}`, COLORS.coralDark);
+          }
+          if (event.dieHpBefore > event.dieHpAfter) {
+            addFloater(event.diePos, `-${event.dieHpBefore - event.dieHpAfter}`, COLORS.inkSoft, 0.28, 0.04);
+          }
+          break;
+        case 'enemyShot':
+          if (event.targetPos) {
+            this.spawnParticles(cellCenter(event.targetPos, layout), layout.slot, 7, [
+              COLORS.coral,
+              COLORS.projectile,
+              COLORS.card,
+            ], now);
+            if (event.target === 'die' && event.damage > 0) {
+              addFloater(event.targetPos, `-${event.damage}`, COLORS.inkSoft, 0.28, 0.04);
+            }
+          }
+          break;
+        case 'projectileHit':
+          if (event.target !== 'wall') {
+            this.spawnParticles(cellCenter(event.pos, layout), layout.slot, 8, [
+              COLORS.projectile,
+              COLORS.coral,
+              COLORS.card,
+            ], now);
+          }
+          if (event.target === 'die' && event.damage > 0) {
+            addFloater(event.pos, `-${event.damage}`, COLORS.inkSoft, 0.28, 0.04);
+          }
+          break;
+        case 'hazardTriggered':
+          this.spawnParticles(
+            cellCenter(event.pos, layout),
+            layout.slot,
+            7,
+            event.kind === 'fire'
+              ? [COLORS.fire, COLORS.sunny, COLORS.card]
+              : [COLORS.poison, COLORS.mintSoft, COLORS.card],
+            now,
+          );
+          if (event.amount > 0) {
+            addFloater(event.pos, `-${event.amount}`, COLORS.inkSoft, 0.28, 0.04);
+          }
+          break;
         case 'dieMoved':
           this.spawnParticles(cellCenter(event.from, layout), layout.slot, 5, [
             COLORS.cell,
@@ -425,7 +603,7 @@ export class BoardRenderer {
             x: center.x,
             y: center.y - layout.slot * 0.2,
             start: now,
-            duration: 800,
+            duration: 1550,
             color: COLORS.coralDark,
             size: Math.max(20, layout.slot * 0.42),
           });
@@ -507,10 +685,12 @@ export class BoardRenderer {
     const intents = this.getIntents(state);
 
     this.drawCells(ctx, state, layout, now);
+    this.drawHazards(ctx, state, layout, now);
     this.drawIntents(ctx, state, layout, intents, now);
     this.drawCore(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
     this.drawDice(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
     this.drawEnemies(ctx, state, layout, oldLayout, gridChanged, intents, now, tokenLayout);
+    this.drawProjectiles(ctx, state, layout, now);
     this.drawGhosts(ctx, state, layout, oldLayout, gridChanged, tokenLayout, now);
     this.drawParticles(ctx, now);
     this.drawFloaters(ctx, now);
@@ -680,6 +860,81 @@ export class BoardRenderer {
     }
   }
 
+  private drawHazards(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    const pulse = 0.8 + 0.2 * Math.sin(now / 220);
+    for (const hazard of state.hazards) {
+      const box = tileBox(hazard.pos, layout);
+      const size = box.size;
+      const radius = Math.max(6, size * 0.22);
+      const color = hazard.kind === 'fire' ? COLORS.fire : COLORS.poison;
+      const soft = hazard.kind === 'fire' ? COLORS.fireSoft : COLORS.poisonSoft;
+      ctx.save();
+      roundedRectPath(ctx, box.x, box.y, size, size, radius);
+      ctx.globalAlpha = 0.78;
+      ctx.fillStyle = soft;
+      ctx.fill();
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(2, layout.slot * 0.04);
+      ctx.setLineDash([Math.max(4, size * 0.12), Math.max(3, size * 0.08)]);
+      ctx.stroke();
+      ctx.restore();
+
+      const cx = box.x + size / 2;
+      const cy = box.y + size / 2;
+      ctx.save();
+      ctx.globalAlpha = 0.85 * pulse;
+      ctx.strokeStyle = COLORS.ink;
+      if (hazard.kind === 'fire') {
+        ctx.fillStyle = COLORS.fire;
+        ctx.lineWidth = Math.max(1.2, size * 0.03);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - size * 0.2);
+        ctx.quadraticCurveTo(cx + size * 0.17, cy - size * 0.02, cx, cy + size * 0.17);
+        ctx.quadraticCurveTo(cx - size * 0.17, cy - size * 0.02, cx, cy - size * 0.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = COLORS.poison;
+        ctx.lineWidth = Math.max(1.1, size * 0.028);
+        const bubbles: ReadonlyArray<readonly [number, number, number]> = [
+          [0, 0, 0.16],
+          [-0.16, 0.12, 0.09],
+          [0.16, 0.1, 0.08],
+        ];
+        for (const [dx, dy, r] of bubbles) {
+          ctx.beginPath();
+          ctx.arc(cx + dx * size, cy + dy * size, r * size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      const chipR = Math.max(5.5, layout.slot * 0.095);
+      const chipX = box.x + chipR * 0.9;
+      const chipY = box.y + size - chipR * 0.9;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(chipX, chipY, chipR, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = COLORS.card;
+      ctx.lineWidth = Math.max(1.4, layout.slot * 0.025);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.white;
+      ctx.font = `600 ${Math.max(8, chipR * 1.25)}px ${FONT}`;
+      fillInkCentered(ctx, String(hazard.turnsLeft), chipX, chipY);
+      ctx.restore();
+    }
+  }
+
   private drawIntents(
     ctx: CanvasRenderingContext2D,
     state: GameState,
@@ -687,6 +942,23 @@ export class BoardRenderer {
     intents: EnemyIntent[],
     now: number,
   ): void {
+    for (const projectile of state.projectiles) {
+      const cells = rayCells(state.grid, projectile.pos, projectile.dir);
+      const last = cells[cells.length - 1] ?? projectile.pos;
+      const a = cellCenter(projectile.pos, layout);
+      const b = cellCenter(last, layout);
+      ctx.save();
+      ctx.globalAlpha = 0.38;
+      ctx.strokeStyle = COLORS.projectileDark;
+      ctx.lineWidth = Math.max(2, layout.slot * 0.04);
+      ctx.setLineDash([Math.max(4, layout.slot * 0.09), Math.max(3, layout.slot * 0.07)]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     for (const intent of intents) {
       const enemy = state.enemies.find((candidate) => candidate.id === intent.enemyId);
       if (!enemy) {
@@ -697,31 +969,64 @@ export class BoardRenderer {
           continue;
         }
       }
-      let target: Pos | null = intent.nextStep;
+      let target: Pos | null = null;
+      let spawnMarker: Pos | null = null;
+      const plan = intent.plan;
+      if (plan) {
+        switch (plan.kind) {
+          case 'move':
+            target = plan.path[plan.path.length - 1] ?? null;
+            break;
+          case 'diagonal':
+            target = plan.target;
+            break;
+          case 'shoot':
+          case 'launch': {
+            const ray = rayCells(state.grid, enemy.pos, plan.dir);
+            target = ray[ray.length - 1] ?? null;
+            if (plan.kind === 'launch' && ray[0]) {
+              spawnMarker = ray[0];
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      }
+
       let color: string = COLORS.inkSoft;
       let alpha = 0.42;
-      let widthFactor = 0.036;
+      let widthFactor = 0.07;
 
       if (intent.actsNextAction) {
         if (intent.preview) {
           switch (intent.preview.kind) {
             case 'move':
-              target = intent.preview.to;
               color = COLORS.ink;
               alpha = 0.86;
-              widthFactor = 0.046;
+              widthFactor = 0.085;
               break;
             case 'battle':
-              target = intent.preview.to;
-              color = COLORS.coralDark;
-              alpha = 0.96;
-              widthFactor = 0.055;
-              break;
             case 'core':
-              target = state.core.pos;
               color = COLORS.coralDark;
               alpha = 0.96;
-              widthFactor = 0.055;
+              widthFactor = 0.1;
+              break;
+            case 'shoot':
+              color = COLORS.coralDark;
+              alpha = 0.96;
+              widthFactor = 0.1;
+              if (intent.preview.targetPos) {
+                target = intent.preview.targetPos;
+              }
+              break;
+            case 'launch':
+              color = COLORS.coralDark;
+              alpha = 0.86;
+              widthFactor = 0.085;
+              if (intent.preview.spawnPos) {
+                spawnMarker = intent.preview.spawnPos;
+              }
               break;
             case 'wait':
               target = null;
@@ -730,7 +1035,7 @@ export class BoardRenderer {
         } else {
           color = COLORS.ink;
           alpha = 0.86;
-          widthFactor = 0.046;
+          widthFactor = 0.085;
         }
       }
 
@@ -765,9 +1070,9 @@ export class BoardRenderer {
       const breathe = intent.actsNextAction && !this.reducedMotion
         ? 0.9 + 0.1 * Math.sin(now / 150)
         : 1;
-      const lineWidth = Math.max(2.2, layout.slot * widthFactor);
+      const lineWidth = Math.max(4, layout.slot * widthFactor);
       const shaftHalf = lineWidth / 2;
-      const head = layout.slot * 0.115;
+      const head = layout.slot * 0.17;
       const headLength = head * Math.cos(0.55);
       const headHalf = head * Math.sin(0.55);
       const angle = Math.atan2(uy, ux);
@@ -798,6 +1103,68 @@ export class BoardRenderer {
       );
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+
+      if (plan?.kind === 'move' && plan.path.length > 1) {
+        for (let index = 0; index < plan.path.length - 1; index += 1) {
+          const cell = plan.path[index];
+          if (!cell) {
+            continue;
+          }
+          const point = cellCenter(cell, layout);
+          ctx.save();
+          ctx.globalAlpha = alpha * breathe;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(point.x, point.y, Math.max(2.5, layout.slot * 0.055), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      if (spawnMarker) {
+        const point = cellCenter(spawnMarker, layout);
+        ctx.save();
+        ctx.globalAlpha = alpha * breathe;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(2, layout.slot * 0.04);
+        ctx.beginPath();
+        ctx.arc(point.x, point.y, layout.slot * 0.16, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  private drawProjectiles(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    for (const projectile of state.projectiles) {
+      const center = cellCenter(projectile.pos, layout);
+      const radius = Math.max(5, layout.slot * 0.12);
+      const pulse = 1 + 0.08 * Math.sin(now / 150 + projectile.id);
+      const angle = Math.atan2(projectile.dir.r, projectile.dir.c);
+      ctx.save();
+      ctx.translate(center.x, center.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = COLORS.projectileDark;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.5, layout.slot * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(-radius * 1.65, 0);
+      ctx.lineTo(-radius * 0.35, -radius * 0.9);
+      ctx.lineTo(-radius * 0.35, radius * 0.9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS.projectile;
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -848,8 +1215,20 @@ export class BoardRenderer {
     }
     const size = tokenLayout.slot * 0.68 * scale;
     const stroke = Math.max(2.2, tokenLayout.slot * 0.052);
+    const idle = idleSquish(
+      now,
+      IDLE_ANIM.core.period,
+      0,
+      IDLE_ANIM.core.amount,
+      this.reducedMotion,
+    );
+    const bottomY = center.y + size * 0.46;
+    const liftPx = idle.lift * IDLE_ANIM.core.lift * size;
 
     ctx.save();
+    ctx.translate(center.x, bottomY - liftPx);
+    ctx.scale(idle.scaleX, idle.scaleY);
+    ctx.translate(-center.x, -bottomY);
     heartPath(ctx, center.x, center.y, size);
     ctx.fillStyle = COLORS.mint;
     ctx.fill();
@@ -857,21 +1236,25 @@ export class BoardRenderer {
     ctx.lineWidth = stroke;
     ctx.lineJoin = 'round';
     ctx.stroke();
+    ctx.restore();
 
+    const anchorY = bottomY - liftPx;
+    const eyeSpread = size * 0.16 * idle.scaleX;
+    const eyeY = anchorY + (center.y - size * 0.05 - bottomY) * idle.scaleY;
+    const smileY = anchorY + (center.y + size * 0.07 - bottomY) * idle.scaleY;
     const eyeR = Math.max(1.7, tokenLayout.slot * 0.034);
     ctx.fillStyle = COLORS.ink;
     ctx.beginPath();
-    ctx.arc(center.x - size * 0.16, center.y - size * 0.05, eyeR, 0, Math.PI * 2);
-    ctx.arc(center.x + size * 0.16, center.y - size * 0.05, eyeR, 0, Math.PI * 2);
+    ctx.arc(center.x - eyeSpread, eyeY, eyeR, 0, Math.PI * 2);
+    ctx.arc(center.x + eyeSpread, eyeY, eyeR, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = COLORS.ink;
     ctx.lineWidth = Math.max(1.8, tokenLayout.slot * 0.032);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(center.x, center.y + size * 0.07, size * 0.13, 0.16 * Math.PI, 0.84 * Math.PI);
+    ctx.arc(center.x, smileY, size * 0.13, 0.16 * Math.PI, 0.84 * Math.PI);
     ctx.stroke();
-    ctx.restore();
   }
 
   private drawDice(
@@ -906,7 +1289,7 @@ export class BoardRenderer {
         scale = popScale(now, this.animStart, 240, this.reducedMotion);
       } else if (this.pulseDice.has(die.id)) {
         scale = pulseScale(now, this.animStart, 260, 0.15, this.reducedMotion);
-      } else if (this.prevValues.get(`die-${die.id}`) !== die.value) {
+      } else if (this.prevValues.get(`die-${die.id}`) !== die.level * 10000 + die.hp) {
         scale = pulseScale(now, this.animStart, 220, 0.09, this.reducedMotion);
       }
 
@@ -927,7 +1310,24 @@ export class BoardRenderer {
         scale += 0.08 * hop;
       }
 
-      this.drawDie(ctx, center.x + offsetX, center.y + offsetY, die.value, tokenLayout, scale, isDragged);
+      const idle = idleSquish(
+        now,
+        IDLE_ANIM.die.period,
+        idlePhaseOffset(die.id, IDLE_ANIM.die.period),
+        IDLE_ANIM.die.amount,
+        this.reducedMotion,
+      );
+      this.drawDie(
+        ctx,
+        center.x + offsetX,
+        center.y + offsetY,
+        die.level,
+        die.hp,
+        tokenLayout,
+        scale,
+        isDragged,
+        idle,
+      );
 
       if (drag && drag.mergeTargets.some((target) => isSamePos(target, die.pos))) {
         this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.sunny, isHoveredTarget(die.pos));
@@ -936,72 +1336,48 @@ export class BoardRenderer {
 
     if (drag) {
       for (const target of drag.moveTargets) {
-        if (this.hasMergeTargetInDirection(drag, target)) {
-          continue;
-        }
         const center = cellCenter(target, layout);
         this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.sky, isHoveredTarget(target));
       }
       for (const target of drag.attackTargets) {
-        if (this.hasMergeTargetInDirection(drag, target)) {
-          continue;
-        }
         const center = cellCenter(target, layout);
-        this.drawTargetOutline(ctx, center.x, center.y, layout, now, COLORS.coralDark, isHoveredTarget(target));
+        const safe = drag.safeAttackTargets.some((candidate) => isSamePos(candidate, target));
+        this.drawTargetOutline(
+          ctx,
+          center.x,
+          center.y,
+          layout,
+          now,
+          safe ? COLORS.mint : COLORS.coralDark,
+          isHoveredTarget(target),
+        );
       }
     }
   }
 
-  private dragDirection(drag: DragVisual, layout: Layout): Pos | null {
+  private hoveredDragTarget(drag: DragVisual, layout: Layout): Pos | null {
     const magnitude = Math.hypot(drag.offsetX, drag.offsetY);
     const threshold = Math.max(14, layout.slot * 0.22);
     if (magnitude < threshold) {
       return null;
     }
-    return Math.abs(drag.offsetX) >= Math.abs(drag.offsetY)
-      ? { c: drag.offsetX > 0 ? 1 : -1, r: 0 }
-      : { c: 0, r: drag.offsetY > 0 ? 1 : -1 };
-  }
-
-  private isInDragDirection(from: Pos, direction: Pos, target: Pos): boolean {
-    if (direction.c !== 0) {
-      return target.r === from.r && Math.sign(target.c - from.c) === direction.c;
+    const targets = [...drag.mergeTargets, ...drag.moveTargets, ...drag.attackTargets];
+    let best: Pos | null = null;
+    let bestScore = 0.55;
+    for (const target of targets) {
+      const dc = target.c - drag.from.c;
+      const dr = target.r - drag.from.r;
+      const distance = Math.hypot(dc, dr);
+      if (distance < 1) {
+        continue;
+      }
+      const score = (dc * drag.offsetX + dr * drag.offsetY) / (distance * magnitude);
+      if (score > bestScore) {
+        bestScore = score;
+        best = target;
+      }
     }
-    return target.c === from.c && Math.sign(target.r - from.r) === direction.r;
-  }
-
-  private hasMergeTargetInDirection(drag: DragVisual, target: Pos): boolean {
-    const direction: Pos = {
-      c: Math.sign(target.c - drag.from.c),
-      r: Math.sign(target.r - drag.from.r),
-    };
-    return drag.mergeTargets.some((mergeTarget) =>
-      this.isInDragDirection(drag.from, direction, mergeTarget),
-    );
-  }
-
-  private hoveredDragTarget(drag: DragVisual, layout: Layout): Pos | null {
-    const direction = this.dragDirection(drag, layout);
-    if (!direction) {
-      return null;
-    }
-    const mergeTarget = drag.mergeTargets.find((target) =>
-      this.isInDragDirection(drag.from, direction, target),
-    );
-    if (mergeTarget) {
-      return mergeTarget;
-    }
-    const moveTarget = drag.moveTargets.find((target) =>
-      this.isInDragDirection(drag.from, direction, target),
-    );
-    if (moveTarget) {
-      return moveTarget;
-    }
-    const adjacent: Pos = { c: drag.from.c + direction.c, r: drag.from.r + direction.r };
-    if (drag.attackTargets.some((target) => isSamePos(target, adjacent))) {
-      return adjacent;
-    }
-    return null;
+    return best;
   }
 
   private drawTargetOutline(
@@ -1039,10 +1415,12 @@ export class BoardRenderer {
     ctx: CanvasRenderingContext2D,
     cx: number,
     cy: number,
-    value: number,
+    level: number,
+    hp: number,
     layout: Layout,
     scale: number,
     lifted: boolean,
+    idle: IdleSquish,
   ): void {
     const base = (layout.slot - layout.gap) * 0.88 * scale;
     const half = base / 2;
@@ -1057,33 +1435,59 @@ export class BoardRenderer {
       ctx.restore();
     }
 
+    const bottomY = cy + half;
+    const liftPx = idle.lift * IDLE_ANIM.die.lift * base;
+    ctx.save();
+    ctx.translate(cx, bottomY - liftPx);
+    ctx.scale(idle.scaleX, idle.scaleY);
+    ctx.translate(-cx, -bottomY);
+
     roundedRectPath(ctx, cx - half, cy - half, base, base, radius);
-    ctx.fillStyle = value <= 6 ? COLORS.dice : value <= 12 ? COLORS.diceTier2 : COLORS.diceTier3;
+    ctx.fillStyle = level <= 6 ? COLORS.dice : level <= 12 ? COLORS.diceTier2 : COLORS.diceTier3;
     ctx.fill();
     ctx.strokeStyle = COLORS.ink;
     ctx.lineWidth = Math.max(2, layout.slot * 0.05);
     ctx.stroke();
 
-    if (value <= 6) {
-      const pips = PIP_LAYOUTS[value];
+    if (level <= 6) {
+      const pips = PIP_LAYOUTS[level];
       if (pips) {
         const spread = base * 0.255;
         const pipRadius = Math.max(1.8, base * 0.075);
         ctx.fillStyle = COLORS.ink;
-        for (const [px, py] of pips) {
+        for (let index = 0; index < pips.length; index += 1) {
+          const pip = pips[index];
+          if (!pip) {
+            continue;
+          }
+          ctx.globalAlpha = index < hp ? 1 : 0.2;
           ctx.beginPath();
-          ctx.arc(cx + px * spread, cy + py * spread, pipRadius, 0, Math.PI * 2);
+          ctx.arc(cx + pip[0] * spread, cy + pip[1] * spread, pipRadius, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.globalAlpha = 1;
       }
-      return;
+    } else {
+      const digits = String(level).length;
+      const fontSize = base * (digits >= 3 ? 0.34 : digits === 2 ? 0.4 : 0.46);
+      ctx.fillStyle = COLORS.ink;
+      ctx.font = `600 ${fontSize}px ${FONT}`;
+      fillInkCentered(ctx, String(level), cx, cy - base * 0.03);
+      const ratio = Math.max(0, Math.min(1, hp / level));
+      const barWidth = base * 0.54;
+      const barHeight = Math.max(2.5, base * 0.075);
+      const barX = cx - barWidth / 2;
+      const barY = cy + half * 0.58;
+      roundedRectPath(ctx, barX, barY, barWidth, barHeight, barHeight / 2);
+      ctx.fillStyle = 'rgba(36, 50, 74, 0.16)';
+      ctx.fill();
+      if (ratio > 0) {
+        roundedRectPath(ctx, barX, barY, Math.max(barHeight, barWidth * ratio), barHeight, barHeight / 2);
+        ctx.fillStyle = COLORS.mint;
+        ctx.fill();
+      }
     }
-
-    const digits = String(value).length;
-    const fontSize = base * (digits >= 3 ? 0.34 : digits === 2 ? 0.4 : 0.46);
-    ctx.fillStyle = COLORS.ink;
-    ctx.font = `600 ${fontSize}px ${FONT}`;
-    fillInkCentered(ctx, String(value), cx, cy);
+    ctx.restore();
   }
 
   private drawEnemies(
@@ -1119,12 +1523,41 @@ export class BoardRenderer {
         } else {
           scale = popScale(now, this.animStart, 280, this.reducedMotion);
         }
-      } else if (this.prevValues.get(`enemy-${enemy.id}`) !== enemy.value) {
+      } else if (this.prevValues.get(`enemy-${enemy.id}`) !== enemy.attack * 10000 + enemy.hp) {
         scale = pulseScale(now, this.animStart, 240, 0.12, this.reducedMotion);
       }
 
-      this.drawEnemyBody(ctx, center.x, center.y, enemy.kind, enemy.value, tokenLayout, scale);
+      const idleConfig = IDLE_ANIM[enemy.kind];
+      const idle = idleSquish(
+        now,
+        idleConfig.period,
+        idlePhaseOffset(enemy.id, idleConfig.period),
+        idleConfig.amount,
+        this.reducedMotion,
+      );
       const intent = intentById.get(enemy.id);
+      const target = intent ? getEnemyIntentTarget(state, intent) : null;
+      const gazeTarget =
+        target ??
+        (intent?.plan && (intent.plan.kind === 'shoot' || intent.plan.kind === 'launch')
+          ? addPos(enemy.pos, intent.plan.dir)
+          : null);
+      const gaze = intentGazeDirection(enemy.pos, gazeTarget);
+      const attacking = isAttackIntent(state, intent, target);
+      this.drawEnemyBody(
+        ctx,
+        center.x,
+        center.y,
+        enemy.kind,
+        enemy.attack,
+        enemy.hp,
+        enemy.maxHp,
+        tokenLayout,
+        scale,
+        idle,
+        gaze,
+        attacking,
+      );
       const urgent = enemy.countdown === 1 || intent?.actsNextAction === true;
       this.drawCountdownChip(ctx, center.x, center.y, enemy.countdown, tokenLayout, now, urgent);
     }
@@ -1135,23 +1568,37 @@ export class BoardRenderer {
     cx: number,
     cy: number,
     kind: EnemyKind,
-    value: number,
+    attack: number,
+    hp: number,
+    maxHp: number,
     layout: Layout,
     scale: number,
+    idle: IdleSquish,
+    gaze: GazeDirection,
+    attacking: boolean,
   ): void {
     const look = ENEMY_LOOKS[kind];
     const tile = layout.slot - layout.gap;
-    const sizeFactor = kind === 'brute' ? 0.84 : kind === 'runner' ? 0.72 : 0.78;
+    const sizeFactor =
+      kind === 'brute' ? 0.84 : kind === 'runner' ? 0.72 : kind === 'launcher' ? 0.8 : 0.78;
     const baseSize = tile * sizeFactor * scale;
     const bodyCx = cx;
     const bodyCy = cy - tile * 0.035;
     const stroke = Math.max(2, layout.slot * 0.048);
+    const bodyBottom =
+      bodyCy + baseSize * (kind === 'runner' ? 0.46 : kind === 'brute' ? 0.43 : 0.42);
+    const liftPx = idle.lift * IDLE_ANIM[kind].lift * baseSize;
 
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.strokeStyle = COLORS.ink;
     ctx.lineWidth = stroke;
     ctx.fillStyle = look.fill;
+
+    ctx.save();
+    ctx.translate(bodyCx, bodyBottom - liftPx);
+    ctx.scale(idle.scaleX, idle.scaleY);
+    ctx.translate(-bodyCx, -bodyBottom);
 
     if (kind === 'brute') {
       const earR = baseSize * 0.11;
@@ -1169,46 +1616,138 @@ export class BoardRenderer {
       ctx.ellipse(bodyCx, bodyCy, baseSize * 0.36, baseSize * 0.46, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    } else if (kind === 'dasher') {
+      ctx.beginPath();
+      ctx.moveTo(bodyCx, bodyCy - baseSize * 0.45);
+      ctx.quadraticCurveTo(bodyCx + baseSize * 0.43, bodyCy, bodyCx, bodyCy + baseSize * 0.4);
+      ctx.quadraticCurveTo(bodyCx - baseSize * 0.43, bodyCy, bodyCx, bodyCy - baseSize * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'striker') {
+      const r = baseSize * 0.44;
+      ctx.beginPath();
+      ctx.moveTo(bodyCx, bodyCy - r);
+      ctx.lineTo(bodyCx + r * 0.9, bodyCy);
+      ctx.lineTo(bodyCx, bodyCy + r);
+      ctx.lineTo(bodyCx - r * 0.9, bodyCy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'gunner' || kind === 'launcher') {
+      const half = baseSize * 0.37;
+      roundedRectPath(ctx, bodyCx - half, bodyCy - half, half * 2, half * 2, half * 0.6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.fillStyle = look.dark;
+      ctx.strokeStyle = COLORS.ink;
+      if (kind === 'gunner') {
+        roundedRectPath(
+          ctx,
+          bodyCx + baseSize * 0.24,
+          bodyCy - baseSize * 0.1,
+          baseSize * 0.3,
+          baseSize * 0.2,
+          baseSize * 0.06,
+        );
+      } else {
+        ctx.beginPath();
+        ctx.arc(bodyCx + baseSize * 0.2, bodyCy - baseSize * 0.25, baseSize * 0.14, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'torch') {
+      ctx.beginPath();
+      ctx.arc(bodyCx, bodyCy, baseSize * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.fillStyle = COLORS.fire;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.4, stroke * 0.65);
+      ctx.beginPath();
+      ctx.moveTo(bodyCx, bodyCy - baseSize * 0.58);
+      ctx.quadraticCurveTo(bodyCx + baseSize * 0.14, bodyCy - baseSize * 0.42, bodyCx, bodyCy - baseSize * 0.3);
+      ctx.quadraticCurveTo(bodyCx - baseSize * 0.14, bodyCy - baseSize * 0.42, bodyCx, bodyCy - baseSize * 0.58);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'toxic') {
+      ctx.beginPath();
+      ctx.arc(bodyCx, bodyCy, baseSize * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.fillStyle = COLORS.poison;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.2, stroke * 0.55);
+      ctx.beginPath();
+      ctx.arc(bodyCx + baseSize * 0.28, bodyCy - baseSize * 0.32, baseSize * 0.1, 0, Math.PI * 2);
+      ctx.arc(bodyCx + baseSize * 0.4, bodyCy - baseSize * 0.14, baseSize * 0.065, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     } else {
       ctx.beginPath();
       ctx.arc(bodyCx, bodyCy, baseSize * 0.42, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
+    ctx.restore();
 
     const eyeR = Math.max(1.5, baseSize * 0.1);
     const pupilR = Math.max(0.9, baseSize * 0.045);
+    const anchorY = bodyBottom - liftPx;
+    const eyeSpread = baseSize * 0.16 * idle.scaleX;
+    const leftEyeX = bodyCx - eyeSpread;
+    const rightEyeX = bodyCx + eyeSpread;
+    const eyeY = anchorY + (bodyCy - baseSize * 0.05 - bodyBottom) * idle.scaleY;
+    const pupilTravel =
+      Math.max(0, eyeR - pupilR - Math.max(0.5, baseSize * 0.012)) * 0.8;
+    const pupilOffsetX = gaze.x * pupilTravel;
+    const pupilOffsetY = gaze.y * pupilTravel;
+    const leftPupilX = leftEyeX + pupilOffsetX;
+    const rightPupilX = rightEyeX + pupilOffsetX;
+    const pupilY = eyeY + pupilOffsetY;
+
     ctx.fillStyle = COLORS.white;
     ctx.beginPath();
-    ctx.arc(bodyCx - baseSize * 0.16, bodyCy - baseSize * 0.05, eyeR, 0, Math.PI * 2);
-    ctx.arc(bodyCx + baseSize * 0.16, bodyCy - baseSize * 0.05, eyeR, 0, Math.PI * 2);
+    ctx.arc(leftEyeX, eyeY, eyeR, 0, Math.PI * 2);
+    ctx.arc(rightEyeX, eyeY, eyeR, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = COLORS.ink;
     ctx.beginPath();
-    ctx.arc(bodyCx - baseSize * 0.16, bodyCy - baseSize * 0.03, pupilR, 0, Math.PI * 2);
-    ctx.arc(bodyCx + baseSize * 0.16, bodyCy - baseSize * 0.03, pupilR, 0, Math.PI * 2);
+    ctx.arc(leftPupilX, pupilY, pupilR, 0, Math.PI * 2);
+    ctx.arc(rightPupilX, pupilY, pupilR, 0, Math.PI * 2);
     ctx.fill();
 
-    const eyeY = bodyCy - baseSize * 0.05;
-    const leftEyeX = bodyCx - baseSize * 0.16;
-    const rightEyeX = bodyCx + baseSize * 0.16;
     ctx.strokeStyle = COLORS.ink;
     ctx.lineWidth = Math.max(1.8, baseSize * 0.072);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(leftEyeX - eyeR * 0.95, eyeY - eyeR * 1.6);
-    ctx.lineTo(leftEyeX + eyeR * 0.9, eyeY - eyeR * 0.95);
-    ctx.moveTo(rightEyeX + eyeR * 0.95, eyeY - eyeR * 1.6);
-    ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.95);
+    if (attacking) {
+      ctx.moveTo(leftEyeX - eyeR * 1.0, eyeY - eyeR * 1.85);
+      ctx.lineTo(leftEyeX + eyeR * 0.9, eyeY - eyeR * 0.8);
+      ctx.moveTo(rightEyeX + eyeR * 1.0, eyeY - eyeR * 1.85);
+      ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.8);
+    } else {
+      ctx.moveTo(leftEyeX - eyeR * 0.95, eyeY - eyeR * 1.5);
+      ctx.lineTo(leftEyeX + eyeR * 0.85, eyeY - eyeR * 1.15);
+      ctx.moveTo(rightEyeX + eyeR * 0.95, eyeY - eyeR * 1.5);
+      ctx.lineTo(rightEyeX - eyeR * 0.85, eyeY - eyeR * 1.15);
+    }
     ctx.stroke();
 
-    const valueText = String(value);
+    const attackText = String(attack);
     const badgeH = baseSize * 0.34;
     const iconH = badgeH * 0.68;
     const iconW = badgeH * 0.58;
     const badgeFont = Math.max(9, badgeH * 0.68);
     ctx.font = `600 ${badgeFont}px ${FONT}`;
-    const textWidth = ctx.measureText(valueText).width;
+    const textWidth = ctx.measureText(attackText).width;
     const padX = badgeH * 0.36;
     const iconGap = badgeH * 0.24;
     const badgeW = Math.max(baseSize * 0.44, padX * 2 + iconW + iconGap + textWidth);
@@ -1260,9 +1799,37 @@ export class BoardRenderer {
     ctx.fillStyle = COLORS.ink;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const badgeText = textInkOffset(ctx, valueText);
+    const badgeText = textInkOffset(ctx, attackText);
     const badgeTextCx = badgeX + padX + iconW + iconGap + textWidth / 2;
-    ctx.fillText(valueText, badgeTextCx + badgeText.dx, badgeY + badgeH / 2 + badgeText.dy);
+    ctx.fillText(attackText, badgeTextCx + badgeText.dx, badgeY + badgeH / 2 + badgeText.dy);
+
+    const hpBarHeight = Math.max(4, tile * 0.065);
+    const hpBarWidth = badgeW;
+    const hpBarX = badgeX;
+    const hpBarY = badgeY - hpBarHeight - Math.max(1.5, tile * 0.025);
+    roundedRectPath(ctx, hpBarX, hpBarY, hpBarWidth, hpBarHeight, hpBarHeight / 2);
+    ctx.fillStyle = COLORS.card;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.ink;
+    ctx.lineWidth = Math.max(1.1, layout.slot * 0.022);
+    ctx.stroke();
+    const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
+    if (ratio > 0) {
+      const innerPad = Math.max(1, layout.slot * 0.012);
+      const innerWidth = Math.max(0, (hpBarWidth - innerPad * 2) * ratio);
+      if (innerWidth > 0.5) {
+        roundedRectPath(
+          ctx,
+          hpBarX + innerPad,
+          hpBarY + innerPad,
+          Math.max(innerWidth, hpBarHeight - innerPad * 2),
+          hpBarHeight - innerPad * 2,
+          (hpBarHeight - innerPad * 2) / 2,
+        );
+        ctx.fillStyle = COLORS.mint;
+        ctx.fill();
+      }
+    }
     ctx.restore();
   }
 
@@ -1346,9 +1913,22 @@ export class BoardRenderer {
       ctx.globalAlpha = Math.max(0, 1 - easeOutCubic(p));
       const scale = 1 - 0.3 * p;
       if (ghost.kind === 'die') {
-        this.drawDie(ctx, x, y, ghost.value, ghostLayout, scale, false);
+        this.drawDie(ctx, x, y, ghost.level, ghost.hp, ghostLayout, scale, false, IDLE_NEUTRAL);
       } else {
-        this.drawEnemyBody(ctx, x, y, ghost.enemyKind, ghost.value, ghostLayout, scale);
+        this.drawEnemyBody(
+          ctx,
+          x,
+          y,
+          ghost.enemyKind,
+          ghost.attack,
+          ghost.hp,
+          ghost.maxHp,
+          ghostLayout,
+          scale,
+          IDLE_NEUTRAL,
+          NEUTRAL_GAZE,
+          false,
+        );
       }
       ctx.restore();
     }

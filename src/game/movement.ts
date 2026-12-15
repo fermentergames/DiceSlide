@@ -1,5 +1,7 @@
-import { NEIGHBOR_ORDER, findDieAt, findEnemyAt, isAdjacent, isInBounds, isSamePos } from './grid';
+import { BALANCE } from './balance';
+import { NEIGHBOR_ORDER, findDieAt, findEnemyAt, isAdjacent, isInBounds, isSamePos, keyOf } from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
+import { getDieAbilities } from './upgrades';
 
 export function findMovableDie(state: GameState, from: Pos): PlayerDie | null {
   if (state.phase !== 'playing' || state.pendingRoll !== null) {
@@ -8,19 +10,29 @@ export function findMovableDie(state: GameState, from: Pos): PlayerDie | null {
   return findDieAt(state.dice, from) ?? null;
 }
 
+function hasProjectileAt(state: GameState, pos: Pos): boolean {
+  return state.projectiles.some((projectile) => isSamePos(projectile.pos, pos));
+}
+
 /**
- * Legal when a player die moves one orthogonal step into an empty, non-Core
- * cell, or jumps two cells in a straight line over an adjacent die into an
- * empty landing cell.
+ * Legal when a die moves one orthogonal step into an empty, non-Core cell.
+ * Higher tiers may jump two cells over an adjacent die or the Core (level 2+)
+ * or stride two cells through a clear intermediate cell (level 8+).
  */
 export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
-  if (!findMovableDie(state, from)) {
+  const die = findMovableDie(state, from);
+  if (!die) {
     return false;
   }
   if (isSamePos(from, to) || !isInBounds(state.grid, to)) {
     return false;
   }
-  if (isSamePos(to, state.core.pos) || findDieAt(state.dice, to) || findEnemyAt(state.enemies, to)) {
+  if (
+    isSamePos(to, state.core.pos) ||
+    findDieAt(state.dice, to) ||
+    findEnemyAt(state.enemies, to) ||
+    hasProjectileAt(state, to)
+  ) {
     return false;
   }
   if (isAdjacent(from, to)) {
@@ -31,11 +43,18 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   if (Math.abs(dc) + Math.abs(dr) !== 2 || (dc !== 0 && dr !== 0)) {
     return false;
   }
+  const abilities = getDieAbilities(die.level);
   const mid = { c: from.c + Math.sign(dc), r: from.r + Math.sign(dr) };
-  return findDieAt(state.dice, mid) !== undefined;
+  if (findDieAt(state.dice, mid) || isSamePos(mid, state.core.pos)) {
+    return abilities.jump;
+  }
+  if (!abilities.stride || BALANCE.strideDistance < 2) {
+    return false;
+  }
+  return !findEnemyAt(state.enemies, mid) && !hasProjectileAt(state, mid);
 }
 
-/** Adjacent empty cell in a direction, or the landing cell past an adjacent die. */
+/** Adjacent empty cell in a direction, or the jump landing past an adjacent die or the Core. */
 export function findMoveTargetInDirection(
   state: GameState,
   from: Pos,
@@ -50,24 +69,33 @@ export function findMoveTargetInDirection(
   if (canMoveDie(state, from, adjacent)) {
     return adjacent;
   }
-  if (!findDieAt(state.dice, adjacent)) {
+  if (!findDieAt(state.dice, adjacent) && !isSamePos(adjacent, state.core.pos)) {
     return null;
   }
   const landing = { c: from.c + dc * 2, r: from.r + dr * 2 };
   return canMoveDie(state, from, landing) ? landing : null;
 }
 
-/** Empty orthogonal neighbors plus legal jump landings over adjacent dice. */
+/** Empty adjacent cells plus legal jump and stride landings. */
 export function getValidMoveTargets(state: GameState, from: Pos): Pos[] {
   if (!findMovableDie(state, from)) {
     return [];
   }
   const targets: Pos[] = [];
-  for (const direction of NEIGHBOR_ORDER) {
-    const target = findMoveTargetInDirection(state, from, direction);
-    if (target) {
-      targets.push(target);
+  const seen = new Set<string>();
+  const add = (pos: Pos): void => {
+    const key = keyOf(pos);
+    if (seen.has(key) || !canMoveDie(state, from, pos)) {
+      return;
     }
+    seen.add(key);
+    targets.push(pos);
+  };
+  for (const direction of NEIGHBOR_ORDER) {
+    const dc = Math.sign(direction.c);
+    const dr = Math.sign(direction.r);
+    add({ c: from.c + dc, r: from.r + dr });
+    add({ c: from.c + dc * 2, r: from.r + dr * 2 });
   }
   return targets;
 }

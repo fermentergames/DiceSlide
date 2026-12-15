@@ -1,44 +1,296 @@
-import { findDieAt, findEnemyAt, getNeighbors, isAdjacent, isInBounds, isSamePos } from './grid';
-import type { GameState, Pos } from './types';
+import { BALANCE, COMBAT_TUNING } from './balance';
+import {
+  findDieAt,
+  findEnemyAt,
+  isAdjacent,
+  isDiagonalAdjacent,
+  isSamePos,
+  rayCells,
+} from './grid';
+import type { Enemy, GameState, PlayerDie, Pos } from './types';
+import { getDieAbilities } from './upgrades';
 
-export interface AttackPair {
-  dieId: number;
-  diePos: Pos;
+export interface PierceTargetPreview {
   enemyId: number;
   enemyPos: Pos;
+  enemyAttack: number;
+  enemyHpBefore: number;
+  enemyHpAfter: number;
+  returnDamage: number;
+  enemyRemoved: boolean;
 }
 
-/** Legal when a player die swipes one orthogonal step into an enemy's cell. */
-export function findAttackPair(state: GameState, from: Pos, to: Pos): AttackPair | null {
+export interface SingleAttackPreview {
+  kind: 'melee' | 'diagonal';
+  enemyId: number;
+  enemyPos: Pos;
+  enemyAttack: number;
+  enemyHpBefore: number;
+  enemyHpAfter: number;
+  dieAttack: number;
+  returnDamage: number;
+  dieHpAfter: number;
+  safeWindow: boolean;
+  enemyRemoved: boolean;
+  dieRemoved: boolean;
+  dieAdvances: boolean;
+}
+
+export interface PierceAttackPreview {
+  kind: 'pierce';
+  dir: Pos;
+  targets: PierceTargetPreview[];
+  totalReturnDamage: number;
+  dieAttack: number;
+  dieHpAfter: number;
+  dieRemoved: boolean;
+}
+
+export type AttackPreview = SingleAttackPreview | PierceAttackPreview;
+
+export interface LineTarget {
+  pos: Pos;
+  target: 'die' | 'core';
+}
+
+export interface AttackTargetStatus {
+  pos: Pos;
+  safe: boolean;
+  lethal: boolean;
+  preview: AttackPreview;
+}
+
+export function getIncomingDamage(die: PlayerDie, raw: number): number {
+  return Math.max(0, raw - getDieAbilities(die.level).armor);
+}
+
+/** True when the enemy kills the die in one exchange and survives the counterattack. */
+export function canEnemyBeatDie(enemy: Pick<Enemy, 'attack' | 'hp'>, die: PlayerDie): boolean {
+  return getIncomingDamage(die, enemy.attack) >= die.hp && die.level < enemy.hp;
+}
+
+export function isEnemyDueThisTurn(enemy: Pick<Enemy, 'countdown'>): boolean {
+  return enemy.countdown <= 1;
+}
+
+function enemyReturnDamage(enemy: Enemy, die: PlayerDie): number {
+  if (COMBAT_TUNING.safeWindow && !isEnemyDueThisTurn(enemy)) {
+    return 0;
+  }
+  return getIncomingDamage(die, enemy.attack);
+}
+
+function pierceDirection(from: Pos, to: Pos): Pos | null {
+  const dc = to.c - from.c;
+  const dr = to.r - from.r;
+  if (dc !== 0 && dr !== 0) {
+    return null;
+  }
+  const distance = Math.abs(dc) + Math.abs(dr);
+  if (distance < 1 || distance > BALANCE.pierceLength) {
+    return null;
+  }
+  return { c: Math.sign(dc), r: Math.sign(dr) };
+}
+
+function targetInCardinalRange(from: Pos, to: Pos, range: number): boolean {
+  const dc = to.c - from.c;
+  const dr = to.r - from.r;
+  if (dc !== 0 && dr !== 0) {
+    return false;
+  }
+  const distance = Math.abs(dc) + Math.abs(dr);
+  return distance >= 1 && distance <= range;
+}
+
+/**
+ * Pure preview of a player-initiated attack. Handles adjacent melee, unlocked
+ * diagonal strikes, and unlocked piercing line attacks. Returns null if the
+ * attack is not legal.
+ */
+export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): AttackPreview | null {
   if (state.phase !== 'playing' || state.pendingRoll !== null) {
     return null;
   }
-  if (isSamePos(from, to) || !isAdjacent(from, to)) {
-    return null;
-  }
-  if (!isInBounds(state.grid, to)) {
-    return null;
-  }
   const die = findDieAt(state.dice, from);
-  const enemy = findEnemyAt(state.enemies, to);
-  if (!die || !enemy) {
+  if (!die || isSamePos(from, to)) {
     return null;
   }
+  const abilities = getDieAbilities(die.level);
+  const dieAttack = die.level + COMBAT_TUNING.initiativeBonus;
+
+  if (abilities.pierce) {
+    const dir = pierceDirection(from, to);
+    if (dir) {
+      const enemies: Enemy[] = [];
+      for (const cell of rayCells(state.grid, from, dir, BALANCE.pierceLength)) {
+        const enemy = findEnemyAt(state.enemies, cell);
+        if (enemy) {
+          enemies.push(enemy);
+        }
+      }
+      if (enemies.length === 0) {
+        return null;
+      }
+      const targets = enemies.map((enemy): PierceTargetPreview => {
+        const enemyHpAfter = Math.max(0, enemy.hp - dieAttack);
+        return {
+          enemyId: enemy.id,
+          enemyPos: { ...enemy.pos },
+          enemyAttack: enemy.attack,
+          enemyHpBefore: enemy.hp,
+          enemyHpAfter,
+          returnDamage: enemyReturnDamage(enemy, die),
+          enemyRemoved: enemyHpAfter <= 0,
+        };
+      });
+      const totalReturnDamage = targets.reduce((total, target) => total + target.returnDamage, 0);
+      const dieHpAfter = Math.max(0, die.hp - totalReturnDamage);
+      return {
+        kind: 'pierce',
+        dir,
+        targets,
+        totalReturnDamage,
+        dieAttack,
+        dieHpAfter,
+        dieRemoved: dieHpAfter <= 0,
+      };
+    }
+  }
+
+  const diagonal = isDiagonalAdjacent(from, to);
+  if (diagonal) {
+    if (!abilities.diagonal) {
+      return null;
+    }
+  } else if (!isAdjacent(from, to)) {
+    return null;
+  }
+  const enemy = findEnemyAt(state.enemies, to);
+  if (!enemy) {
+    return null;
+  }
+  const enemyHpAfter = Math.max(0, enemy.hp - dieAttack);
+  const returnDamage = enemyReturnDamage(enemy, die);
+  const dieHpAfter = Math.max(0, die.hp - returnDamage);
+  const enemyRemoved = enemyHpAfter <= 0;
   return {
-    dieId: die.id,
-    diePos: { ...die.pos },
+    kind: diagonal ? 'diagonal' : 'melee',
     enemyId: enemy.id,
     enemyPos: { ...enemy.pos },
+    enemyAttack: enemy.attack,
+    enemyHpBefore: enemy.hp,
+    enemyHpAfter,
+    dieAttack,
+    returnDamage,
+    dieHpAfter,
+    safeWindow: COMBAT_TUNING.safeWindow && !isEnemyDueThisTurn(enemy),
+    enemyRemoved,
+    dieRemoved: dieHpAfter <= 0,
+    dieAdvances: enemyRemoved && dieHpAfter > 0,
   };
 }
 
-/** Adjacent enemy cells a die at `from` can attack. */
+/** Nearest legal enemy target along a swipe direction. */
+export function findAttackTargetInDirection(
+  state: GameState,
+  from: Pos,
+  direction: Pos,
+): Pos | null {
+  if (state.phase !== 'playing' || state.pendingRoll !== null) {
+    return null;
+  }
+  const die = findDieAt(state.dice, from);
+  if (!die) {
+    return null;
+  }
+  const dc = Math.sign(direction.c);
+  const dr = Math.sign(direction.r);
+  if (dc === 0 && dr === 0) {
+    return null;
+  }
+  const abilities = getDieAbilities(die.level);
+  if (dc !== 0 && dr !== 0) {
+    if (!abilities.diagonal) {
+      return null;
+    }
+    const target = { c: from.c + dc, r: from.r + dr };
+    return findEnemyAt(state.enemies, target) ? target : null;
+  }
+  const limit = abilities.pierce ? BALANCE.pierceLength : 1;
+  for (const cell of rayCells(state.grid, from, { c: dc, r: dr }, limit)) {
+    if (findEnemyAt(state.enemies, cell)) {
+      return cell;
+    }
+  }
+  return null;
+}
+
+/** Enemy cells a die at `from` can attack, including unlocked diagonal and pierce targets. */
 export function getValidAttackTargets(state: GameState, from: Pos): Pos[] {
   if (state.phase !== 'playing' || state.pendingRoll !== null) {
     return [];
   }
-  if (!findDieAt(state.dice, from)) {
+  const die = findDieAt(state.dice, from);
+  if (!die) {
     return [];
   }
-  return getNeighbors(state.grid, from).filter((to) => findAttackPair(state, from, to) !== null);
+  const abilities = getDieAbilities(die.level);
+  return state.enemies
+    .filter((enemy) => {
+      if (isAdjacent(die.pos, enemy.pos)) {
+        return true;
+      }
+      if (abilities.diagonal && isDiagonalAdjacent(die.pos, enemy.pos)) {
+        return true;
+      }
+      return abilities.pierce && targetInCardinalRange(die.pos, enemy.pos, BALANCE.pierceLength);
+    })
+    .map((enemy) => ({ ...enemy.pos }));
+}
+
+export function getAttackTargetStatuses(state: GameState, from: Pos): AttackTargetStatus[] {
+  const statuses: AttackTargetStatus[] = [];
+  for (const pos of getValidAttackTargets(state, from)) {
+    const preview = previewPlayerAttack(state, from, pos);
+    if (!preview) {
+      continue;
+    }
+    const safe =
+      preview.kind === 'pierce'
+        ? preview.targets.every((target) => target.returnDamage === 0)
+        : preview.returnDamage === 0;
+    const lethal =
+      preview.kind === 'pierce'
+        ? preview.targets.every((target) => target.enemyRemoved)
+        : preview.enemyRemoved;
+    statuses.push({ pos, safe, lethal, preview });
+  }
+  return statuses;
+}
+
+/**
+ * First die or the Core along a straight cardinal ray. Enemies and hazards do
+ * not block the ray; this is shared by gunner shots and projectile launches.
+ */
+export function findLineTarget(
+  state: GameState,
+  from: Pos,
+  dir: Pos,
+  maxSteps = Infinity,
+): LineTarget | null {
+  const dc = Math.sign(dir.c);
+  const dr = Math.sign(dir.r);
+  if ((dc === 0 && dr === 0) || (dc !== 0 && dr !== 0)) {
+    return null;
+  }
+  for (const cell of rayCells(state.grid, from, { c: dc, r: dr }, maxSteps)) {
+    if (isSamePos(cell, state.core.pos)) {
+      return { pos: cell, target: 'core' };
+    }
+    if (findDieAt(state.dice, cell)) {
+      return { pos: cell, target: 'die' };
+    }
+  }
+  return null;
 }
