@@ -328,7 +328,7 @@ describe('targeted swipe-merge', () => {
   });
 });
 
-describe('one-step movement', () => {
+describe('movement and jumping', () => {
   it('moves a die into an empty neighbor, earns energy, and ticks the clock', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 4 }, 3)],
@@ -371,7 +371,7 @@ describe('one-step movement', () => {
       [{ c: 2, r: 4 }, { c: 1, r: 4 }, 'occupied by an enemy'],
       [{ c: 2, r: 4 }, { c: 2, r: 5 }, 'the Core cell'],
       [{ c: 2, r: 4 }, { c: 3, r: 3 }, 'diagonal'],
-      [{ c: 2, r: 4 }, { c: 2, r: 2 }, 'more than one cell away'],
+      [{ c: 2, r: 4 }, { c: 2, r: 2 }, 'two cells with no adjacent die to jump'],
       [{ c: 0, r: 4 }, { c: -1, r: 4 }, 'out of bounds'],
       [{ c: 4, r: 5 }, { c: 4, r: 4 }, 'an empty source cell'],
     ];
@@ -394,12 +394,15 @@ describe('one-step movement', () => {
     ).toBe(false);
   });
 
-  it('lists only empty orthogonal non-Core neighbors as move targets', () => {
+  it('lists empty orthogonal neighbors and jump landings as move targets', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 4 }, 3), makeDie(2, { c: 3, r: 4 }, 3)],
       enemies: [makeEnemy(3, { c: 1, r: 4 }, 2, 2, 2)],
     });
-    expect(getValidMoveTargets(state, { c: 2, r: 4 })).toEqual([{ c: 2, r: 3 }]);
+    expect(getValidMoveTargets(state, { c: 2, r: 4 })).toEqual([
+      { c: 4, r: 4 },
+      { c: 2, r: 3 },
+    ]);
     expect(getValidMoveTargets(state, { c: 3, r: 4 })).toEqual([
       { c: 3, r: 5 },
       { c: 4, r: 4 },
@@ -411,6 +414,40 @@ describe('one-step movement', () => {
       pendingRoll: { value: 4 },
     });
     expect(getValidMoveTargets(pending, { c: 2, r: 4 })).toEqual([]);
+  });
+
+  it('jumps over an adjacent die into an empty landing cell in one turn', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3), makeDie(2, { c: 3, r: 4 }, 5)],
+      enemies: [idleEnemy()],
+    });
+    const result = dispatch(state, { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 4, r: 4 } });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toEqual([
+      { id: 1, pos: { c: 4, r: 4 }, value: 3 },
+      { id: 2, pos: { c: 3, r: 4 }, value: 5 },
+    ]);
+    expect(result.state.actionsTaken).toBe(1);
+    expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
+    expect(result.state.enemies[0]?.countdown).toBe(2);
+  });
+
+  it('rejects jumps with a blocked landing or without an adjacent die to jump', () => {
+    const dice = [makeDie(1, { c: 2, r: 4 }, 3), makeDie(2, { c: 3, r: 4 }, 5)];
+    const cases: GameState[] = [
+      makeState({ dice: [...structuredClone(dice), makeDie(3, { c: 4, r: 4 }, 2)] }),
+      makeState({ dice: structuredClone(dice), enemies: [makeEnemy(9, { c: 4, r: 4 }, 2, 2, 2)] }),
+      makeState({
+        dice: [makeDie(1, { c: 2, r: 4 }, 3)],
+        enemies: [makeEnemy(9, { c: 3, r: 4 }, 2, 2, 2)],
+      }),
+    ];
+    for (const state of cases) {
+      const result = dispatch(state, { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 4, r: 4 } });
+      expect(result.changed).toBe(false);
+      expect(result.state).toBe(state);
+      expect(result.state.actionsTaken).toBe(0);
+    }
   });
 });
 

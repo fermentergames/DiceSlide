@@ -29,8 +29,8 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 ## How to play
 
 - **Place:** The **Place** button previews the next die (values 1–3). Press it (costs 2 energy), then tap any highlighted mint cell to drop that die. Placing completes your turn. While placing, the button becomes **Cancel**; tapping it backs out, refunds the energy, and leaves the same die previewed.
-- **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the place zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 energy.
-- **Merge:** Drag/swipe a die in a cardinal direction toward an **equal** die anywhere in the same row or column. The nearest equal die in that direction is selected, even across empty spaces or other pieces; the destination die doubles in value (two 2s become a 4; two 6s become a 12) and the source cell empties. Swiping toward an unequal, diagonal, unaligned, or out-of-bounds target does nothing. A valid merge in a direction takes priority over moving or attacking in that direction.
+- **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the place zone). A die can also **jump over an adjacent die** in a straight line, landing in the empty cell directly beyond it (two cells from its start). You cannot land on the Core, an enemy, or another die. Moving or jumping costs one turn and earns 1 energy.
+- **Merge:** Drag/swipe a die in a cardinal direction toward an **equal** die anywhere in the same row or column. The nearest equal die in that direction is selected, even across empty spaces or other pieces; the destination die doubles in value (two 2s become a 4; two 6s become a 12) and the source cell empties. Swiping toward an unequal, diagonal, unaligned, or out-of-bounds target does nothing. A valid merge in a direction takes priority over moving, jumping, or attacking in that direction.
 - **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 energy.
 - **Wait:** Skip your turn to gain 1 energy.
 - **Energy:** Start at 4, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Energy is shown inside the Place button.
@@ -95,7 +95,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
   - [grid.ts](./src/game/grid.ts) — geometry, place-zone cells, Core placement, expansion transform.
   - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra for Core routes plus multi-goal hunter fields; deterministic next-step tie-breaks.
   - [merging.ts](./src/game/merging.ts) — row/column swipe-merge validation and nearest-target lookup.
-  - [movement.ts](./src/game/movement.ts) — one-step swipe moves and valid empty neighbors.
+  - [movement.ts](./src/game/movement.ts) — one-step swipe moves, jumps over adjacent dice, and valid move targets.
   - [combat.ts](./src/game/combat.ts) — player-initiated attack validation and adjacent enemy targets.
   - [supply.ts](./src/game/supply.ts) — next-die preview, placement validity, empty place-zone cells, energy gating.
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase intent previews.

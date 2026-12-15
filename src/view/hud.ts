@@ -262,7 +262,7 @@ export class Hud {
     const list = makeEl('ol', 'rules-list');
     list.append(
       ruleItem('Place:', `the button previews your next die (1–3). Press Place (${BALANCE.deployCost} energy), then tap a mint cell to drop it. Tap Cancel to back out and keep your energy.`),
-      ruleItem('Move, merge, attack:', 'swipe a die toward an equal die anywhere in the same row or column to merge (the destination doubles, so two 2s make a 4), or one cell into an empty cell to move, or one cell into an enemy to attack. Each costs one turn.'),
+      ruleItem('Move, merge, attack:', 'swipe a die toward an equal die anywhere in the same row or column to merge (the destination doubles, so two 2s make a 4), or one cell into an empty cell to move, or two cells over an adjacent die into the empty cell beyond it to jump, or one cell into an enemy to attack. Each costs one turn.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
       ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),
       ruleItem('Enemy AI:', 'Grunt and Brute enemies hunt the nearest dice they would strictly beat before heading for the Core. Runners stay focused on the Core. Each enemy locks its next step when it spawns and after it acts, so intent arrows stay fixed until that enemy acts.'),

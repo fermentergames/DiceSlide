@@ -918,6 +918,14 @@ export class BoardRenderer {
         offsetY = drag.offsetY;
         scale = Math.max(scale, 1.07);
       }
+      const jumped =
+        prevPos !== undefined &&
+        (Math.abs(die.pos.c - prevPos.c) > 1 || Math.abs(die.pos.r - prevPos.r) > 1);
+      if (jumped && !gridChanged && !this.reducedMotion) {
+        const hop = Math.sin(Math.PI * progressBetween(now, this.animStart, 200, false));
+        offsetY -= hop * layout.slot * 0.32;
+        scale += 0.08 * hop;
+      }
 
       this.drawDie(ctx, center.x + offsetX, center.y + offsetY, die.value, tokenLayout, scale, isDragged);
 
@@ -983,10 +991,13 @@ export class BoardRenderer {
     if (mergeTarget) {
       return mergeTarget;
     }
-    const adjacent: Pos = { c: drag.from.c + direction.c, r: drag.from.r + direction.r };
-    if (drag.moveTargets.some((target) => isSamePos(target, adjacent))) {
-      return adjacent;
+    const moveTarget = drag.moveTargets.find((target) =>
+      this.isInDragDirection(drag.from, direction, target),
+    );
+    if (moveTarget) {
+      return moveTarget;
     }
+    const adjacent: Pos = { c: drag.from.c + direction.c, r: drag.from.r + direction.r };
     if (drag.attackTargets.some((target) => isSamePos(target, adjacent))) {
       return adjacent;
     }

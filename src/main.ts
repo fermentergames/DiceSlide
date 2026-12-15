@@ -1,6 +1,7 @@
 import '@fontsource-variable/fredoka/index.css';
 import './styles.css';
 import { Sfx } from './audio/sfx';
+import { findMoveTargetInDirection } from './game/movement';
 import { findMergeTargetInDirection } from './game/merging';
 import { createInitialState, dispatch } from './game/rules';
 import type { GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
@@ -207,9 +208,15 @@ function handleSwipe(from: Pos, to: Pos): void {
   const prev = state;
   const direction: Pos = { c: to.c - from.c, r: to.r - from.r };
   const mergeTarget = findMergeTargetInDirection(state, from, direction);
-  let result: ReducerResult = mergeTarget
-    ? dispatch(state, { type: 'swipeMerge', from, to: mergeTarget })
-    : dispatch(state, { type: 'moveDie', from, to });
+  let result: ReducerResult;
+  if (mergeTarget) {
+    result = dispatch(state, { type: 'swipeMerge', from, to: mergeTarget });
+  } else {
+    const moveTarget = findMoveTargetInDirection(state, from, direction);
+    result = moveTarget
+      ? dispatch(state, { type: 'moveDie', from, to: moveTarget })
+      : dispatch(state, { type: 'attackEnemy', from, to });
+  }
   if (!result.changed) {
     result = dispatch(state, { type: 'attackEnemy', from, to });
   }
