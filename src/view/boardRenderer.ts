@@ -765,32 +765,36 @@ export class BoardRenderer {
       const breathe = intent.actsNextAction && !this.reducedMotion
         ? 0.9 + 0.1 * Math.sin(now / 150)
         : 1;
+      const lineWidth = Math.max(2.2, layout.slot * widthFactor);
+      const shaftHalf = lineWidth / 2;
+      const head = layout.slot * 0.115;
+      const headLength = head * Math.cos(0.55);
+      const headHalf = head * Math.sin(0.55);
+      const angle = Math.atan2(uy, ux);
+      const baseX = ex - ux * headLength;
+      const baseY = ey - uy * headLength;
+      const perpX = -uy;
+      const perpY = ux;
+
       ctx.save();
       ctx.globalAlpha = alpha * breathe;
-      ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      const lineWidth = Math.max(2.2, layout.slot * widthFactor);
-      ctx.lineWidth = lineWidth;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      // Stop the round-capped shaft inside the arrowhead so it cannot poke past the tip.
-      const shaftLength = Math.hypot(ex - sx, ey - sy);
-      const shaftTrim = Math.min(lineWidth * 0.95, shaftLength * 0.45);
+      // One continuous arrow silhouette so group opacity never darkens an overlap seam.
       ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(ex - ux * shaftTrim, ey - uy * shaftTrim);
-      ctx.stroke();
-      const head = layout.slot * 0.115;
-      const angle = Math.atan2(uy, ux);
-      ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(
-        ex - Math.cos(angle - 0.55) * head,
-        ey - Math.sin(angle - 0.55) * head,
-      );
-      ctx.lineTo(
-        ex - Math.cos(angle + 0.55) * head,
-        ey - Math.sin(angle + 0.55) * head,
+      ctx.moveTo(sx + perpX * shaftHalf, sy + perpY * shaftHalf);
+      ctx.lineTo(baseX + perpX * shaftHalf, baseY + perpY * shaftHalf);
+      ctx.lineTo(baseX + perpX * headHalf, baseY + perpY * headHalf);
+      ctx.lineTo(ex, ey);
+      ctx.lineTo(baseX - perpX * headHalf, baseY - perpY * headHalf);
+      ctx.lineTo(baseX - perpX * shaftHalf, baseY - perpY * shaftHalf);
+      ctx.lineTo(sx - perpX * shaftHalf, sy - perpY * shaftHalf);
+      ctx.arc(
+        sx,
+        sy,
+        shaftHalf,
+        angle - Math.PI / 2,
+        angle - (Math.PI * 3) / 2,
+        true,
       );
       ctx.closePath();
       ctx.fill();
