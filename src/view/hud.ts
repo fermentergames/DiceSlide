@@ -265,7 +265,7 @@ export class Hud {
     const tierText = TIER_UNLOCKS.map((unlock) => `${unlock.level}+: ${unlock.name}`).join(' · ');
     list.append(
       ruleItem('Place:', `the button previews your next die (1–3). Press Place (${BALANCE.deployCost} energy), then tap a mint cell to drop it. Tap Cancel to back out and keep your energy. You cannot place on hazards or projectiles.`),
-      ruleItem('Swipe:', 'swipe a die toward an equal die in the same row or column to merge (the destination doubles and repairs to full HP), one cell into an empty cell to move, or into an enemy to attack. Level 2+ dice can jump over an adjacent die or the Core; level 8+ dice can stride two cells through an empty path.'),
+      ruleItem('Swipe:', 'swipe a die toward an equal die in the same row or column to merge (the destination doubles and repairs to full HP), one cell into an empty cell to move, or into an enemy to attack. Level 2+ dice can jump over an adjacent die or the Core; level 8+ dice can stride two cells through an empty path. Longer-reach dice let you drag farther to hover a further cell.'),
       ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or cumulative unlocks for dice.'),
       ruleItem('Tap to target:', 'tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range; mint attack rings mean the enemy deals no return damage.'),
       ruleItem('Stats:', 'a die\'s level is both its attack and maximum HP. Damage dims its pips but never lowers its attack. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),

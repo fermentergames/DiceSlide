@@ -108,6 +108,7 @@ export interface DragVisual {
   moveTargets: Pos[];
   attackTargets: Pos[];
   safeAttackTargets: Pos[];
+  hoveredTarget: Pos | null;
 }
 
 interface PrevSnapshot {
@@ -1056,7 +1057,9 @@ export class BoardRenderer {
               }
               break;
             case 'wait':
-              target = null;
+              if (plan?.kind !== 'diagonal') {
+                target = null;
+              }
               break;
           }
         } else {
@@ -1294,7 +1297,7 @@ export class BoardRenderer {
     tokenLayout: Layout,
   ): void {
     const drag = this.drag;
-    const hoveredTarget = drag ? this.hoveredDragTarget(drag, layout) : null;
+    const hoveredTarget = drag?.hoveredTarget ?? null;
     const isHoveredTarget = (pos: Pos): boolean =>
       hoveredTarget !== null && isSamePos(hoveredTarget, pos);
     const sorted = [...state.dice].sort(
@@ -1380,31 +1383,6 @@ export class BoardRenderer {
         );
       }
     }
-  }
-
-  private hoveredDragTarget(drag: DragVisual, layout: Layout): Pos | null {
-    const magnitude = Math.hypot(drag.offsetX, drag.offsetY);
-    const threshold = Math.max(14, layout.slot * 0.22);
-    if (magnitude < threshold) {
-      return null;
-    }
-    const targets = [...drag.mergeTargets, ...drag.moveTargets, ...drag.attackTargets];
-    let best: Pos | null = null;
-    let bestScore = 0.55;
-    for (const target of targets) {
-      const dc = target.c - drag.from.c;
-      const dr = target.r - drag.from.r;
-      const distance = Math.hypot(dc, dr);
-      if (distance < 1) {
-        continue;
-      }
-      const score = (dc * drag.offsetX + dr * drag.offsetY) / (distance * magnitude);
-      if (score > bestScore) {
-        bestScore = score;
-        best = target;
-      }
-    }
-    return best;
   }
 
   private drawTargetOutline(
@@ -1564,11 +1542,14 @@ export class BoardRenderer {
       );
       const intent = intentById.get(enemy.id);
       const target = intent ? getEnemyIntentTarget(state, intent) : null;
-      const gazeTarget =
-        target ??
-        (intent?.plan && (intent.plan.kind === 'shoot' || intent.plan.kind === 'launch')
-          ? addPos(enemy.pos, intent.plan.dir)
-          : null);
+      let gazeTarget: Pos | null = target;
+      if (!gazeTarget && intent?.plan) {
+        if (intent.plan.kind === 'shoot' || intent.plan.kind === 'launch') {
+          gazeTarget = addPos(enemy.pos, intent.plan.dir);
+        } else if (intent.plan.kind === 'diagonal') {
+          gazeTarget = intent.plan.target;
+        }
+      }
       const gaze = intentGazeDirection(enemy.pos, gazeTarget);
       const attacking = isAttackIntent(state, intent, target);
       this.drawEnemyBody(

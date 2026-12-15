@@ -1,3 +1,4 @@
+import { BALANCE } from '../game/balance';
 import { findDieAt, findEnemyAt, isSamePos } from '../game/grid';
 import {
   getMergeHighlights,
@@ -6,6 +7,7 @@ import {
   previewPlayerAttack,
 } from '../game/selectors';
 import type { GameState, Pos } from '../game/types';
+import { getDieAbilities } from '../game/upgrades';
 import type { BoardRenderer, DragVisual } from './boardRenderer';
 
 export interface InputCallbacks {
@@ -16,6 +18,45 @@ export interface InputCallbacks {
   onTarget: (from: Pos, to: Pos) => void;
   onInspectEnemy: (pos: Pos) => void;
   onInspectDie: (pos: Pos) => void;
+}
+
+/**
+ * Picks the highlighted target from a drag gesture. Alignment picks the
+ * direction, while radial distance lets a longer drag reach further targets
+ * (jump/stride/pierce lines). Merge targets keep swipe priority.
+ */
+export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | null {
+  const magnitude = Math.hypot(drag.offsetX, drag.offsetY);
+  const threshold = Math.max(14, slot * 0.22);
+  if (magnitude < threshold) {
+    return null;
+  }
+  const targets = [...drag.mergeTargets, ...drag.moveTargets, ...drag.attackTargets];
+  let best: Pos | null = null;
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const target of targets) {
+    const dc = target.c - drag.from.c;
+    const dr = target.r - drag.from.r;
+    const distance = Math.hypot(dc, dr);
+    if (distance < 1) {
+      continue;
+    }
+    const targetX = dc * slot;
+    const targetY = dr * slot;
+    const targetMagnitude = Math.hypot(targetX, targetY);
+    const alignment = (targetX * drag.offsetX + targetY * drag.offsetY) / (targetMagnitude * magnitude);
+    if (alignment < 0.55) {
+      continue;
+    }
+    const distanceError = Math.abs(targetMagnitude - magnitude) / slot;
+    const isMerge = drag.mergeTargets.some((mergeTarget) => isSamePos(mergeTarget, target));
+    const score = alignment * 2 - distanceError * 0.35 + (isMerge ? 1.5 : 0);
+    if (best === null || score > bestScore) {
+      bestScore = score;
+      best = target;
+    }
+  }
+  return best;
 }
 
 export class BoardInput {
@@ -136,10 +177,8 @@ export class BoardInput {
     const slot = this.renderer.getSlotSize(state);
     const dx = event.clientX - this.startX;
     const dy = event.clientY - this.startY;
-    const maxOffset = slot * 0.42;
-    const length = Math.hypot(dx, dy);
-    const scale = length > maxOffset && length > 0 ? maxOffset / length : 1;
-    this.emitDrag(state, dx * scale, dy * scale);
+    const offset = this.clampOffset(state, this.dragFrom, slot, dx, dy);
+    this.emitDrag(state, offset.x, offset.y);
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
@@ -155,6 +194,18 @@ export class BoardInput {
     const dy = event.clientY - this.startY;
     const threshold = Math.max(14, slot * 0.22);
     const isTap = Math.max(Math.abs(dx), Math.abs(dy)) < threshold;
+    let hoveredTarget: Pos | null = null;
+    if (!isTap && from && dieId !== null) {
+      const offset = this.clampOffset(state, from, slot, dx, dy);
+      hoveredTarget = this.buildDragVisual(
+        state,
+        dieId,
+        from,
+        offset.x,
+        offset.y,
+        slot,
+      ).hoveredTarget;
+    }
     this.finishDrag(event.pointerId);
     if (!from || dieId === null) {
       return;
@@ -176,6 +227,11 @@ export class BoardInput {
         this.showSelection(liveState);
       }
       this.callbacks.onInspectDie(from);
+      return;
+    }
+
+    if (hoveredTarget) {
+      this.callbacks.onTarget(from, hoveredTarget);
       return;
     }
 
@@ -213,7 +269,10 @@ export class BoardInput {
     from: Pos,
     offsetX: number,
     offsetY: number,
+    slot: number,
   ): DragVisual {
+    const mergeTargets = getMergeHighlights(state, from);
+    const moveTargets = getValidMoveTargets(state, from);
     const attackTargets = getValidAttackTargets(state, from);
     const safeAttackTargets = attackTargets.filter((target) => {
       const preview = previewPlayerAttack(state, from, target);
@@ -224,16 +283,54 @@ export class BoardInput {
         ? preview.targets.every((entry) => entry.returnDamage === 0)
         : preview.returnDamage === 0;
     });
-    return {
+    const visual: DragVisual = {
       dieId,
       from,
       offsetX,
       offsetY,
-      mergeTargets: getMergeHighlights(state, from),
-      moveTargets: getValidMoveTargets(state, from),
+      mergeTargets,
+      moveTargets,
       attackTargets,
       safeAttackTargets,
+      hoveredTarget: null,
     };
+    visual.hoveredTarget = resolveDragHoverTarget(visual, slot);
+    return visual;
+  }
+
+  private maxDragOffset(state: GameState, from: Pos, slot: number): number {
+    const die = findDieAt(state.dice, from);
+    if (!die) {
+      return slot * 0.42;
+    }
+    const abilities = getDieAbilities(die.level);
+    let reach = 1;
+    if (abilities.jump) {
+      reach = Math.max(reach, 2);
+    }
+    if (abilities.stride) {
+      reach = Math.max(reach, BALANCE.strideDistance);
+    }
+    if (abilities.pierce) {
+      reach = Math.max(reach, BALANCE.pierceLength);
+    }
+    return slot * (reach > 1 ? reach + 0.35 : 0.42);
+  }
+
+  private clampOffset(
+    state: GameState,
+    from: Pos,
+    slot: number,
+    dx: number,
+    dy: number,
+  ): { x: number; y: number } {
+    const maxOffset = this.maxDragOffset(state, from, slot);
+    const length = Math.hypot(dx, dy);
+    if (length > maxOffset && length > 0) {
+      const scale = maxOffset / length;
+      return { x: dx * scale, y: dy * scale };
+    }
+    return { x: dx, y: dy };
   }
 
   private showSelection(state: GameState): void {
@@ -241,8 +338,9 @@ export class BoardInput {
       this.renderer.setDrag(null);
       return;
     }
+    const slot = this.renderer.getSlotSize(state);
     this.renderer.setDrag(
-      this.buildDragVisual(state, this.selected.dieId, this.selected.from, 0, 0),
+      this.buildDragVisual(state, this.selected.dieId, this.selected.from, 0, 0, slot),
     );
   }
 
@@ -250,8 +348,9 @@ export class BoardInput {
     if (!this.dragFrom || this.dragDieId === null) {
       return;
     }
+    const slot = this.renderer.getSlotSize(state);
     this.renderer.setDrag(
-      this.buildDragVisual(state, this.dragDieId, this.dragFrom, offsetX, offsetY),
+      this.buildDragVisual(state, this.dragDieId, this.dragFrom, offsetX, offsetY, slot),
     );
   }
 

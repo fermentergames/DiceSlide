@@ -771,12 +771,14 @@ function executeEnemyLaunch(
   resolveProjectileContact(state, projectile, events);
 }
 
-function finishEnemyAction(state: GameState, enemy: Enemy): void {
+function finishEnemyAction(state: GameState, enemy: Enemy, keepIntent = false): void {
   if (state.phase !== 'playing' || !state.enemies.some((candidate) => candidate.id === enemy.id)) {
     return;
   }
   enemy.countdown = enemy.speed;
-  enemy.intent = planEnemyIntent(state, enemy);
+  if (!keepIntent) {
+    enemy.intent = planEnemyIntent(state, enemy);
+  }
 }
 
 function advanceAfterClear(state: GameState, events: GameEvent[]): void {
@@ -864,6 +866,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       continue;
     }
 
+    let keepIntent = false;
     switch (plan.kind) {
       case 'move':
         executeEnemyMove(state, enemy, plan.path, events);
@@ -874,6 +877,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
           resolveEnemyAttack(state, enemy, targetDie, 'diagonal', events);
         } else {
           events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+          keepIntent = true;
         }
         break;
       }
@@ -886,7 +890,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       default:
         break;
     }
-    finishEnemyAction(state, enemy);
+    finishEnemyAction(state, enemy, keepIntent);
   }
 
   if (state.phase !== 'playing') {

@@ -572,6 +572,35 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     });
   });
 
+  it('keeps a striker locked on a diagonal intent after its target die moves away', () => {
+    const lockedIntent = { kind: 'diagonal' as const, target: { c: 2, r: 2 } };
+    const striker = makeEnemy('striker', 1, { c: 1, r: 1 }, {
+      countdown: 1,
+      intent: lockedIntent,
+    });
+    const state = makeState({
+      dice: [makeDie(1, { c: 3, r: 3 }, 1, 1)],
+      enemies: [striker],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice[0]?.pos).toEqual({ c: 3, r: 3 });
+    expect(state.enemies[0]).toMatchObject({
+      id: 1,
+      pos: { c: 1, r: 1 },
+      countdown: ENEMY_STATS.striker.speed,
+      intent: { kind: 'diagonal', target: { c: 2, r: 2 } },
+    });
+    expect(events.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(true);
+
+    runEnemyPhase(state, events);
+    runEnemyPhase(state, events);
+    expect(state.enemies[0]).toMatchObject({
+      countdown: ENEMY_STATS.striker.speed,
+      intent: { kind: 'diagonal', target: { c: 2, r: 2 } },
+    });
+  });
+
   it('lets a gunner shoot the Core or the first die in its line without a counterattack', () => {
     const open = makeState(
       { enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })] },
