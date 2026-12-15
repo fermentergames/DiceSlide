@@ -18,6 +18,7 @@ export interface InputCallbacks {
   onTarget: (from: Pos, to: Pos) => void;
   onInspectEnemy: (pos: Pos) => void;
   onInspectDie: (pos: Pos) => void;
+  onDebugCellTap: (pos: Pos) => void;
 }
 
 /**
@@ -137,6 +138,9 @@ export class BoardInput {
           if (findEnemyAt(state.enemies, pos)) {
             event.preventDefault();
             this.callbacks.onInspectEnemy(pos);
+          } else if (state.debugMode) {
+            event.preventDefault();
+            this.callbacks.onDebugCellTap(pos);
           }
           return;
         }
@@ -150,6 +154,9 @@ export class BoardInput {
       if (findEnemyAt(state.enemies, pos)) {
         event.preventDefault();
         this.callbacks.onInspectEnemy(pos);
+      } else if (state.debugMode) {
+        event.preventDefault();
+        this.callbacks.onDebugCellTap(pos);
       }
       return;
     }

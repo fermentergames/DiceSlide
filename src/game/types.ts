@@ -109,6 +109,7 @@ export interface GameState {
   actionsTaken: number;
   waveIndex: number;
   phase: Phase;
+  debugMode: boolean;
 }
 
 export type GameAction =
@@ -118,7 +119,10 @@ export type GameAction =
   | { type: 'swipeMerge'; from: Pos; to: Pos }
   | { type: 'moveDie'; from: Pos; to: Pos }
   | { type: 'attackEnemy'; from: Pos; to: Pos }
-  | { type: 'wait' };
+  | { type: 'wait' }
+  | { type: 'debugSetEnabled'; enabled: boolean }
+  | { type: 'debugPlaceEnemy'; kind: EnemyKind; pos: Pos }
+  | { type: 'debugClearEnemies' };
 
 export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie' | 'bothSurvive';
 

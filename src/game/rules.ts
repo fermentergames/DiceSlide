@@ -131,6 +131,14 @@ function createPoisonCloud(state: GameState, enemy: Enemy, events: GameEvent[]):
   }
 }
 
+function applyCoreDamage(state: GameState, amount: number): void {
+  state.core.hp = Math.max(state.debugMode ? 1 : 0, state.core.hp - amount);
+}
+
+function isCoreDefeated(state: GameState): boolean {
+  return !state.debugMode && state.core.hp <= 0;
+}
+
 function damageCore(
   state: GameState,
   amount: number,
@@ -141,9 +149,9 @@ function damageCore(
   if (amount <= 0) {
     return false;
   }
-  state.core.hp = Math.max(0, state.core.hp - amount);
+  applyCoreDamage(state, amount);
   events.push({ type: 'coreDamaged', enemyId, enemyPos: { ...enemyPos }, amount, hp: state.core.hp });
-  if (state.core.hp <= 0) {
+  if (isCoreDefeated(state)) {
     state.phase = 'defeat';
     events.push({ type: 'defeat' });
     return true;
@@ -226,6 +234,7 @@ function createStateForWave(seed: number, waveIndex: number, wave: WaveDef): Gam
     actionsTaken: 0,
     waveIndex,
     phase: 'playing',
+    debugMode: false,
   };
   spawnWave(state, wave, []);
   return state;
@@ -440,7 +449,7 @@ function resolveEnemyShot(
   }
   if (target.target === 'core') {
     const amount = enemy.attack;
-    state.core.hp = Math.max(0, state.core.hp - amount);
+    applyCoreDamage(state, amount);
     events.push({
       type: 'enemyShot',
       enemyId: enemy.id,
@@ -461,7 +470,7 @@ function resolveEnemyShot(
       amount,
       hp: state.core.hp,
     });
-    if (state.core.hp <= 0) {
+    if (isCoreDefeated(state)) {
       state.phase = 'defeat';
       events.push({ type: 'defeat' });
     }
@@ -500,7 +509,7 @@ function resolveProjectileContact(
 ): boolean {
   if (isSamePos(projectile.pos, state.core.pos)) {
     const amount = projectile.damage;
-    state.core.hp = Math.max(0, state.core.hp - amount);
+    applyCoreDamage(state, amount);
     events.push({
       type: 'projectileHit',
       projectileId: projectile.id,
@@ -520,7 +529,7 @@ function resolveProjectileContact(
       hp: state.core.hp,
     });
     removeProjectileById(state, projectile.id);
-    if (state.core.hp <= 0) {
+    if (isCoreDefeated(state)) {
       state.phase = 'defeat';
       events.push({ type: 'defeat' });
     }
@@ -901,7 +910,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
   if (state.phase !== 'playing') {
     return;
   }
-  if (state.enemies.length === 0) {
+  if (state.enemies.length === 0 && !state.debugMode) {
     advanceAfterClear(state, events);
   }
 }
@@ -936,7 +945,7 @@ export function resolveEnemyPhase(state: GameState): ReducerResult {
   const next = structuredClone(state);
   const events: GameEvent[] = [];
   runEnemyPhase(next, events);
-  if (next.phase === 'playing' && next.enemies.length === 0) {
+  if (next.phase === 'playing' && !next.debugMode && next.enemies.length === 0) {
     // A player-initiated attack can clear the last enemy before the enemy phase runs.
     advanceAfterClear(next, events);
   }
@@ -1083,6 +1092,69 @@ function handleWait(state: GameState): ReducerResult {
   return { state: next, events, changed: true };
 }
 
+function handleDebugSetEnabled(state: GameState, enabled: boolean): ReducerResult {
+  if (state.phase !== 'playing' || state.debugMode === enabled) {
+    return unchanged(state);
+  }
+  const next = structuredClone(state);
+  next.debugMode = enabled;
+  return { state: next, events: [], changed: true };
+}
+
+function handleDebugPlaceEnemy(state: GameState, kind: EnemyKind, pos: Pos): ReducerResult {
+  if (!state.debugMode || !isInBounds(state.grid, pos)) {
+    return unchanged(state);
+  }
+  if (
+    isSamePos(pos, state.core.pos) ||
+    findDieAt(state.dice, pos) ||
+    findEnemyAt(state.enemies, pos) ||
+    state.projectiles.some((projectile) => isSamePos(projectile.pos, pos)) ||
+    state.hazards.some((hazard) => isSamePos(hazard.pos, pos))
+  ) {
+    return unchanged(state);
+  }
+  const stats = ENEMY_STATS[kind];
+  if (!stats) {
+    return unchanged(state);
+  }
+  const next = structuredClone(state);
+  const enemy: Enemy = {
+    id: next.nextId,
+    kind,
+    pos: { ...pos },
+    hp: stats.hp,
+    maxHp: stats.hp,
+    attack: stats.attack,
+    speed: stats.speed,
+    countdown: stats.speed,
+    intent: null,
+  };
+  next.nextId += 1;
+  next.enemies.push(enemy);
+  const events: GameEvent[] = [
+    {
+      type: 'enemySpawned',
+      enemyId: enemy.id,
+      kind: enemy.kind,
+      pos: { ...enemy.pos },
+      hp: enemy.hp,
+      attack: enemy.attack,
+    },
+  ];
+  enemy.intent = planEnemyIntent(next, enemy);
+  return { state: next, events, changed: true };
+}
+
+function handleDebugClearEnemies(state: GameState): ReducerResult {
+  if (!state.debugMode || state.enemies.length === 0) {
+    return unchanged(state);
+  }
+  const next = structuredClone(state);
+  next.enemies = [];
+  return { state: next, events: [], changed: true };
+}
+
 /**
  * Applies only the player's half of an action. Turn-ending actions leave the
  * enemy phase unplayed so the view can show movement before combat resolves.
@@ -1107,6 +1179,12 @@ export function dispatchPlayerAction(state: GameState, action: GameAction): Redu
       return handleAttackEnemy(state, action.from, action.to);
     case 'wait':
       return handleWait(state);
+    case 'debugSetEnabled':
+      return handleDebugSetEnabled(state, action.enabled);
+    case 'debugPlaceEnemy':
+      return handleDebugPlaceEnemy(state, action.kind, action.pos);
+    case 'debugClearEnemies':
+      return handleDebugClearEnemies(state);
   }
 }
 

@@ -275,6 +275,7 @@ export class Hud {
       ruleItem('Hazards:', 'fire hurts a die that enters it; poison hurts dice standing in it at the end of the enemy phase. Hazards last a couple of turns, never hurt enemies, and clear when a wave ends.'),
       ruleItem('Dice tiers:', `fixed, cumulative unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
+      ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode with no win or lose conditions: the Core floors at 1 HP, wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. Debug actions cost no turn or energy.'),
       ruleItem('Goal:', `clear all ${WAVES.length} waves. The board grows before Wave 2 and again before Wave 3. Merging, moving, attacking, placing, and waiting each earn 1 energy.`),
     );
     this.showModal({

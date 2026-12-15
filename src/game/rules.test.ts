@@ -806,3 +806,96 @@ describe('waves, expansion, and victory', () => {
     expect(result.events.some((event) => event.type === 'waveCleared')).toBe(true);
   });
 });
+
+describe('debug mode', () => {
+  it('toggles debug mode and places chosen enemies without spending a turn or energy', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 2, 2)],
+      enemies: [makeEnemy('grunt', 1, { c: 0, r: 0 })],
+    });
+    const enabled = dispatchPlayerAction(state, { type: 'debugSetEnabled', enabled: true });
+    expect(enabled.changed).toBe(true);
+    expect(enabled.state.debugMode).toBe(true);
+    expect(enabled.state.actionsTaken).toBe(state.actionsTaken);
+    expect(enabled.state.energy).toBe(state.energy);
+
+    const placed = dispatchPlayerAction(enabled.state, {
+      type: 'debugPlaceEnemy',
+      kind: 'toxic',
+      pos: { c: 1, r: 2 },
+    });
+    expect(placed.changed).toBe(true);
+    expect(placed.state.actionsTaken).toBe(0);
+    expect(placed.state.energy).toBe(enabled.state.energy);
+    expect(placed.state.enemies.find((enemy) => enemy.kind === 'toxic')).toMatchObject({
+      kind: 'toxic',
+      pos: { c: 1, r: 2 },
+      hp: ENEMY_STATS.toxic.hp,
+      maxHp: ENEMY_STATS.toxic.hp,
+      attack: ENEMY_STATS.toxic.attack,
+    });
+    expect(placed.events[0]).toMatchObject({ type: 'enemySpawned', kind: 'toxic' });
+
+    expect(
+      dispatchPlayerAction(placed.state, {
+        type: 'debugPlaceEnemy',
+        kind: 'brute',
+        pos: { c: 2, r: 4 },
+      }).changed,
+    ).toBe(false);
+    expect(
+      dispatchPlayerAction(placed.state, {
+        type: 'debugPlaceEnemy',
+        kind: 'brute',
+        pos: { c: 2, r: 5 },
+      }).changed,
+    ).toBe(false);
+    expect(
+      dispatchPlayerAction(state, { type: 'debugPlaceEnemy', kind: 'brute', pos: { c: 1, r: 2 } })
+        .changed,
+    ).toBe(false);
+  });
+
+  it('suppresses defeat, wave advance, and victory in debug mode', () => {
+    const coreState = makeState(
+      {
+        debugMode: true,
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp },
+        enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
+      },
+      'large',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(coreState, events);
+    expect(coreState.core.hp).toBe(1);
+    expect(coreState.phase).toBe('playing');
+    expect(events.some((event) => event.type === 'defeat')).toBe(false);
+
+    const clearState = makeState({
+      debugMode: true,
+      dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+      enemies: [makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 })],
+    });
+    const cleared = dispatch(clearState, {
+      type: 'attackEnemy',
+      from: { c: 0, r: 2 },
+      to: { c: 1, r: 2 },
+    });
+    expect(cleared.changed).toBe(true);
+    expect(cleared.state.enemies).toEqual([]);
+    expect(cleared.state.phase).toBe('playing');
+    expect(cleared.state.waveIndex).toBe(0);
+    expect(cleared.events.some((event) => event.type === 'victory')).toBe(false);
+    expect(cleared.events.some((event) => event.type === 'waveCleared')).toBe(false);
+
+    const clearedAction = dispatchPlayerAction(
+      makeState({
+        debugMode: true,
+        enemies: [makeEnemy('grunt', 1, { c: 0, r: 0 })],
+      }),
+      { type: 'debugClearEnemies' },
+    );
+    expect(clearedAction.changed).toBe(true);
+    expect(clearedAction.state.enemies).toEqual([]);
+  });
+});

@@ -41,6 +41,10 @@ const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
   toxic: { icon: '☠️', gimmickIcon: '☠️', gimmick: 'Poison cloud on death' },
 };
 
+export function getEnemyIcon(kind: EnemyKind): string {
+  return ENEMY_TOOLTIP_INFO[kind].icon;
+}
+
 export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
   const info = ENEMY_TOOLTIP_INFO[enemy.kind];
   return {

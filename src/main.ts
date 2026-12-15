@@ -16,6 +16,7 @@ import {
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { WAVES } from './game/waves';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
+import { DebugPanel } from './view/debugPanel';
 import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
 import { Tooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
@@ -125,6 +126,20 @@ let busy = false;
 let busyTimer: ReturnType<typeof setTimeout> | null = null;
 let busyToken = 0;
 let input: BoardInput | null = null;
+let debugPanel: DebugPanel | null = null;
+let debugArmed: EnemyKind | null = null;
+
+function syncDebugUi(enabled: boolean): void {
+  const button = document.getElementById('debug-btn');
+  if (button) {
+    button.classList.toggle('is-active', enabled);
+    button.setAttribute('aria-pressed', String(enabled));
+  }
+  debugPanel?.setEnabled(enabled);
+  if (!enabled) {
+    debugArmed = null;
+  }
+}
 
 const hud = new Hud({
   onDeploy: () => handleDeploy(),
@@ -158,6 +173,7 @@ function startNewRun(seed?: number): void {
   renderer.reset();
   input?.clearSelection();
   tooltip.hide();
+  syncDebugUi(false);
   hud.hideModal();
   hud.update(state, false);
   hud.showBanner(startBannerLabel(), 'wave');
@@ -259,7 +275,7 @@ function finishBusy(token: number): void {
   }
 }
 
-function applyResult(prev: GameState, result: ReducerResult): void {
+function applyResult(prev: GameState, result: ReducerResult, skipLock = false): void {
   input?.clearSelection();
   tooltip.hide();
   state = result.state;
@@ -268,7 +284,7 @@ function applyResult(prev: GameState, result: ReducerResult): void {
   handleEvents(result.events);
   hud.update(state, busy);
 
-  const lockMs = animationLockMs(result.events);
+  const lockMs = skipLock ? 0 : animationLockMs(result.events);
   if (lockMs > 0) {
     busyToken += 1;
     const token = busyToken;
@@ -326,6 +342,14 @@ function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: Re
   }, beatMs);
 }
 
+function isDebugAction(action: GameAction): boolean {
+  return (
+    action.type === 'debugSetEnabled' ||
+    action.type === 'debugPlaceEnemy' ||
+    action.type === 'debugClearEnemies'
+  );
+}
+
 function dispatchAction(action: GameAction): void {
   if (busy || state.phase !== 'playing') {
     return;
@@ -336,7 +360,7 @@ function dispatchAction(action: GameAction): void {
     return;
   }
   if (!actionEndsTurn(action)) {
-    applyResult(prev, result);
+    applyResult(prev, result, isDebugAction(action));
     return;
   }
   applyTurn(prev, result, resolveEnemyPhase(result.state));
@@ -380,6 +404,19 @@ function handleTarget(from: Pos, to: Pos): void {
   }
 }
 
+debugPanel = new DebugPanel({
+  onSelect: (kind) => {
+    debugArmed = kind;
+    if (kind) {
+      input?.clearSelection();
+      tooltip.hide();
+    }
+  },
+  onClear: () => {
+    dispatchAction({ type: 'debugClearEnemies' });
+  },
+});
+
 input = new BoardInput(canvas, renderer, {
   getState: () => state,
   isBusy: () => busy || state.phase !== 'playing',
@@ -408,9 +445,31 @@ input = new BoardInput(canvas, renderer, {
       renderer.getSlotSize(state),
     );
   },
+  onDebugCellTap: (pos) => {
+    if (!state.debugMode || !debugArmed) {
+      return;
+    }
+    dispatchAction({ type: 'debugPlaceEnemy', kind: debugArmed, pos });
+  },
 });
 
 document.addEventListener('pointerdown', () => sfx.unlock(), { passive: true });
+
+getEl<HTMLButtonElement>('debug-btn').addEventListener('click', () => {
+  sfx.unlock();
+  if (busy || state.phase !== 'playing') {
+    return;
+  }
+  const next = !state.debugMode;
+  dispatchAction({ type: 'debugSetEnabled', enabled: next });
+  if (state.debugMode === next) {
+    sfx.play('ui');
+    tooltip.hide();
+    input?.clearSelection();
+    syncDebugUi(next);
+    hud.showBanner(next ? 'Debug mode: on' : 'Debug mode: off', 'expand');
+  }
+});
 
 getEl<HTMLButtonElement>('help-btn').addEventListener('click', () => {
   tooltip.hide();
@@ -436,6 +495,7 @@ getEl<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
 });
 
 renderer.reset();
+syncDebugUi(false);
 hud.setSoundMuted(sfx.isMuted());
 hud.update(state, false);
 hud.showBanner(startBannerLabel(), 'wave');

@@ -763,3 +763,115 @@ button:focus-visible {
   font-weight: 600;
   white-space: nowrap;
 }
+
+#debug-btn.is-active {
+  background: var(--sunny);
+}
+
+.debug-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 8px 10px;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-soft);
+}
+
+.debug-panel[hidden] {
+  display: none;
+}
+
+.debug-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.debug-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.debug-hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 0.7rem;
+  line-height: 1.15;
+}
+
+.debug-clear {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--coral-soft);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.debug-clear:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.debug-enemy-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.debug-enemy-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 5px;
+  border: 1.5px solid rgba(36, 50, 74, 0.28);
+  border-radius: 10px;
+  background: var(--board);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.debug-enemy-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.debug-enemy-btn.is-selected {
+  background: var(--sunny);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+.debug-enemy-icon {
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  line-height: 1;
+}
+
+.debug-enemy-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 380px) {
+  .debug-enemy-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
