@@ -9,7 +9,7 @@ import {
   getValidAttackTargets,
   getValidMoveTargets,
 } from './selectors';
-import { getEmptyDeployCells, getRollAvailability } from './supply';
+import { getEmptyDeployCells, getNextDieValue, getRollAvailability } from './supply';
 import type { Enemy, GameEvent, GameState, PlayerDie, Pos } from './types';
 import { WAVES } from './waves';
 
@@ -62,12 +62,12 @@ describe('setup and RNG', () => {
     expect(state.phase).toBe('playing');
   });
 
-  it('produces deterministic d6 rolls in range', () => {
+  it('produces deterministic dice with values 1, 2, or 3', () => {
     const a = rollDie(12345);
     const b = rollDie(12345);
     expect(a).toEqual(b);
     expect(a.value).toBeGreaterThanOrEqual(1);
-    expect(a.value).toBeLessThanOrEqual(6);
+    expect(a.value).toBeLessThanOrEqual(3);
     const values = new Set<number>();
     let cursor = 12345;
     for (let i = 0; i < 200; i += 1) {
@@ -75,7 +75,7 @@ describe('setup and RNG', () => {
       cursor = roll.state;
       values.add(roll.value);
     }
-    expect([...values].sort()).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([...values].sort()).toEqual([1, 2, 3]);
   });
 
   it('keeps every wave spawn on an edge outside the deploy zone and unique', () => {
@@ -96,30 +96,36 @@ describe('setup and RNG', () => {
   });
 });
 
-describe('deploying and energy', () => {
-  it('rolls first without ticking the clock, then places and ticks once', () => {
+describe('placing and energy', () => {
+  it('previews the next die, arms placement without ticking, then places it and ticks once', () => {
     const state = makeState({ enemies: [idleEnemy()] });
-    const rolled = dispatch(state, { type: 'rollDie' });
-    expect(rolled.changed).toBe(true);
-    expect(rolled.state.energy).toBe(BALANCE.startingEnergy - BALANCE.deployCost);
-    expect(rolled.state.pendingRoll?.value).toBeGreaterThanOrEqual(1);
-    expect(rolled.state.pendingRoll?.value).toBeLessThanOrEqual(6);
-    expect(rolled.state.actionsTaken).toBe(0);
-    expect(rolled.state.enemies[0]?.countdown).toBe(3);
+    const preview = getNextDieValue(state);
+    expect(preview).toBeGreaterThanOrEqual(1);
+    expect(preview).toBeLessThanOrEqual(3);
+    expect(getNextDieValue(state)).toBe(preview);
 
-    const placed = dispatch(rolled.state, { type: 'placeRolledDie', pos: { c: 0, r: 4 } });
+    const armed = dispatch(state, { type: 'rollDie' });
+    expect(armed.changed).toBe(true);
+    expect(armed.events).toEqual([{ type: 'placementStarted', value: preview }]);
+    expect(armed.state.energy).toBe(BALANCE.startingEnergy - BALANCE.deployCost);
+    expect(armed.state.pendingRoll?.value).toBe(preview);
+    expect(armed.state.actionsTaken).toBe(0);
+    expect(armed.state.enemies[0]?.countdown).toBe(3);
+
+    const placed = dispatch(armed.state, { type: 'placeRolledDie', pos: { c: 0, r: 4 } });
     expect(placed.changed).toBe(true);
     expect(placed.state.pendingRoll).toBeNull();
     expect(placed.state.dice).toHaveLength(1);
-    expect(placed.state.dice[0]?.value).toBe(rolled.state.pendingRoll?.value);
+    expect(placed.state.dice[0]?.value).toBe(preview);
     expect(placed.state.energy).toBe(BALANCE.startingEnergy - BALANCE.deployCost + BALANCE.energyPerAction);
     expect(placed.state.actionsTaken).toBe(1);
     expect(placed.state.enemies[0]?.countdown).toBe(2);
+    expect(getNextDieValue(placed.state)).toBe(rollDie(armed.state.rngState).value);
   });
 
   it('rejects bad placement cells and never ticks the clock for invalid input', () => {
-    const rolled = dispatch(makeState({ enemies: [idleEnemy()] }), { type: 'rollDie' });
-    const before = structuredClone(rolled.state);
+    const armed = dispatch(makeState({ enemies: [idleEnemy()] }), { type: 'rollDie' });
+    const before = structuredClone(armed.state);
     for (const pos of [
       { c: 2, r: 5 }, // Core
       { c: 0, r: 3 }, // outside deploy zone
@@ -127,11 +133,11 @@ describe('deploying and energy', () => {
       { c: 0, r: 4 }, // occupied below
     ]) {
       if (pos.c === 0 && pos.r === 4) {
-        rolled.state.dice.push(makeDie(50, pos, 2));
+        armed.state.dice.push(makeDie(50, pos, 2));
       }
-      const result = dispatch(rolled.state, { type: 'placeRolledDie', pos });
+      const result = dispatch(armed.state, { type: 'placeRolledDie', pos });
       expect(result.changed).toBe(false);
-      expect(result.state).toBe(rolled.state);
+      expect(result.state).toBe(armed.state);
       expect(result.state.actionsTaken).toBe(before.actionsTaken);
       expect(result.state.enemies[0]?.countdown).toBe(before.enemies[0]?.countdown);
     }
@@ -147,7 +153,7 @@ describe('deploying and energy', () => {
     expect(result.changed).toBe(false);
   });
 
-  it('blocks rolling without energy, with a pending roll, or when the zone is full', () => {
+  it('blocks starting placement without energy, with a pending die, or when the zone is full', () => {
     const lowEnergy = makeState({ energy: 1 });
     expect(getRollAvailability(lowEnergy)).toEqual({ ok: false, reason: 'energy' });
     expect(dispatch(lowEnergy, { type: 'rollDie' }).changed).toBe(false);

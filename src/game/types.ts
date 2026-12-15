@@ -79,7 +79,7 @@ export type GameAction =
 export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie';
 
 export type GameEvent =
-  | { type: 'dieRolled'; value: number }
+  | { type: 'placementStarted'; value: number }
   | { type: 'diePlaced'; dieId: number; pos: Pos; value: number }
   | {
       type: 'diceMerged';

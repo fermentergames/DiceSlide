@@ -324,7 +324,7 @@ function handleRollDie(state: GameState): ReducerResult {
   next.pendingRoll = { value: roll.value };
   return {
     state: next,
-    events: [{ type: 'dieRolled', value: roll.value }],
+    events: [{ type: 'placementStarted', value: roll.value }],
     changed: true,
   };
 }

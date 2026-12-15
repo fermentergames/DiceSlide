@@ -4,7 +4,7 @@ A friendly, portrait-first dice merging grid defense prototype: **2048-style mer
 
 **Play in the browser:** https://fermentergames.github.io/DiceSlide/
 
-Deploy rolled dice into the mint zone around your Core, swipe equal dice together to merge them, move them into empty cells, or swipe them into enemies to attack. Hold off three telegraphed waves of number-bearing enemies — the arena grows before Wave 3.
+Place dice into the mint zone around your Core, swipe equal dice together to merge them, move them into empty cells, or swipe them into enemies to attack. Hold off three telegraphed waves of number-bearing enemies — the arena grows before Wave 3.
 
 Pushes to `main` automatically test, build, and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](./.github/workflows/deploy.yml).
 
@@ -28,12 +28,12 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ## How to play
 
-- **Deploy:** Press **Deploy** (costs 2 energy). A d6 rolls and its value is shown; tap any highlighted mint cell to place it. Placing completes your turn.
-- **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the deploy zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 energy.
+- **Place:** The **Place** button previews the next die (values 1–3). Press it (costs 2 energy), then tap any highlighted mint cell to drop that die. Placing completes your turn.
+- **Move:** Drag/swipe a die one cell toward an **empty** orthogonally adjacent cell, anywhere on the board (not just the place zone). You cannot move onto the Core, an enemy, or another die. Moving costs one turn and earns 1 energy.
 - **Merge:** Drag/swipe a die in a cardinal direction toward an **equal** die anywhere in the same row or column. The nearest equal die in that direction is selected, even across empty spaces or other pieces; the destination die doubles in value (two 2s become a 4; two 6s become a 12) and the source cell empties. Swiping toward an unequal, diagonal, unaligned, or out-of-bounds target does nothing. A valid merge in a direction takes priority over moving or attacking in that direction.
 - **Attack:** Drag/swipe a die one cell into an orthogonally adjacent **enemy** to attack it. Values clash (see Combat). A winning die advances into the enemy's cell with the remaining value; a losing die is removed and the enemy holds its cell with the difference; ties remove both. Attacking costs one turn and earns 1 energy.
 - **Wait:** Skip your turn to gain 1 energy.
-- **Energy:** Start at 4, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Energy is shown inside the Deploy button.
+- **Energy:** Start at 4, cap at 5, and gain +1 after every completed action (merge, move, attack, placement, or wait). Energy is shown inside the Place button.
 - **Enemy clock:** Every merge, move, attack, placement, or wait increments the turn counter. Each enemy has a countdown chip; it ticks down by 1 on each turn and the enemy acts when it hits 0. Arrows preview each enemy's next move, and enemies with a pulsing coral chip (`1`) will act after your next turn. The preview accounts for the full upcoming enemy phase.
 - **Combat:** Enemies walk toward the Core via the cheapest route. Empty cells cost 1, cells with a player die cost 4, so enemies prefer open detours but will push through dice when that is cheaper or the only way. Clashes happen when an enemy steps into a die, or when you swipe a die into an enemy:
 
@@ -48,11 +48,11 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ### Battlefield
 
-- **Wave 1:** 3×5 grid, Core at bottom-center, deploy zone is the bottom two rows minus the Core (5 cells).
-- **Wave 2:** clearing Wave 1 grows the arena to 5×6 (adds a column on each side and one row on top), expanding the deploy zone to 9 cells. Existing dice and the Core keep their relative positions.
-- **Wave 3:** clearing Wave 2 grows the arena again to 7×8 (adds a column on each side and two rows on top), expanding the deploy zone to 13 cells. Existing dice and the Core keep their relative positions.
+- **Wave 1:** 3×5 grid, Core at bottom-center, place zone is the bottom two rows minus the Core (5 cells).
+- **Wave 2:** clearing Wave 1 grows the arena to 5×6 (adds a column on each side and one row on top), expanding the place zone to 9 cells. Existing dice and the Core keep their relative positions.
+- **Wave 3:** clearing Wave 2 grows the arena again to 7×8 (adds a column on each side and two rows on top), expanding the place zone to 13 cells. Existing dice and the Core keep their relative positions.
 - **Expansion animation:** the old board and tokens first zoom out into their new framing; once the camera settles, the new outer cells pop in with a slight stagger, followed by the next wave's enemies.
-- Enemies spawn on edge cells outside the deploy zone, from the top and upper sides.
+- Enemies spawn on edge cells outside the place zone, from the top and upper sides.
 
 ### Enemy roster and waves
 
@@ -70,7 +70,7 @@ Hunters (Grunts and Brutes) choose the nearest player die they would **strictly 
 - **Wave 2 (5×6):** 4 Grunts + 2 Runners. Clearing it triggers the expansion to 7×8.
 - **Wave 3 (7×8):** 4 Grunts + 2 Runners + 1 Brute.
 
-The wave layouts live in [src/game/waves.ts](./src/game/waves.ts); every spawn must be an edge cell outside the deploy zone (a test enforces this).
+The wave layouts live in [src/game/waves.ts](./src/game/waves.ts); every spawn must be an edge cell outside the place zone (a test enforces this).
 
 ## Tuning
 
@@ -79,25 +79,25 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts):
 | Knob | Current value |
 | --- | --- |
 | Starting energy / cap / gain per action | 4 / 5 / +1 |
-| Deploy cost | 2 |
-| Die sides | d6 |
+| Place cost | 2 |
+| Die values | 1, 2, 3 |
 | Core HP | 10 |
 | Enemy path cost through a die | 4 (empty cell = 1) |
-| Deploy zone rows | bottom 2 |
+| Place zone rows | bottom 2 |
 
 `npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts): a deterministic scripted bot plays a fixed seed to victory (all three waves) and sweeps 80 seeds to make sure the run stays broadly winnable. Re-run it after changing constants, waves, or enemy stats.
 
 ## Architecture
 
 - **Stack:** Vite + TypeScript (strict), Canvas 2D for the board, DOM for HUD/controls/modals, Vitest for logic tests. No game engine or framework.
-- **Rules core:** a pure reducer `dispatch(state, action) -> { state, events, changed }` in [src/game/rules.ts](./src/game/rules.ts). Seeded RNG ([rng.ts](./src/game/rng.ts)) makes rolls, tests, and replays deterministic.
+- **Rules core:** a pure reducer `dispatch(state, action) -> { state, events, changed }` in [src/game/rules.ts](./src/game/rules.ts). Seeded RNG ([rng.ts](./src/game/rng.ts)) makes next-die previews, tests, and replays deterministic.
 - **Modules:**
-  - [grid.ts](./src/game/grid.ts) — geometry, deploy cells, Core placement, expansion transform.
+  - [grid.ts](./src/game/grid.ts) — geometry, place-zone cells, Core placement, expansion transform.
   - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra for Core routes plus multi-goal hunter fields; deterministic next-step tie-breaks.
   - [merging.ts](./src/game/merging.ts) — row/column swipe-merge validation and nearest-target lookup.
   - [movement.ts](./src/game/movement.ts) — one-step swipe moves and valid empty neighbors.
   - [combat.ts](./src/game/combat.ts) — player-initiated attack validation and adjacent enemy targets.
-  - [supply.ts](./src/game/supply.ts) — roll/placement validity, empty deploy cells, energy gating.
+  - [supply.ts](./src/game/supply.ts) — next-die preview, placement validity, empty place-zone cells, energy gating.
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase intent previews.
   - [waves.ts](./src/game/waves.ts) — wave data and stage labels.
 - **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, dice, enemies, Core, arrows, countdown chips, ghosts, particles, and floaters from state + events. Grid expansion is a two-phase canvas animation: zoom the old framing out first, then pop in new outer cells on a short stagger. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, help, restart confirm, and end modal. [input.ts](./src/view/input.ts) handles pointer drag/swipe and placement taps. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds with a mute toggle.
@@ -119,7 +119,7 @@ src/
 ## Future modes (seams left, not built)
 
 - **Full-board 2048 swipe:** add a `slide(direction)` action and board-shift resolver alongside `swipeMerge` / `moveDie`; input already produces a direction intent, and collision/wave/render event flow can stay the same.
-- **Rolled dice rack:** reuse placement validation and deploy cells; a new rack mode can add rolled slots, cooldowns, and `placeFromRack(slot, cell)` with drag/drop from the rack.
+- **Queued dice rack:** reuse placement validation and place-zone cells; a new rack mode can add preview slots, cooldowns, and `placeFromRack(slot, cell)` with drag/drop from the rack.
 - **More growth / roguelite:** expansion is already a grid-preset transform triggered by wave data; wave-clear events are a natural hook for rewards, upgrades, or more stages.
 - **Additional enemies:** extend `EnemyKind`, `ENEMY_STATS`, and `waves.ts`; the intent preview automatically includes new enemies' next actions.
 

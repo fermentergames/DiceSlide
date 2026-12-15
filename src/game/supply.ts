@@ -1,5 +1,6 @@
 import { BALANCE } from './balance';
 import { findDieAt, findEnemyAt, getDeployCells, isDeployCell, isSamePos } from './grid';
+import { rollDie } from './rng';
 import type { GameState, Pos } from './types';
 
 export type RollBlockReason = 'notPlaying' | 'pendingRoll' | 'energy' | 'zoneFull';
@@ -18,6 +19,11 @@ export function getEmptyDeployCells(state: GameState): Pos[] {
   return getDeployCellsForState(state).filter(
     (pos) => !findDieAt(state.dice, pos) && !findEnemyAt(state.enemies, pos),
   );
+}
+
+/** The die that the Place button will hand you, peeked without advancing the RNG. */
+export function getNextDieValue(state: GameState): number {
+  return rollDie(state.rngState).value;
 }
 
 export function getRollAvailability(state: GameState): RollAvailability {

@@ -241,8 +241,70 @@ button:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   width: 100%;
+}
+
+.next-die {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 4px;
+  border: 1.8px solid var(--ink);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.next-die-label {
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  opacity: 0.72;
+}
+
+.die-preview {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border: 1.8px solid var(--ink);
+  border-radius: 6px;
+  background: var(--card);
+}
+
+.die-pip {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+
+.die-pip.pip-a {
+  left: 30%;
+  top: 30%;
+}
+
+.die-pip.pip-b {
+  left: 50%;
+  top: 50%;
+}
+
+.die-pip.pip-c {
+  left: 70%;
+  top: 70%;
+}
+
+.die-preview[data-value='1'] .pip-b,
+.die-preview[data-value='2'] .pip-a,
+.die-preview[data-value='2'] .pip-c,
+.die-preview[data-value='3'] .die-pip {
+  opacity: 1;
 }
 
 .energy-chip {

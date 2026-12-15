@@ -46,7 +46,7 @@ function animationLockMs(events: GameEvent[]): number {
   if (events.some((event) => event.type === 'dieMoved')) {
     return 220;
   }
-  if (events.some((event) => event.type === 'dieRolled')) {
+  if (events.some((event) => event.type === 'placementStarted')) {
     return 0;
   }
   return 160;
@@ -106,8 +106,8 @@ function handleEvents(events: GameEvent[]): void {
 
   for (const event of events) {
     switch (event.type) {
-      case 'dieRolled':
-        sfx.play('roll');
+      case 'placementStarted':
+        sfx.play('ui');
         break;
       case 'diePlaced':
         sfx.play('place');

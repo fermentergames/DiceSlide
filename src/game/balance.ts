@@ -6,7 +6,8 @@ export const BALANCE = {
   energyPerAction: 1,
   deployCost: 2,
   coreHp: 10,
-  dieSides: 6,
+  /** Dice only roll values 1, 2, or 3. */
+  dieSides: 3,
   /** Path cost for stepping into a cell with a player die: empty = 1. */
   diceStepCost: 4,
   /** Bottom rows of the grid that form the deploy zone (Core excluded). */

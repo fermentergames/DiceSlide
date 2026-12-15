@@ -1,5 +1,5 @@
 import { BALANCE } from '../game/balance';
-import { getRollAvailability } from '../game/supply';
+import { getNextDieValue, getRollAvailability } from '../game/supply';
 import type { GameState } from '../game/types';
 import { WAVES } from '../game/waves';
 
@@ -67,6 +67,9 @@ export class Hud {
   private readonly waitBtn: HTMLButtonElement;
   private readonly deployMain: HTMLElement;
   private readonly deploySub: HTMLElement;
+  private readonly nextDie: HTMLElement;
+  private readonly nextDieLabel: HTMLElement;
+  private readonly nextDieFace: HTMLElement;
   private readonly hpFill: HTMLElement;
   private readonly hpValue: HTMLElement;
   private readonly waveValue: HTMLElement;
@@ -92,6 +95,9 @@ export class Hud {
     this.waitBtn = getById<HTMLButtonElement>('wait-btn');
     this.deployMain = getById('deploy-main');
     this.deploySub = getById('deploy-sub');
+    this.nextDie = getById('next-die');
+    this.nextDieLabel = getById('next-die-label');
+    this.nextDieFace = getById('next-die-face');
     this.hpFill = getById('hp-fill');
     this.hpValue = getById('hp-value');
     this.waveValue = getById('wave-value');
@@ -143,15 +149,18 @@ export class Hud {
     const playing = state.phase === 'playing';
     const pending = state.pendingRoll !== null;
     const roll = getRollAvailability(state);
+    const previewValue = pending && state.pendingRoll ? state.pendingRoll.value : getNextDieValue(state);
+    this.nextDieLabel.textContent = pending ? 'Now' : 'Next';
+    this.nextDieFace.dataset.value = String(previewValue);
+    this.nextDie.setAttribute('aria-label', pending ? `Placing die: ${previewValue}` : `Next die: ${previewValue}`);
 
+    this.deployMain.textContent = 'Place';
     if (pending && state.pendingRoll) {
-      this.deployMain.textContent = `Place your ${state.pendingRoll.value}`;
       this.deploySub.textContent = 'Tap a mint cell';
       this.deployBtn.disabled = true;
       this.deployBtn.classList.add('is-placing');
     } else {
-      this.deployMain.textContent = 'Deploy';
-      this.deploySub.textContent = `${BALANCE.deployCost} energy · roll a die`;
+      this.deploySub.textContent = `${BALANCE.deployCost} energy · tap to place`;
       this.deployBtn.disabled = !playing || this.busy || !roll.ok;
       this.deployBtn.classList.remove('is-placing');
     }
@@ -166,7 +175,7 @@ export class Hud {
     } else if (pending && state.pendingRoll) {
       this.tip.textContent = `Tap a highlighted mint cell to place your ${state.pendingRoll.value}.`;
     } else if (roll.reason === 'zoneFull') {
-      this.tip.textContent = 'Deploy zone is full — merge dice to make room.';
+      this.tip.textContent = 'Place zone is full — merge dice to make room.';
     } else if (state.energy < BALANCE.deployCost) {
       this.tip.textContent = 'Not enough energy — merge or wait to earn more.';
     } else {
@@ -251,7 +260,7 @@ export class Hud {
   showHelp(): void {
     const list = makeEl('ol', 'rules-list');
     list.append(
-      ruleItem('Deploy:', `press Deploy (${BALANCE.deployCost} energy) to roll a die, then tap a mint cell to place it.`),
+      ruleItem('Place:', `the button previews your next die (1–3). Press Place (${BALANCE.deployCost} energy), then tap a mint cell to drop it.`),
       ruleItem('Move, merge, attack:', 'swipe a die toward an equal die anywhere in the same row or column to merge (the destination doubles, so two 2s make a 4), or one cell into an empty cell to move, or one cell into an enemy to attack. Each costs one turn.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
       ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),

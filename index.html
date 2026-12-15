@@ -79,14 +79,22 @@
       <footer class="controls">
         <button id="deploy-btn" class="btn btn-primary btn-deploy" type="button">
           <span class="deploy-head">
-            <span class="btn-main" id="deploy-main">Deploy</span>
+            <span class="btn-main" id="deploy-main">Place</span>
+            <span class="next-die" id="next-die" aria-label="Next die: 1">
+              <span class="next-die-label" id="next-die-label">Next</span>
+              <span class="die-preview" id="next-die-face" data-value="1" aria-hidden="true">
+                <span class="die-pip pip-a"></span>
+                <span class="die-pip pip-b"></span>
+                <span class="die-pip pip-c"></span>
+              </span>
+            </span>
             <span class="energy-chip" aria-label="Energy">
               <span class="energy-dot" aria-hidden="true"></span>
               <span id="energy-value" class="energy-value">4</span>
               <span id="energy-max" class="energy-max">/ 5</span>
             </span>
           </span>
-          <span class="btn-sub" id="deploy-sub">2 energy · roll a die</span>
+          <span class="btn-sub" id="deploy-sub">2 energy · tap to place</span>
         </button>
         <button id="wait-btn" class="btn btn-secondary" type="button">
           <span class="btn-main">Wait</span>

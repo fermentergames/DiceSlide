@@ -1,5 +1,4 @@
 export type SfxName =
-  | 'roll'
   | 'place'
   | 'merge'
   | 'move'
@@ -74,11 +73,6 @@ export class Sfx {
         void ctx.resume();
       }
       switch (name) {
-        case 'roll':
-          this.tone(520, 0, 0.05, 'triangle', 0.075);
-          this.tone(650, 0.055, 0.05, 'triangle', 0.07);
-          this.tone(780, 0.11, 0.06, 'triangle', 0.065);
-          break;
         case 'place':
           this.tone(250, 0, 0.1, 'sine', 0.1, 150);
           break;
