@@ -46,7 +46,11 @@ function animationLockMs(events: GameEvent[]): number {
   if (events.some((event) => event.type === 'dieMoved')) {
     return 220;
   }
-  if (events.some((event) => event.type === 'placementStarted')) {
+  if (
+    events.some(
+      (event) => event.type === 'placementStarted' || event.type === 'placementCancelled',
+    )
+  ) {
     return 0;
   }
   return 160;
@@ -71,7 +75,7 @@ function handleDeploy(): void {
     return;
   }
   sfx.unlock();
-  dispatchAction({ type: 'rollDie' });
+  dispatchAction({ type: state.pendingRoll ? 'cancelPlacement' : 'rollDie' });
 }
 
 function handleWait(): void {
@@ -107,6 +111,7 @@ function handleEvents(events: GameEvent[]): void {
   for (const event of events) {
     switch (event.type) {
       case 'placementStarted':
+      case 'placementCancelled':
         sfx.play('ui');
         break;
       case 'diePlaced':

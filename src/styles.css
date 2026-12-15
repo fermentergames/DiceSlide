@@ -480,9 +480,7 @@ button:focus-visible {
 
 .btn.is-placing {
   background: var(--mint-soft);
-  opacity: 1;
-  cursor: default;
-  box-shadow: 0 4px 0 rgba(36, 50, 74, 0.2);
+  cursor: pointer;
 }
 
 .tip {

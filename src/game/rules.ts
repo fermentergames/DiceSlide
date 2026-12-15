@@ -320,11 +320,24 @@ function handleRollDie(state: GameState): ReducerResult {
   const next = structuredClone(state);
   next.energy -= BALANCE.deployCost;
   const roll = rollDie(next.rngState);
-  next.rngState = roll.state;
   next.pendingRoll = { value: roll.value };
   return {
     state: next,
     events: [{ type: 'placementStarted', value: roll.value }],
+    changed: true,
+  };
+}
+
+function handleCancelPlacement(state: GameState): ReducerResult {
+  if (state.pendingRoll === null) {
+    return unchanged(state);
+  }
+  const next = structuredClone(state);
+  next.pendingRoll = null;
+  next.energy = Math.min(BALANCE.maxEnergy, next.energy + BALANCE.deployCost);
+  return {
+    state: next,
+    events: [{ type: 'placementCancelled' }],
     changed: true,
   };
 }
@@ -336,6 +349,7 @@ function handlePlaceRolledDie(state: GameState, pos: Pos): ReducerResult {
   const value = state.pendingRoll.value;
   const next = structuredClone(state);
   next.pendingRoll = null;
+  next.rngState = rollDie(next.rngState).state;
   const die: PlayerDie = {
     id: next.nextId,
     pos: { ...pos },
@@ -444,6 +458,8 @@ export function dispatch(state: GameState, action: GameAction): ReducerResult {
   switch (action.type) {
     case 'rollDie':
       return handleRollDie(state);
+    case 'cancelPlacement':
+      return handleCancelPlacement(state);
     case 'placeRolledDie':
       return handlePlaceRolledDie(state, action.pos);
     case 'swipeMerge':

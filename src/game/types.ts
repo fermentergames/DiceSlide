@@ -70,6 +70,7 @@ export interface GameState {
 
 export type GameAction =
   | { type: 'rollDie' }
+  | { type: 'cancelPlacement' }
   | { type: 'placeRolledDie'; pos: Pos }
   | { type: 'swipeMerge'; from: Pos; to: Pos }
   | { type: 'moveDie'; from: Pos; to: Pos }
@@ -80,6 +81,7 @@ export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie';
 
 export type GameEvent =
   | { type: 'placementStarted'; value: number }
+  | { type: 'placementCancelled' }
   | { type: 'diePlaced'; dieId: number; pos: Pos; value: number }
   | {
       type: 'diceMerged';

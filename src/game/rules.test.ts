@@ -99,7 +99,10 @@ describe('setup and RNG', () => {
 describe('placing and energy', () => {
   it('previews the next die, arms placement without ticking, then places it and ticks once', () => {
     const state = makeState({ enemies: [idleEnemy()] });
+    const firstRoll = rollDie(state.rngState);
+    const secondRoll = rollDie(firstRoll.state);
     const preview = getNextDieValue(state);
+    expect(preview).toBe(firstRoll.value);
     expect(preview).toBeGreaterThanOrEqual(1);
     expect(preview).toBeLessThanOrEqual(3);
     expect(getNextDieValue(state)).toBe(preview);
@@ -109,6 +112,7 @@ describe('placing and energy', () => {
     expect(armed.events).toEqual([{ type: 'placementStarted', value: preview }]);
     expect(armed.state.energy).toBe(BALANCE.startingEnergy - BALANCE.deployCost);
     expect(armed.state.pendingRoll?.value).toBe(preview);
+    expect(armed.state.rngState).toBe(state.rngState);
     expect(armed.state.actionsTaken).toBe(0);
     expect(armed.state.enemies[0]?.countdown).toBe(3);
 
@@ -120,7 +124,31 @@ describe('placing and energy', () => {
     expect(placed.state.energy).toBe(BALANCE.startingEnergy - BALANCE.deployCost + BALANCE.energyPerAction);
     expect(placed.state.actionsTaken).toBe(1);
     expect(placed.state.enemies[0]?.countdown).toBe(2);
-    expect(getNextDieValue(placed.state)).toBe(rollDie(armed.state.rngState).value);
+    expect(placed.state.rngState).toBe(firstRoll.state);
+    expect(getNextDieValue(placed.state)).toBe(secondRoll.value);
+  });
+
+  it('cancels placement, refunds energy, and keeps the same previewed die', () => {
+    const state = makeState({ enemies: [idleEnemy()] });
+    const preview = getNextDieValue(state);
+    const armed = dispatch(state, { type: 'rollDie' });
+    const cancelled = dispatch(armed.state, { type: 'cancelPlacement' });
+    expect(cancelled.changed).toBe(true);
+    expect(cancelled.events).toEqual([{ type: 'placementCancelled' }]);
+    expect(cancelled.state.pendingRoll).toBeNull();
+    expect(cancelled.state.energy).toBe(state.energy);
+    expect(cancelled.state.rngState).toBe(state.rngState);
+    expect(cancelled.state.actionsTaken).toBe(0);
+    expect(cancelled.state.enemies[0]?.countdown).toBe(3);
+    expect(getNextDieValue(cancelled.state)).toBe(preview);
+
+    expect(dispatch(cancelled.state, { type: 'cancelPlacement' }).changed).toBe(false);
+    const rearmed = dispatch(cancelled.state, { type: 'rollDie' });
+    expect(rearmed.state.pendingRoll?.value).toBe(preview);
+
+    const placed = dispatch(rearmed.state, { type: 'placeRolledDie', pos: { c: 0, r: 4 } });
+    expect(placed.changed).toBe(true);
+    expect(placed.state.dice[0]?.value).toBe(preview);
   });
 
   it('rejects bad placement cells and never ticks the clock for invalid input', () => {

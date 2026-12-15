@@ -154,12 +154,13 @@ export class Hud {
     this.nextDieFace.dataset.value = String(previewValue);
     this.nextDie.setAttribute('aria-label', pending ? `Placing die: ${previewValue}` : `Next die: ${previewValue}`);
 
-    this.deployMain.textContent = 'Place';
     if (pending && state.pendingRoll) {
-      this.deploySub.textContent = 'Tap a mint cell';
-      this.deployBtn.disabled = true;
+      this.deployMain.textContent = 'Cancel';
+      this.deploySub.textContent = 'Tap to cancel';
+      this.deployBtn.disabled = !playing || this.busy;
       this.deployBtn.classList.add('is-placing');
     } else {
+      this.deployMain.textContent = 'Place';
       this.deploySub.textContent = `${BALANCE.deployCost} energy · tap to place`;
       this.deployBtn.disabled = !playing || this.busy || !roll.ok;
       this.deployBtn.classList.remove('is-placing');
@@ -173,7 +174,7 @@ export class Hud {
           ? 'Victory! Play again to start a fresh run.'
           : 'The Core cracked. Play again to try again.';
     } else if (pending && state.pendingRoll) {
-      this.tip.textContent = `Tap a highlighted mint cell to place your ${state.pendingRoll.value}.`;
+      this.tip.textContent = `Tap a highlighted mint cell to place your ${state.pendingRoll.value}, or tap Cancel.`;
     } else if (roll.reason === 'zoneFull') {
       this.tip.textContent = 'Place zone is full — merge dice to make room.';
     } else if (state.energy < BALANCE.deployCost) {
@@ -260,7 +261,7 @@ export class Hud {
   showHelp(): void {
     const list = makeEl('ol', 'rules-list');
     list.append(
-      ruleItem('Place:', `the button previews your next die (1–3). Press Place (${BALANCE.deployCost} energy), then tap a mint cell to drop it.`),
+      ruleItem('Place:', `the button previews your next die (1–3). Press Place (${BALANCE.deployCost} energy), then tap a mint cell to drop it. Tap Cancel to back out and keep your energy.`),
       ruleItem('Move, merge, attack:', 'swipe a die toward an equal die anywhere in the same row or column to merge (the destination doubles, so two 2s make a 4), or one cell into an empty cell to move, or one cell into an enemy to attack. Each costs one turn.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters tick down each turn; at 0 the enemy acts. Arrows preview what happens after your next turn.'),
       ruleItem('Combat:', 'clashes subtract the smaller value from the larger; ties remove both. The winner keeps the difference. A winning attacker steps into the defender\'s cell; a winning defender holds its ground. An enemy reaching the Core deals its value as damage.'),
