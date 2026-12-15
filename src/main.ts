@@ -3,7 +3,12 @@ import './styles.css';
 import { Sfx } from './audio/sfx';
 import { findMoveTargetInDirection } from './game/movement';
 import { findMergeTargetInDirection } from './game/merging';
-import { createInitialState, dispatch } from './game/rules';
+import {
+  actionEndsTurn,
+  createInitialState,
+  dispatchPlayerAction,
+  resolveEnemyPhase,
+} from './game/rules';
 import type { GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { WAVES } from './game/waves';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
@@ -56,6 +61,9 @@ function animationLockMs(events: GameEvent[]): number {
   }
   return 160;
 }
+
+/** Pause after the player action lands so any enemy response reads as a separate beat. */
+const TURN_BEAT_MS = 80;
 
 const canvas = getEl<HTMLCanvasElement>('board');
 const renderer = new BoardRenderer(canvas);
@@ -189,16 +197,63 @@ function applyResult(prev: GameState, result: ReducerResult): void {
   }
 }
 
+/**
+ * Plays a turn in two stages when both sides have visible events: the player's
+ * movement/action first, then the enemy phase after a short beat.
+ */
+function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: ReducerResult): void {
+  const playerVisible = playerResult.events.length > 0;
+  const enemyVisible = enemyResult.events.length > 0;
+  if (!playerVisible || !enemyVisible) {
+    applyResult(prev, {
+      state: enemyResult.state,
+      events: [...playerResult.events, ...enemyResult.events],
+      changed: true,
+    });
+    return;
+  }
+
+  busyToken += 1;
+  const token = busyToken;
+  busy = true;
+  if (busyTimer !== null) {
+    clearTimeout(busyTimer);
+    busyTimer = null;
+  }
+
+  state = playerResult.state;
+  renderer.sync(prev, state, playerResult.events, performance.now());
+  handleEvents(playerResult.events);
+  hud.update(state, true);
+
+  const beatMs = animationLockMs(playerResult.events) + TURN_BEAT_MS;
+  busyTimer = setTimeout(() => {
+    if (token !== busyToken) {
+      return;
+    }
+    const prevStage = state;
+    state = enemyResult.state;
+    renderer.sync(prevStage, state, enemyResult.events, performance.now());
+    handleEvents(enemyResult.events);
+    hud.update(state, true);
+    busyTimer = setTimeout(() => finishBusy(token), animationLockMs(enemyResult.events));
+  }, beatMs);
+}
+
 function dispatchAction(action: GameAction): void {
   if (busy || state.phase !== 'playing') {
     return;
   }
   const prev = state;
-  const result = dispatch(state, action);
+  const result = dispatchPlayerAction(state, action);
   if (!result.changed) {
     return;
   }
-  applyResult(prev, result);
+  if (!actionEndsTurn(action)) {
+    applyResult(prev, result);
+    return;
+  }
+  applyTurn(prev, result, resolveEnemyPhase(result.state));
 }
 
 function handleSwipe(from: Pos, to: Pos): void {
@@ -208,22 +263,27 @@ function handleSwipe(from: Pos, to: Pos): void {
   const prev = state;
   const direction: Pos = { c: to.c - from.c, r: to.r - from.r };
   const mergeTarget = findMergeTargetInDirection(state, from, direction);
+
+  let action: GameAction;
   let result: ReducerResult;
   if (mergeTarget) {
-    result = dispatch(state, { type: 'swipeMerge', from, to: mergeTarget });
+    action = { type: 'swipeMerge', from, to: mergeTarget };
+    result = dispatchPlayerAction(state, action);
   } else {
     const moveTarget = findMoveTargetInDirection(state, from, direction);
-    result = moveTarget
-      ? dispatch(state, { type: 'moveDie', from, to: moveTarget })
-      : dispatch(state, { type: 'attackEnemy', from, to });
+    action = moveTarget
+      ? { type: 'moveDie', from, to: moveTarget }
+      : { type: 'attackEnemy', from, to };
+    result = dispatchPlayerAction(state, action);
   }
   if (!result.changed) {
-    result = dispatch(state, { type: 'attackEnemy', from, to });
+    action = { type: 'attackEnemy', from, to };
+    result = dispatchPlayerAction(state, action);
   }
   if (!result.changed) {
     return;
   }
-  applyResult(prev, result);
+  applyTurn(prev, result, resolveEnemyPhase(result.state));
 }
 
 new BoardInput(canvas, renderer, {

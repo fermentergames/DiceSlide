@@ -39,10 +39,18 @@ function removeDieById(state: GameState, dieId: number): void {
   state.dice = state.dice.filter((die) => die.id !== dieId);
 }
 
+/** Staggers multi-turn enemies so their first moves don't all land on the same turn. */
+function initialEnemyCountdown(speed: number, spawnIndex: number): number {
+  if (speed <= 1) {
+    return 1;
+  }
+  return speed - (spawnIndex % speed);
+}
+
 function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   events.push({ type: 'waveSpawned', waveIndex: state.waveIndex });
   const spawned: Enemy[] = [];
-  for (const spawn of wave.spawns) {
+  wave.spawns.forEach((spawn, index) => {
     const stats = ENEMY_STATS[spawn.kind];
     const enemy: Enemy = {
       id: state.nextId,
@@ -50,7 +58,7 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       pos: { ...spawn.pos },
       value: stats.value,
       speed: stats.speed,
-      countdown: stats.speed,
+      countdown: initialEnemyCountdown(stats.speed, index),
       intent: null,
     };
     state.nextId += 1;
@@ -63,7 +71,7 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       pos: { ...enemy.pos },
       value: enemy.value,
     });
-  }
+  });
   for (const enemy of spawned) {
     enemy.intent = chooseEnemyStep(state, enemy);
   }
@@ -303,14 +311,41 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
   }
 }
 
-function completeAction(state: GameState, events: GameEvent[]): void {
+/** Applies the player half of a turn: action count and energy reward. */
+function finishPlayerAction(state: GameState): void {
   state.actionsTaken += 1;
   state.energy = Math.min(BALANCE.maxEnergy, state.energy + BALANCE.energyPerAction);
-  runEnemyPhase(state, events);
-  if (state.phase === 'playing' && state.enemies.length === 0) {
-    // A player-initiated attack can clear the last enemy before the enemy phase runs.
-    advanceAfterClear(state, events);
+}
+
+const TURN_ACTIONS: ReadonlySet<GameAction['type']> = new Set([
+  'placeRolledDie',
+  'swipeMerge',
+  'moveDie',
+  'attackEnemy',
+  'wait',
+]);
+
+/** Whether an action completes a turn and therefore triggers the enemy phase. */
+export function actionEndsTurn(action: GameAction): boolean {
+  return TURN_ACTIONS.has(action.type);
+}
+
+/**
+ * Advances the enemy half of the current turn: ticks countdowns, runs enemy
+ * actions and combat, then advances the wave or ends the run. Pure clone.
+ */
+export function resolveEnemyPhase(state: GameState): ReducerResult {
+  if (state.phase !== 'playing') {
+    return unchanged(state);
   }
+  const next = structuredClone(state);
+  const events: GameEvent[] = [];
+  runEnemyPhase(next, events);
+  if (next.phase === 'playing' && next.enemies.length === 0) {
+    // A player-initiated attack can clear the last enemy before the enemy phase runs.
+    advanceAfterClear(next, events);
+  }
+  return { state: next, events, changed: true };
 }
 
 function handleRollDie(state: GameState): ReducerResult {
@@ -360,7 +395,7 @@ function handlePlaceRolledDie(state: GameState, pos: Pos): ReducerResult {
   const events: GameEvent[] = [
     { type: 'diePlaced', dieId: die.id, pos: { ...die.pos }, value: die.value },
   ];
-  completeAction(next, events);
+  finishPlayerAction(next);
   return { state: next, events, changed: true };
 }
 
@@ -391,7 +426,7 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
       value: mergedValue,
     },
   ];
-  completeAction(next, events);
+  finishPlayerAction(next);
   return { state: next, events, changed: true };
 }
 
@@ -417,7 +452,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
       value: die.value,
     },
   ];
-  completeAction(next, events);
+  finishPlayerAction(next);
   return { state: next, events, changed: true };
 }
 
@@ -436,7 +471,7 @@ function handleAttackEnemy(state: GameState, from: Pos, to: Pos): ReducerResult 
 
   const events: GameEvent[] = [];
   resolveClash(next, die, enemy, 'die', events);
-  completeAction(next, events);
+  finishPlayerAction(next);
   return { state: next, events, changed: true };
 }
 
@@ -446,11 +481,15 @@ function handleWait(state: GameState): ReducerResult {
   }
   const next = structuredClone(state);
   const events: GameEvent[] = [];
-  completeAction(next, events);
+  finishPlayerAction(next);
   return { state: next, events, changed: true };
 }
 
-export function dispatch(state: GameState, action: GameAction): ReducerResult {
+/**
+ * Applies only the player's half of an action. Turn-ending actions leave the
+ * enemy phase unplayed so the view can show movement before combat resolves.
+ */
+export function dispatchPlayerAction(state: GameState, action: GameAction): ReducerResult {
   if (state.phase !== 'playing' && action.type !== 'wait') {
     return unchanged(state);
   }
@@ -471,6 +510,23 @@ export function dispatch(state: GameState, action: GameAction): ReducerResult {
     case 'wait':
       return handleWait(state);
   }
+}
+
+export function dispatch(state: GameState, action: GameAction): ReducerResult {
+  const playerResult = dispatchPlayerAction(state, action);
+  if (!playerResult.changed) {
+    return unchanged(state);
+  }
+  if (!actionEndsTurn(action)) {
+    return playerResult;
+  }
+
+  const enemyResult = resolveEnemyPhase(playerResult.state);
+  return {
+    state: enemyResult.state,
+    events: [...playerResult.events, ...enemyResult.events],
+    changed: true,
+  };
 }
 
 /** Pure simulation of the next action's enemy phase, used for intent previews. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE, GRID_PRESETS } from './balance';
 import { getCorePos, getDeployCells } from './grid';
 import { rollDie } from './rng';
-import { createInitialState, dispatch } from './rules';
+import { createInitialState, dispatch, dispatchPlayerAction, resolveEnemyPhase } from './rules';
 import {
   getEnemyIntents,
   getMergeHighlights,
@@ -617,6 +617,47 @@ describe('attacking enemies', () => {
 });
 
 describe('enemy clock and intents', () => {
+  it('staggers initial countdowns so some multi-turn enemies start one turn from acting', () => {
+    const state = createInitialState(123);
+    const countdowns = state.enemies.map((enemy) => enemy.countdown);
+    expect(countdowns).toContain(1);
+    expect(new Set(countdowns).size).toBeGreaterThan(1);
+  });
+
+  it('keeps player movement separate from the enemy response until the enemy phase resolves', () => {
+    const state = makeState({
+      waveIndex: 2,
+      dice: [makeDie(1, { c: 2, r: 2 }, 2)],
+      enemies: [makeEnemy(2, { c: 1, r: 3 }, 1, 1, 1)],
+    });
+    state.enemies[0]!.intent = { c: 2, r: 3 };
+
+    const player = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(player.changed).toBe(true);
+    expect(player.events).toEqual([
+      { type: 'dieMoved', dieId: 1, from: { c: 2, r: 2 }, to: { c: 2, r: 3 }, value: 2 },
+    ]);
+    expect(player.state.dice[0]?.pos).toEqual({ c: 2, r: 3 });
+    expect(player.state.enemies[0]).toMatchObject({ pos: { c: 1, r: 3 }, countdown: 1 });
+    expect(player.state.actionsTaken).toBe(1);
+
+    const enemy = resolveEnemyPhase(player.state);
+    expect(enemy.events).toContainEqual(
+      expect.objectContaining({
+        type: 'battle',
+        attacker: 'enemy',
+        diePos: { c: 2, r: 3 },
+        outcome: 'dieWins',
+      }),
+    );
+    expect(enemy.state.enemies).toHaveLength(0);
+    expect(enemy.state.dice[0]).toMatchObject({ pos: { c: 2, r: 3 }, value: 1 });
+  });
+
   it('moves a speed-2 enemy only after every second action', () => {
     const state = makeState({ enemies: [makeEnemy(1, { c: 2, r: 0 }, 3, 2, 2)] });
 
@@ -915,6 +956,11 @@ describe('waves, expansion, and victory', () => {
       { id: 4, pos: { c: 1, r: 5 }, value: 2 },
     ]);
     expect(result.state.enemies).toHaveLength(WAVES[1]?.spawns.length ?? 0);
+    const wave2GruntCountdowns = result.state.enemies
+      .filter((enemy) => enemy.kind === 'grunt')
+      .map((enemy) => enemy.countdown);
+    expect(wave2GruntCountdowns).toContain(1);
+    expect(new Set(wave2GruntCountdowns).size).toBeGreaterThan(1);
     expect(result.state.core.hp).toBe(BALANCE.coreHp);
     expect(result.state.energy).toBe(BALANCE.startingEnergy + BALANCE.energyPerAction);
 
