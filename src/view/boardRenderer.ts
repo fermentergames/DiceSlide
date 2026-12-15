@@ -165,6 +165,14 @@ interface Floater {
   size: number;
 }
 
+interface ShotEffect {
+  from: { x: number; y: number };
+  to: { x: number; y: number };
+  start: number;
+  duration: number;
+  width: number;
+}
+
 const PIP_LAYOUTS: Record<number, ReadonlyArray<readonly [number, number]>> = {
   1: [[0, 0]],
   2: [
@@ -297,6 +305,7 @@ export class BoardRenderer {
   private ghosts: Ghost[] = [];
   private particles: Particle[] = [];
   private floaters: Floater[] = [];
+  private shots: ShotEffect[] = [];
   private pulseDice = new Set<number>();
   private animStart = 0;
   private expandedFrom: GridSize | null = null;
@@ -356,6 +365,7 @@ export class BoardRenderer {
     this.ghosts = [];
     this.particles = [];
     this.floaters = [];
+    this.shots = [];
     this.pulseDice.clear();
     this.expandedFrom = null;
     this.expansionStart = 0;
@@ -413,6 +423,7 @@ export class BoardRenderer {
     this.ghosts = [];
     this.particles = [];
     this.floaters = [];
+    this.shots = [];
     this.expandedFrom =
       prev.grid.cols !== next.grid.cols || prev.grid.rows !== next.grid.rows
         ? { ...prev.grid }
@@ -550,7 +561,19 @@ export class BoardRenderer {
             addFloater(event.diePos, `-${event.dieHpBefore - event.dieHpAfter}`, COLORS.inkSoft, 0.28, 0.04);
           }
           break;
-        case 'enemyShot':
+        case 'enemyShot': {
+          const from = cellCenter(event.enemyPos, layout);
+          const ray = rayCells(next.grid, event.enemyPos, event.dir);
+          const targetCell = event.targetPos ?? ray[ray.length - 1] ?? event.enemyPos;
+          const to = cellCenter(targetCell, layout);
+          this.shots.push({
+            from,
+            to,
+            start: now,
+            duration: 420,
+            width: Math.max(10, layout.slot * 0.24),
+          });
+          this.spawnParticles(from, layout.slot, 4, [COLORS.sunny, COLORS.coral, COLORS.card], now);
           if (event.targetPos) {
             this.spawnParticles(cellCenter(event.targetPos, layout), layout.slot, 7, [
               COLORS.coral,
@@ -560,8 +583,11 @@ export class BoardRenderer {
             if (event.target === 'die' && event.damage > 0) {
               addFloater(event.targetPos, `-${event.damage}`, COLORS.inkSoft, 0.28, 0.04);
             }
+          } else {
+            this.spawnParticles(to, layout.slot, 4, [COLORS.coral, COLORS.sunny, COLORS.card], now);
           }
           break;
+        }
         case 'projectileHit':
           if (event.target !== 'wall') {
             this.spawnParticles(cellCenter(event.pos, layout), layout.slot, 8, [
@@ -692,6 +718,7 @@ export class BoardRenderer {
     this.drawEnemies(ctx, state, layout, oldLayout, gridChanged, intents, now, tokenLayout);
     this.drawProjectiles(ctx, state, layout, now);
     this.drawGhosts(ctx, state, layout, oldLayout, gridChanged, tokenLayout, now);
+    this.drawShots(ctx, now);
     this.drawParticles(ctx, now);
     this.drawFloaters(ctx, now);
 
@@ -1929,6 +1956,89 @@ export class BoardRenderer {
           NEUTRAL_GAZE,
           false,
         );
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawShots(ctx: CanvasRenderingContext2D, now: number): void {
+    this.shots = this.shots.filter((shot) => now - shot.start < shot.duration);
+    if (this.reducedMotion || this.shots.length === 0) {
+      return;
+    }
+    const impactRays: ReadonlyArray<readonly [number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (const shot of this.shots) {
+      const p = progressBetween(now, shot.start, shot.duration, false);
+      const fade = 1 - easeOutCubic(p);
+      const dx = shot.to.x - shot.from.x;
+      const dy = shot.to.y - shot.from.y;
+      if (Math.hypot(dx, dy) < 0.5) {
+        continue;
+      }
+      ctx.save();
+      ctx.lineCap = 'round';
+
+      ctx.globalAlpha = 0.45 * fade;
+      ctx.strokeStyle = COLORS.coral;
+      ctx.lineWidth = shot.width * 1.35;
+      ctx.beginPath();
+      ctx.moveTo(shot.from.x, shot.from.y);
+      ctx.lineTo(shot.to.x, shot.to.y);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.98 * fade;
+      ctx.strokeStyle = COLORS.coralDark;
+      ctx.lineWidth = Math.max(3, shot.width * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(shot.from.x, shot.from.y);
+      ctx.lineTo(shot.to.x, shot.to.y);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.98 * fade;
+      ctx.strokeStyle = COLORS.card;
+      ctx.lineWidth = Math.max(1.8, shot.width * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(shot.from.x, shot.from.y);
+      ctx.lineTo(shot.to.x, shot.to.y);
+      ctx.stroke();
+
+      const burstEase = easeOutCubic(p);
+      const muzzleRadius = Math.max(4, shot.width * 0.32) * (0.8 + 0.4 * burstEase);
+      ctx.globalAlpha = 0.9 * fade;
+      ctx.fillStyle = COLORS.sunny;
+      ctx.beginPath();
+      ctx.arc(shot.from.x, shot.from.y, muzzleRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.98 * fade;
+      ctx.fillStyle = COLORS.card;
+      ctx.beginPath();
+      ctx.arc(shot.from.x, shot.from.y, muzzleRadius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      const impactRadius = Math.max(5, shot.width * (0.55 + 1.3 * burstEase));
+      ctx.globalAlpha = 0.95 * fade;
+      ctx.strokeStyle = COLORS.card;
+      ctx.lineWidth = Math.max(2, shot.width * 0.14);
+      ctx.beginPath();
+      ctx.arc(shot.to.x, shot.to.y, impactRadius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = COLORS.coral;
+      ctx.lineWidth = Math.max(1.8, shot.width * 0.12);
+      const inner = Math.max(4, impactRadius * 0.55);
+      for (const [ox, oy] of impactRays) {
+        ctx.beginPath();
+        ctx.moveTo(shot.to.x + ox * inner, shot.to.y + oy * inner);
+        ctx.lineTo(
+          shot.to.x + ox * (inner + shot.width * 0.45),
+          shot.to.y + oy * (inner + shot.width * 0.45),
+        );
+        ctx.stroke();
       }
       ctx.restore();
     }

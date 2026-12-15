@@ -192,6 +192,7 @@ export type GameEvent =
       type: 'pierce';
       dieId: number;
       diePos: Pos;
+      dieTo: Pos | null;
       dieLevel: number;
       dieHpBefore: number;
       dieHpAfter: number;

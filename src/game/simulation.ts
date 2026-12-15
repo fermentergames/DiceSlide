@@ -264,12 +264,13 @@ function chooseBestAttack(state: GameState): AttackChoice | null {
       if (safe) {
         score += 70;
       }
-      if (
-        preview.kind !== 'pierce' &&
-        preview.dieAdvances &&
-        isGuardCell(state, die.pos) &&
-        !isGuardCell(state, preview.enemyPos)
-      ) {
+      const advancePos =
+        preview.kind === 'pierce'
+          ? preview.dieTo
+          : preview.dieAdvances
+            ? preview.enemyPos
+            : null;
+      if (advancePos && isGuardCell(state, die.pos) && !isGuardCell(state, advancePos)) {
         score -= 35;
       }
       if (!best || score > best.score) {

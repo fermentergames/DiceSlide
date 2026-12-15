@@ -43,7 +43,7 @@ export const TIER_UNLOCKS: readonly TierUnlock[] = [
     name: 'Pierce',
     icon: '➤',
     short: `Pierce ${BALANCE.pierceLength}`,
-    description: `Cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells of the line.`,
+    description: `Cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells of the line; the die advances to the chosen target if that enemy dies.`,
   },
   {
     level: 6,

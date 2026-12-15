@@ -44,6 +44,8 @@ export interface PierceAttackPreview {
   dieAttack: number;
   dieHpAfter: number;
   dieRemoved: boolean;
+  dieAdvances: boolean;
+  dieTo: Pos | null;
 }
 
 export type AttackPreview = SingleAttackPreview | PierceAttackPreview;
@@ -146,6 +148,12 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
       });
       const totalReturnDamage = targets.reduce((total, target) => total + target.returnDamage, 0);
       const dieHpAfter = Math.max(0, die.hp - totalReturnDamage);
+      const dieRemoved = dieHpAfter <= 0;
+      const chosenEnemy = findEnemyAt(state.enemies, to);
+      const chosenRemoved =
+        chosenEnemy !== undefined &&
+        targets.some((target) => target.enemyId === chosenEnemy.id && target.enemyRemoved);
+      const dieAdvances = chosenRemoved && !dieRemoved;
       return {
         kind: 'pierce',
         dir,
@@ -153,7 +161,9 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
         totalReturnDamage,
         dieAttack,
         dieHpAfter,
-        dieRemoved: dieHpAfter <= 0,
+        dieRemoved,
+        dieAdvances,
+        dieTo: dieAdvances ? { ...to } : null,
       };
     }
   }

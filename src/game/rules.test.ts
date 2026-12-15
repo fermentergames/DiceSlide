@@ -437,7 +437,7 @@ describe('combat model and timing', () => {
     });
   });
 
-  it('makes level 4 cardinal attacks pierce every enemy in the next 3 cells', () => {
+  it('makes level 4 cardinal attacks pierce the next 3 cells and move to the chosen target', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
       enemies: [
@@ -446,21 +446,45 @@ describe('combat model and timing', () => {
         makeEnemy('grunt', 3, { c: 4, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
       ],
     });
-    const preview = previewPlayerAttack(state, { c: 0, r: 2 }, { c: 1, r: 2 });
+    const preview = previewPlayerAttack(state, { c: 0, r: 2 }, { c: 3, r: 2 });
     expect(preview?.kind).toBe('pierce');
     if (preview?.kind === 'pierce') {
       expect(preview.targets.map((target) => target.enemyId)).toEqual([1, 2]);
       expect(preview.totalReturnDamage).toBe(0);
+      expect(preview.dieAdvances).toBe(true);
+      expect(preview.dieTo).toEqual({ c: 3, r: 2 });
     }
     const result = dispatchPlayerAction(state, {
       type: 'attackEnemy',
       from: { c: 0, r: 2 },
-      to: { c: 1, r: 2 },
+      to: { c: 3, r: 2 },
     });
     expect(result.changed).toBe(true);
     expect(result.state.enemies.map((enemy) => enemy.id)).toEqual([3]);
+    expect(result.state.dice[0]?.pos).toEqual({ c: 3, r: 2 });
+    expect(result.events[0]).toMatchObject({ type: 'pierce', dieTo: { c: 3, r: 2 } });
+  });
+
+  it('does not advance a piercing die when the chosen target survives', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
+        makeEnemy('grunt', 2, { c: 3, r: 2 }, { hp: 20, maxHp: 20, countdown: 2 }),
+      ],
+    });
+    const preview = previewPlayerAttack(state, { c: 0, r: 2 }, { c: 3, r: 2 });
+    expect(preview).toMatchObject({ kind: 'pierce', dieAdvances: false, dieTo: null });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 0, r: 2 },
+      to: { c: 3, r: 2 },
+    });
+    expect(result.changed).toBe(true);
     expect(result.state.dice[0]?.pos).toEqual({ c: 0, r: 2 });
-    expect(result.events[0]).toMatchObject({ type: 'pierce' });
+    expect(result.state.enemies.find((enemy) => enemy.id === 1)).toBeUndefined();
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(15);
+    expect(result.events[0]).toMatchObject({ type: 'pierce', dieTo: null });
   });
 });
 

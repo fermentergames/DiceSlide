@@ -279,6 +279,11 @@ function applyPlayerAttack(
       }
     }
     die.hp = preview.dieHpAfter;
+    let dieTo: Pos | null = null;
+    if (preview.dieAdvances && preview.dieTo) {
+      die.pos = { ...preview.dieTo };
+      dieTo = { ...preview.dieTo };
+    }
     if (preview.dieRemoved) {
       removeDieById(state, die.id);
     }
@@ -286,6 +291,7 @@ function applyPlayerAttack(
       type: 'pierce',
       dieId,
       diePos,
+      dieTo,
       dieLevel,
       dieHpBefore,
       dieHpAfter: preview.dieHpAfter,
