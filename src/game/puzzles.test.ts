@@ -4,6 +4,8 @@ import { getCorePos } from './grid';
 import {
   analyzePuzzle,
   createPuzzleState,
+  findIgnoredDieWin,
+  findWinWithoutMechanic,
   generatePuzzleCandidate,
   getPuzzleCatalog,
   getPuzzleTierSearchOptions,
@@ -86,6 +88,35 @@ describe('generated puzzle catalog', () => {
     },
     CATALOG_TEST_TIMEOUT,
   );
+
+  it('requires every starting die in every winning line', () => {
+    for (const puzzle of getPuzzleCatalog()) {
+      const options = getPuzzleTierSearchOptions(puzzle.difficulty ?? 'medium');
+      const analysis = analyzePuzzle(puzzle, options);
+      expect(analysis.usesAllDice, `${puzzle.id} shortest line should use every die`).toBe(true);
+      const ignored = findIgnoredDieWin(puzzle, options);
+      expect(ignored.capped, `${puzzle.id} die-usage search should finish`).toBe(false);
+      expect(ignored.ignoredDieIndex, `${puzzle.id} should not allow skipping a die`).toBeNull();
+    }
+  });
+
+  it('requires the mechanic promised by the puzzle theme', () => {
+    const requirements: Record<string, Array<'merge' | 'move' | 'sacrifice'>> = {
+      p1: ['merge'],
+      p2: ['move'],
+      p3: ['merge', 'move'],
+      p5: ['sacrifice'],
+      p6: ['sacrifice'],
+    };
+    for (const puzzle of getPuzzleCatalog()) {
+      const options = getPuzzleTierSearchOptions(puzzle.difficulty ?? 'medium');
+      for (const mechanic of requirements[puzzle.id] ?? []) {
+        const check = findWinWithoutMechanic(puzzle, mechanic, options);
+        expect(check.capped, `${puzzle.id} mechanic search should finish`).toBe(false);
+        expect(check.found, `${puzzle.id} should require ${mechanic}`).toBe(false);
+      }
+    }
+  });
 
   it('uses the normal enemy cast stats for every puzzle enemy', () => {
     for (const puzzle of getPuzzleCatalog()) {

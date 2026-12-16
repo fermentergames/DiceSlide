@@ -1,6 +1,6 @@
 import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
 import { getValidAttackTargets } from './combat';
-import { getCorePos, keyOf, manhattan } from './grid';
+import { findDieAt, getCorePos, keyOf, manhattan } from './grid';
 import { getValidMergeTargets } from './merging';
 import { getValidMoveTargets } from './movement';
 import { planEnemyIntent } from './pathing';
@@ -167,11 +167,16 @@ interface SearchContext {
   capped: boolean;
 }
 
+type ActionFilter = (state: GameState, action: GameAction) => boolean;
+type TransitionFilter = (state: GameState, action: GameAction, result: ReturnType<typeof dispatch>) => boolean;
+
 function hasWinningLine(
   state: GameState,
   remaining: number,
   ctx: SearchContext,
   memo: Map<string, boolean>,
+  filter?: ActionFilter,
+  transitionFilter?: TransitionFilter,
 ): boolean {
   if (state.phase === 'victory') {
     return true;
@@ -190,14 +195,20 @@ function hasWinningLine(
   }
   ctx.nodes += 1;
   for (const action of getValidPuzzleActions(state)) {
+    if (filter && !filter(state, action)) {
+      continue;
+    }
     const result = dispatch(state, action);
     if (!result.changed) {
+      continue;
+    }
+    if (transitionFilter && !transitionFilter(state, action, result)) {
       continue;
     }
     if (eventsDamageCore(result.events) || result.state.phase === 'defeat') {
       continue;
     }
-    if (hasWinningLine(result.state, remaining - 1, ctx, memo)) {
+    if (hasWinningLine(result.state, remaining - 1, ctx, memo, filter, transitionFilter)) {
       memo.set(key, true);
       return true;
     }
@@ -358,6 +369,20 @@ export interface PuzzleAnalysis {
   usesMerge: boolean;
   usesAttack: boolean;
   usesSacrifice: boolean;
+  usesAllDice: boolean;
+}
+
+function touchedDieIds(state: GameState, action: GameAction): number[] {
+  if (action.type === 'moveDie' || action.type === 'attackEnemy') {
+    const die = findDieAt(state.dice, action.from);
+    return die ? [die.id] : [];
+  }
+  if (action.type === 'swipeMerge') {
+    const source = findDieAt(state.dice, action.from);
+    const target = findDieAt(state.dice, action.to);
+    return [source?.id, target?.id].filter((id): id is number => id !== undefined);
+  }
+  return [];
 }
 
 /** Finds a shortest Core-safe solution. Dice may be damaged or die. */
@@ -403,6 +428,7 @@ export function analyzePuzzle(
     usesMerge: false,
     usesAttack: false,
     usesSacrifice: false,
+    usesAllDice: false,
   };
   if (!shortest.actions || shortest.actions.length === 0) {
     return base;
@@ -411,13 +437,18 @@ export function analyzePuzzle(
   const solution = shortest.actions;
   let replay = initial;
   let usesSacrifice = false;
+  const touchedDice = new Set<number>();
   for (const action of solution) {
+    for (const id of touchedDieIds(replay, action)) {
+      touchedDice.add(id);
+    }
     const result = dispatch(replay, action);
     if (eventsKillDie(result.events)) {
       usesSacrifice = true;
     }
     replay = result.state;
   }
+  const usesAllDice = initial.dice.every((die) => touchedDice.has(die.id));
 
   const firstCtx: SearchContext = { maxNodes, nodes: 0, capped: false };
   const firstMemo = new Map<string, boolean>();
@@ -476,7 +507,90 @@ export function analyzePuzzle(
     usesMerge: solution.some((action) => action.type === 'swipeMerge'),
     usesAttack: solution.some((action) => action.type === 'attackEnemy'),
     usesSacrifice,
+    usesAllDice,
   };
+}
+
+export interface PuzzleIgnoredDieResult {
+  ignoredDieIndex: number | null;
+  capped: boolean;
+}
+
+export type PuzzleMechanic = 'merge' | 'move' | 'sacrifice';
+
+export interface PuzzleMechanicCheck {
+  /** True when a winning line exists without using the mechanic. */
+  found: boolean;
+  capped: boolean;
+}
+
+/** Searches for a winning line that avoids a specific mechanic. */
+export function findWinWithoutMechanic(
+  puzzle: PuzzleDef,
+  mechanic: PuzzleMechanic,
+  options: PuzzleAnalysisOptions = {},
+): PuzzleMechanicCheck {
+  const maxDepth = options.maxDepth ?? 6;
+  const maxNodes = options.maxNodes ?? 24000;
+  const initial = createPuzzleState(puzzle);
+  const actionFilter: ActionFilter | undefined =
+    mechanic === 'merge'
+      ? (_state, action) => action.type !== 'swipeMerge'
+      : mechanic === 'move'
+        ? (_state, action) => action.type !== 'moveDie'
+        : undefined;
+  const transitionFilter: TransitionFilter | undefined =
+    mechanic === 'sacrifice'
+      ? (_state, _action, result) => !eventsKillDie(result.events)
+      : undefined;
+  const ctx: SearchContext = { maxNodes, nodes: 0, capped: false };
+  const memo = new Map<string, boolean>();
+  const found = hasWinningLine(initial, maxDepth, ctx, memo, actionFilter, transitionFilter);
+  return { found, capped: ctx.capped };
+}
+
+/**
+ * Searches for a winning line that never commands one of the starting dice.
+ * Returns the first such die index, or null when every winning line uses every die.
+ */
+export function findIgnoredDieWin(
+  puzzle: PuzzleDef,
+  options: PuzzleAnalysisOptions = {},
+): PuzzleIgnoredDieResult {
+  const maxDepth = options.maxDepth ?? 6;
+  const maxNodes = options.maxNodes ?? 24000;
+  const initial = createPuzzleState(puzzle);
+  let cappedAny = false;
+
+  for (let index = 0; index < initial.dice.length; index += 1) {
+    const dieId = initial.dice[index]?.id;
+    const diePos = initial.dice[index]?.pos;
+    if (dieId === undefined || !diePos) {
+      continue;
+    }
+    const posKey = keyOf(diePos);
+    const filter: ActionFilter = (state, action) => {
+      if (!state.dice.some((die) => die.id === dieId)) {
+        return true;
+      }
+      if (action.type === 'moveDie' || action.type === 'attackEnemy') {
+        return keyOf(action.from) !== posKey;
+      }
+      if (action.type === 'swipeMerge') {
+        return keyOf(action.from) !== posKey && keyOf(action.to) !== posKey;
+      }
+      return true;
+    };
+    const ctx: SearchContext = { maxNodes, nodes: 0, capped: false };
+    const memo = new Map<string, boolean>();
+    if (hasWinningLine(initial, maxDepth, ctx, memo, filter)) {
+      return { ignoredDieIndex: index, capped: false };
+    }
+    if (ctx.capped) {
+      cappedAny = true;
+    }
+  }
+  return { ignoredDieIndex: null, capped: cappedAny };
 }
 
 interface GeneratorTierConfig {
@@ -559,6 +673,9 @@ function criteriaForTier(difficulty: PuzzleDifficulty): GeneratorTierConfig {
 
 function meetsTierCriteria(analysis: PuzzleAnalysis, cfg: GeneratorTierConfig): boolean {
   if (!analysis.solvable || analysis.capped) {
+    return false;
+  }
+  if (!analysis.usesAllDice) {
     return false;
   }
   if (analysis.waitWins) {
@@ -726,12 +843,12 @@ interface CuratedCatalogEntry {
 // Seeds were selected offline against the tier criteria in GENERATOR_TIERS so
 // the catalog loads instantly and stays deterministic at runtime.
 const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
-  { seed: 166, difficulty: 'easy', title: 'Puzzle 1 · Merge Lesson', note: 'Merge intro' },
-  { seed: 36, difficulty: 'easy', title: 'Puzzle 2 · Sidestep', note: 'Movement and angles' },
-  { seed: 116, difficulty: 'medium', title: 'Puzzle 3 · Three Twos', note: 'Merge opens the line' },
-  { seed: 204, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
+  { seed: 434, difficulty: 'easy', title: 'Puzzle 1 · Merge Lesson', note: 'Merge required' },
+  { seed: 475, difficulty: 'easy', title: 'Puzzle 2 · Sidestep', note: 'Movement required' },
+  { seed: 339, difficulty: 'medium', title: 'Puzzle 3 · Twin Twos', note: 'Merge and move' },
+  { seed: 611, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
   { seed: 549, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
-  { seed: 1132, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Merge under fire' },
+  { seed: 2070, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Two gunners, three dice' },
 ];
 
 const DIFFICULTY_LABEL: Record<PuzzleDifficulty, string> = {
