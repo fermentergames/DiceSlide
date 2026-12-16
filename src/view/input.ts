@@ -23,8 +23,10 @@ export interface InputCallbacks {
 
 /**
  * Picks the highlighted target from a drag gesture. Alignment picks the
- * direction, while radial distance lets a longer drag reach further targets
- * (jump/stride/pierce lines). Merge targets keep swipe priority.
+ * direction, radial distance reaches further move/pierce targets, and a merge
+ * in the same direction only activates once the drag goes beyond the movement
+ * available that way. This keeps a short drag a move even when an equal die is
+ * waiting further down the row or column.
  */
 export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | null {
   const magnitude = Math.hypot(drag.offsetX, drag.offsetY);
@@ -49,8 +51,33 @@ export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | nu
     if (alignment < 0.55) {
       continue;
     }
-    const distanceError = Math.abs(targetMagnitude - magnitude) / slot;
     const isMerge = drag.mergeTargets.some((mergeTarget) => isSamePos(mergeTarget, target));
+    if (isMerge) {
+      let movementReach = 0;
+      let hasCloserMove = false;
+      const targetDirC = dc / distance;
+      const targetDirR = dr / distance;
+      for (const moveTarget of drag.moveTargets) {
+        const mdc = moveTarget.c - drag.from.c;
+        const mdr = moveTarget.r - drag.from.r;
+        const moveDistance = Math.hypot(mdc, mdr);
+        if (moveDistance <= 0) {
+          continue;
+        }
+        const sameDirection = (mdc / moveDistance) * targetDirC + (mdr / moveDistance) * targetDirR;
+        if (sameDirection < 0.999) {
+          continue;
+        }
+        movementReach = Math.max(movementReach, moveDistance);
+        if (moveDistance < distance - 1e-6) {
+          hasCloserMove = true;
+        }
+      }
+      if (hasCloserMove && magnitude <= movementReach * slot + 0.5) {
+        continue;
+      }
+    }
+    const distanceError = Math.abs(targetMagnitude - magnitude) / slot;
     const score = alignment * 2 - distanceError * 0.35 + (isMerge ? 1.5 : 0);
     if (best === null || score > bestScore) {
       bestScore = score;
@@ -305,7 +332,7 @@ export class BoardInput {
     if (abilities.pierce) {
       reach = Math.max(reach, BALANCE.pierceLength);
     }
-    return slot * (reach > 1 ? reach + 0.35 : 0.42);
+    return slot * (reach + 0.35);
   }
 
   private clampOffset(

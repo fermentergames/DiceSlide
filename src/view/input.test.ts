@@ -39,13 +39,43 @@ describe('drag hover target resolution', () => {
     expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 3 }, SLOT)).toEqual({ c: 3, r: 2 });
   });
 
-  it('keeps merge priority when a merge target shares the swipe direction', () => {
+  it('moves on a short drag and merges only when the drag passes movement reach', () => {
     const drag = makeDrag({
       from: { c: 0, r: 0 },
       offsetX: SLOT * 0.4,
       mergeTargets: [{ c: 3, r: 0 }],
       moveTargets: [{ c: 1, r: 0 }],
     });
-    expect(resolveDragHoverTarget(drag, SLOT)).toEqual({ c: 3, r: 0 });
+    expect(resolveDragHoverTarget(drag, SLOT)).toEqual({ c: 1, r: 0 });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 1.2 }, SLOT)).toEqual({
+      c: 3,
+      r: 0,
+    });
+  });
+
+  it('still merges on a short drag when no movement is possible toward the equal die', () => {
+    const drag = makeDrag({
+      from: { c: 0, r: 0 },
+      offsetX: SLOT * 0.4,
+      mergeTargets: [{ c: 1, r: 0 }],
+    });
+    expect(resolveDragHoverTarget(drag, SLOT)).toEqual({ c: 1, r: 0 });
+  });
+
+  it('uses the full movement reach before allowing a merge for long-reach dice', () => {
+    const drag = makeDrag({
+      from: { c: 0, r: 0 },
+      offsetX: SLOT * 1.9,
+      mergeTargets: [{ c: 4, r: 0 }],
+      moveTargets: [
+        { c: 1, r: 0 },
+        { c: 2, r: 0 },
+      ],
+    });
+    expect(resolveDragHoverTarget(drag, SLOT)).toEqual({ c: 2, r: 0 });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 2.2 }, SLOT)).toEqual({
+      c: 4,
+      r: 0,
+    });
   });
 });

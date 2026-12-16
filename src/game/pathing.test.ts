@@ -131,7 +131,7 @@ describe('pathfinding', () => {
   });
 
   it('ignores equal or stronger dice and keeps non-hunters Core-focused', () => {
-    const equalState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 2, 2)] });
+    const equalState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 3, 3)] });
     const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
     expect(chooseEnemyStep(equalState, grunt)).toEqual(nextStep(equalState, grunt.pos));
 

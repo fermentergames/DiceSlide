@@ -55,7 +55,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
   grunt: {
     name: 'Grunt',
     speed: 2,
-    hp: 2,
+    hp: 3,
     attack: 2,
     huntsDice: true,
     moveSteps: 1,
