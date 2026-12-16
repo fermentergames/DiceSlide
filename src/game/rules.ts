@@ -42,6 +42,29 @@ function unchanged(state: GameState): ReducerResult {
   return { state, events: [], changed: false };
 }
 
+/** Any event that removes HP from a player die or the Core. */
+export function eventDamagesPlayer(event: GameEvent): boolean {
+  switch (event.type) {
+    case 'battle':
+      return event.enemyAttack > 0;
+    case 'pierce':
+      return event.targets.some((target) => target.returnDamage > 0) || event.dieHpAfter < event.dieHpBefore;
+    case 'enemyShot':
+    case 'projectileHit':
+      return event.target !== 'wall' && event.damage > 0;
+    case 'hazardTriggered':
+      return event.amount > 0;
+    case 'coreDamaged':
+      return event.amount > 0;
+    default:
+      return false;
+  }
+}
+
+export function eventsDamagePlayer(events: readonly GameEvent[]): boolean {
+  return events.some(eventDamagesPlayer);
+}
+
 function removeEnemyById(state: GameState, enemyId: number): Enemy | null {
   const index = state.enemies.findIndex((enemy) => enemy.id === enemyId);
   if (index < 0) {
@@ -268,6 +291,8 @@ function createStateForWave(
     debugMode: false,
     cantLose: true,
     labMode,
+    puzzleId: null,
+    puzzleTitle: null,
   };
   spawnWave(state, wave, []);
   return state;
@@ -943,7 +968,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
   if (state.phase !== 'playing') {
     return;
   }
-  if (state.enemies.length === 0 && !state.debugMode) {
+  if (state.enemies.length === 0 && !state.debugMode && state.puzzleId === null) {
     advanceAfterClear(state, events);
   }
 }
@@ -981,7 +1006,9 @@ function advanceRack(state: GameState, events: GameEvent[]): void {
 /** Applies the player half of a turn: action count and one step of rack filling. */
 function finishPlayerAction(state: GameState, events: GameEvent[]): void {
   state.actionsTaken += 1;
-  advanceRack(state, events);
+  if (state.puzzleId === null) {
+    advanceRack(state, events);
+  }
 }
 
 const TURN_ACTIONS: ReadonlySet<GameAction['type']> = new Set([
@@ -1008,9 +1035,19 @@ export function resolveEnemyPhase(state: GameState): ReducerResult {
   const next = structuredClone(state);
   const events: GameEvent[] = [];
   runEnemyPhase(next, events);
-  if (next.phase === 'playing' && !next.debugMode && next.enemies.length === 0) {
-    // A player-initiated attack can clear the last enemy before the enemy phase runs.
-    advanceAfterClear(next, events);
+  if (next.phase === 'playing') {
+    if (next.puzzleId !== null) {
+      if (eventsDamagePlayer(events)) {
+        next.phase = 'defeat';
+        events.push({ type: 'defeat' });
+      } else if (next.enemies.length === 0) {
+        next.phase = 'victory';
+        events.push({ type: 'victory' });
+      }
+    } else if (!next.debugMode && next.enemies.length === 0) {
+      // A player-initiated attack can clear the last enemy before the enemy phase runs.
+      advanceAfterClear(next, events);
+    }
   }
   return { state: next, events, changed: true };
 }
@@ -1215,26 +1252,57 @@ export function dispatchPlayerAction(state: GameState, action: GameAction): Redu
     return unchanged(state);
   }
 
+  let result: ReducerResult;
   switch (action.type) {
     case 'placeRackDie':
-      return handlePlaceRackDie(state, action.slot, action.pos);
+      result = handlePlaceRackDie(state, action.slot, action.pos);
+      break;
     case 'swipeMerge':
-      return handleSwipeMerge(state, action.from, action.to);
+      result = handleSwipeMerge(state, action.from, action.to);
+      break;
     case 'moveDie':
-      return handleMoveDie(state, action.from, action.to);
+      result = handleMoveDie(state, action.from, action.to);
+      break;
     case 'attackEnemy':
-      return handleAttackEnemy(state, action.from, action.to);
+      result = handleAttackEnemy(state, action.from, action.to);
+      break;
     case 'wait':
-      return handleWait(state);
+      result = handleWait(state);
+      break;
     case 'debugSetEnabled':
-      return handleDebugSetEnabled(state, action.enabled);
+      result = handleDebugSetEnabled(state, action.enabled);
+      break;
     case 'debugSetCantLose':
-      return handleDebugSetCantLose(state, action.enabled);
+      result = handleDebugSetCantLose(state, action.enabled);
+      break;
     case 'debugPlaceEnemy':
-      return handleDebugPlaceEnemy(state, action.kind, action.pos);
+      result = handleDebugPlaceEnemy(state, action.kind, action.pos);
+      break;
     case 'debugClearEnemies':
-      return handleDebugClearEnemies(state);
+      result = handleDebugClearEnemies(state);
+      break;
   }
+  return finalizePuzzlePlayerResult(result, action);
+}
+
+function finalizePuzzlePlayerResult(result: ReducerResult, action: GameAction): ReducerResult {
+  if (
+    !result.changed ||
+    result.state.puzzleId === null ||
+    result.state.phase !== 'playing' ||
+    !actionEndsTurn(action)
+  ) {
+    return result;
+  }
+  if (eventsDamagePlayer(result.events)) {
+    result.state.phase = 'defeat';
+    return { state: result.state, events: [...result.events, { type: 'defeat' }], changed: true };
+  }
+  if (result.state.enemies.length === 0) {
+    result.state.phase = 'victory';
+    return { state: result.state, events: [...result.events, { type: 'victory' }], changed: true };
+  }
+  return result;
 }
 
 export function dispatch(state: GameState, action: GameAction): ReducerResult {
@@ -1242,7 +1310,7 @@ export function dispatch(state: GameState, action: GameAction): ReducerResult {
   if (!playerResult.changed) {
     return unchanged(state);
   }
-  if (!actionEndsTurn(action)) {
+  if (!actionEndsTurn(action) || playerResult.state.phase !== 'playing') {
     return playerResult;
   }
 

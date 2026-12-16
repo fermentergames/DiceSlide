@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Enemy } from '../game/types';
-import { buildDieTooltip, buildEnemyTooltip } from './tooltip';
+import { buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './tooltip';
 
 describe('tooltip content', () => {
   it('summarizes enemy stats and gimmick concisely', () => {
@@ -19,6 +19,14 @@ describe('tooltip content', () => {
     expect(tip.title).toBe('Toxic');
     expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['⚔2', '♥1/3', '⏱2']);
     expect(tip.note?.text).toBe('Poison cloud on death');
+    expect(tip.chips).toEqual([]);
+  });
+
+  it('summarizes the Core with its HP and a plea to protect it', () => {
+    const tip = buildCoreTooltip({ pos: { c: 1, r: 4 }, hp: 7, maxHp: 10 });
+    expect(tip.title).toBe('Core');
+    expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['♥7/10']);
+    expect(tip.note?.text).toBe('Protect me!');
     expect(tip.chips).toEqual([]);
   });
 

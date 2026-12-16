@@ -3,9 +3,10 @@ import './styles.css';
 import { Sfx } from './audio/sfx';
 import { ENEMY_STATS } from './game/balance';
 import { findAttackTargetInDirection, previewPlayerAttack } from './game/combat';
-import { findDieAt, findEnemyAt } from './game/grid';
+import { findDieAt, findEnemyAt, isSamePos } from './game/grid';
 import { canMoveDie, findMoveTargetInDirection } from './game/movement';
 import { findMergePair, findMergeTargetInDirection } from './game/merging';
+import { createPuzzleState, getPuzzleById, getPuzzleCatalog } from './game/puzzles';
 import {
   actionEndsTurn,
   createInitialState,
@@ -20,7 +21,7 @@ import { DebugPanel } from './view/debugPanel';
 import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
 import { RackUi } from './view/rackUi';
-import { Tooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
+import { Tooltip, buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
 
 function getEl<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -108,6 +109,9 @@ function labKindFromQuery(): EnemyKind | null {
 }
 
 const labKind = labKindFromQuery();
+type RunMode = 'endless' | 'puzzle';
+let activeMode: RunMode = 'endless';
+let activePuzzleId: string | null = null;
 const CANT_LOSE_STORAGE_KEY = 'diceslide.cantLose';
 
 function readCantLosePreference(): boolean {
@@ -128,6 +132,14 @@ function saveCantLosePreference(enabled: boolean): void {
 }
 
 function createRunState(seed?: number): GameState {
+  if (activeMode === 'puzzle') {
+    const puzzle = getPuzzleById(activePuzzleId) ?? getPuzzleCatalog()[0];
+    if (puzzle) {
+      const next = createPuzzleState(puzzle);
+      next.cantLose = readCantLosePreference();
+      return next;
+    }
+  }
   const resolvedSeed = seed ?? randomSeed();
   const next = labKind ? createLabState(labKind, resolvedSeed) : createInitialState(resolvedSeed);
   next.cantLose = readCantLosePreference();
@@ -135,6 +147,9 @@ function createRunState(seed?: number): GameState {
 }
 
 function startBannerLabel(): string {
+  if (activeMode === 'puzzle') {
+    return state.puzzleTitle ?? 'Puzzle';
+  }
   return labKind ? `Lab: ${ENEMY_STATS[labKind].name}` : 'Wave 1';
 }
 
@@ -212,6 +227,40 @@ function startNewRun(seed?: number): void {
   hud.hideModal();
   updateUi(false);
   hud.showBanner(startBannerLabel(), 'wave');
+}
+
+function startMode(mode: RunMode, puzzleId?: string): void {
+  if (mode === 'puzzle') {
+    const puzzles = getPuzzleCatalog();
+    const chosen = puzzleId ?? puzzles[0]?.id ?? null;
+    if (!chosen) {
+      return;
+    }
+    activeMode = 'puzzle';
+    activePuzzleId = chosen;
+  } else {
+    activeMode = 'endless';
+    activePuzzleId = null;
+  }
+  startNewRun();
+}
+
+function openModeMenu(): void {
+  tooltip.hide();
+  sfx.unlock();
+  sfx.play('ui');
+  const puzzles = getPuzzleCatalog().map((puzzle) => ({
+    id: puzzle.id,
+    title: puzzle.title,
+    description: puzzle.description,
+  }));
+  hud.showModeMenu({
+    currentMode: activeMode,
+    currentPuzzleId: state.puzzleId,
+    puzzles,
+    onEndless: () => startMode('endless'),
+    onPuzzle: (id) => startMode('puzzle', id),
+  });
 }
 
 function handleEvents(events: GameEvent[]): void {
@@ -305,7 +354,7 @@ function finishBusy(token: number): void {
   busyTimer = null;
   updateUi(false);
   if (state.phase !== 'playing') {
-    hud.showEnd(state, () => startNewRun());
+    hud.showEnd(state, () => startNewRun(), () => openModeMenu());
   }
 }
 
@@ -559,6 +608,17 @@ input = new BoardInput(canvas, renderer, {
       renderer.getSlotSize(state),
     );
   },
+  onInspectCore: (pos) => {
+    clearRackSelection();
+    if (!isSamePos(pos, state.core.pos)) {
+      return;
+    }
+    tooltip.show(
+      buildCoreTooltip(state.core),
+      renderer.clientCenterForCell(pos, state),
+      renderer.getSlotSize(state),
+    );
+  },
 });
 
 document.addEventListener('pointerdown', () => sfx.unlock(), { passive: true });
@@ -577,6 +637,10 @@ getEl<HTMLButtonElement>('debug-btn').addEventListener('click', () => {
     syncDebugUi(next);
     hud.showBanner(next ? 'Debug mode: on' : 'Debug mode: off', 'expand');
   }
+});
+
+getEl<HTMLButtonElement>('mode-btn').addEventListener('click', () => {
+  openModeMenu();
 });
 
 getEl<HTMLButtonElement>('help-btn').addEventListener('click', () => {

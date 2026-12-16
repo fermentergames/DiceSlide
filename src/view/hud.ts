@@ -22,6 +22,20 @@ export interface ModalConfig {
   dismissible?: boolean;
 }
 
+export interface ModeMenuPuzzle {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export interface ModeMenuOptions {
+  currentMode: 'endless' | 'puzzle';
+  currentPuzzleId: string | null;
+  puzzles: ModeMenuPuzzle[];
+  onEndless: () => void;
+  onPuzzle: (id: string) => void;
+}
+
 function getById<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
   if (!element) {
@@ -65,6 +79,7 @@ export class Hud {
   private readonly waitBtn: HTMLButtonElement;
   private readonly hpFill: HTMLElement;
   private readonly hpValue: HTMLElement;
+  private readonly modeLabel: HTMLElement;
   private readonly waveValue: HTMLElement;
   private readonly actionsValue: HTMLElement;
   private readonly banner: HTMLElement;
@@ -85,6 +100,7 @@ export class Hud {
     this.waitBtn = getById<HTMLButtonElement>('wait-btn');
     this.hpFill = getById('hp-fill');
     this.hpValue = getById('hp-value');
+    this.modeLabel = getById('mode-label');
     this.waveValue = getById('wave-value');
     this.actionsValue = getById('actions-value');
     this.banner = getById('banner');
@@ -123,7 +139,9 @@ export class Hud {
     const hpPercent = state.core.maxHp > 0 ? Math.max(0, state.core.hp / state.core.maxHp) * 100 : 0;
     this.hpFill.style.width = `${hpPercent}%`;
     this.hpValue.textContent = String(state.core.hp);
-    this.waveValue.textContent = String(state.waveIndex + 1);
+    this.modeLabel.textContent = state.puzzleId !== null ? 'Puzzle' : 'Wave';
+    this.waveValue.textContent =
+      state.puzzleId !== null ? state.puzzleId.toUpperCase() : String(state.waveIndex + 1);
     this.actionsValue.textContent = `${state.actionsTaken} ${state.actionsTaken === 1 ? 'turn' : 'turns'}`;
 
     const playing = state.phase === 'playing';
@@ -131,10 +149,19 @@ export class Hud {
     this.waitBtn.disabled = !playing || this.busy;
 
     if (!playing) {
-      this.tip.textContent =
-        state.phase === 'victory'
-          ? 'Victory! Play again to start a fresh run.'
-          : 'The Core cracked. Play again to try again.';
+      if (state.puzzleId !== null) {
+        this.tip.textContent =
+          state.phase === 'victory'
+            ? 'Puzzle solved with no damage!'
+            : 'Puzzle failed — any damage fails the puzzle.';
+      } else {
+        this.tip.textContent =
+          state.phase === 'victory'
+            ? 'Victory! Play again to start a fresh run.'
+            : 'The Core cracked. Play again to try again.';
+      }
+    } else if (state.puzzleId !== null) {
+      this.tip.textContent = 'Clear every enemy without taking damage. Puzzle racks do not refill.';
     } else if (rack.reason === 'zoneFull') {
       this.tip.textContent = 'Place zone is full — merge dice to make room.';
     } else if (rack.reason === 'noDice') {
@@ -183,6 +210,56 @@ export class Hud {
       this.bannerTimer = null;
     }
     this.banner.classList.remove('show');
+  }
+
+  showModeMenu(options: ModeMenuOptions): void {
+    const body: HTMLElement[] = [];
+    body.push(
+      makeEl(
+        'p',
+        undefined,
+        'Choose the endless run or jump into a generated puzzle. Puzzle goals require zero damage.',
+      ),
+    );
+
+    const modeList = makeEl('div', 'mode-list');
+    const endlessActive = options.currentMode === 'endless' && options.currentPuzzleId === null;
+    const endlessBtn = makeEl('button', `mode-option${endlessActive ? ' is-active' : ''}`);
+    endlessBtn.type = 'button';
+    endlessBtn.append(
+      makeEl('span', 'mode-option-title', endlessActive ? 'Endless (current)' : 'Endless'),
+      makeEl('span', 'mode-option-desc', 'Seeded endless waves, gradual unlocks, bosses, and twists.'),
+    );
+    endlessBtn.addEventListener('click', () => {
+      this.hideModal();
+      options.onEndless();
+    });
+    modeList.append(endlessBtn);
+
+    const puzzleHeading = makeEl('div', 'mode-section-title', 'Puzzle mode — zero damage');
+    modeList.append(puzzleHeading);
+    for (const puzzle of options.puzzles) {
+      const active = options.currentMode === 'puzzle' && options.currentPuzzleId === puzzle.id;
+      const button = makeEl('button', `mode-option${active ? ' is-active' : ''}`);
+      button.type = 'button';
+      button.append(
+        makeEl('span', 'mode-option-title', active ? `${puzzle.title} (current)` : puzzle.title),
+        makeEl('span', 'mode-option-desc', puzzle.description),
+      );
+      button.addEventListener('click', () => {
+        this.hideModal();
+        options.onPuzzle(puzzle.id);
+      });
+      modeList.append(button);
+    }
+    body.push(modeList);
+
+    this.showModal({
+      title: 'Modes & puzzles',
+      body,
+      actions: [{ label: 'Close', variant: 'secondary', onClick: () => {} }],
+      dismissible: true,
+    });
   }
 
   showModal(config: ModalConfig): void {
@@ -237,6 +314,7 @@ export class Hud {
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),
       ruleItem('Goal:', 'survive the endless waves. New enemy types unlock gradually; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 5 and again before Wave 9. Merge or place dice to build strength while the rack refills over turns.'),
+      ruleItem('Puzzles:', 'use the modes menu to open a puzzle. Clear every enemy without any die or the Core taking damage; the first damage fails the puzzle. Puzzle racks are fixed and do not refill.'),
     );
     this.showModal({
       title: 'How to play',
@@ -249,7 +327,7 @@ export class Hud {
   showRestartConfirm(onConfirm: () => void): void {
     this.showModal({
       title: 'Restart run?',
-      body: [makeEl('p', undefined, 'This starts a fresh Wave 1 with new dice.')],
+      body: [makeEl('p', undefined, 'This restarts the current run from its starting conditions.')],
       actions: [
         { label: 'Keep playing', variant: 'secondary', onClick: () => {} },
         { label: 'Restart', variant: 'coral', onClick: onConfirm },
@@ -258,31 +336,64 @@ export class Hud {
     });
   }
 
-  showEnd(state: GameState, onPlayAgain: () => void): void {
+  showEnd(state: GameState, onPlayAgain: () => void, onOpenModes?: () => void): void {
+    const puzzle = state.puzzleId !== null;
     const victory = state.phase === 'victory';
-    const title = victory ? (state.labMode ? 'Lab cleared!' : 'Core saved!') : 'Core cracked';
-    const message = victory
-      ? state.labMode
-        ? 'You cleared the lab.'
-        : `You survived ${state.waveIndex + 1} waves with ${state.core.hp} HP left.`
-      : `You fell on Wave ${state.waveIndex + 1} after clearing ${state.waveIndex} ${
-          state.waveIndex === 1 ? 'wave' : 'waves'
-        }.`;
+    const title = puzzle
+      ? victory
+        ? 'Puzzle solved!'
+        : 'Puzzle failed'
+      : victory
+        ? state.labMode
+          ? 'Lab cleared!'
+          : 'Core saved!'
+        : 'Core cracked';
+    const message = puzzle
+      ? victory
+        ? `You cleared ${state.puzzleTitle ?? 'the puzzle'} in ${state.actionsTaken} ${
+            state.actionsTaken === 1 ? 'turn' : 'turns'
+          } with no damage.`
+        : 'Puzzles fail as soon as any die or the Core takes damage. Try a different line.'
+      : victory
+        ? state.labMode
+          ? 'You cleared the lab.'
+          : `You survived ${state.waveIndex + 1} waves with ${state.core.hp} HP left.`
+        : `You fell on Wave ${state.waveIndex + 1} after clearing ${state.waveIndex} ${
+            state.waveIndex === 1 ? 'wave' : 'waves'
+          }.`;
 
     const stats = makeEl('div', 'result-stats');
-    const wavesCleared = victory ? state.waveIndex + 1 : state.waveIndex;
     const biggestDie = state.dice.reduce((max, die) => Math.max(max, die.level), 0);
-    stats.append(
-      statBox('Waves cleared', String(wavesCleared)),
-      statBox('Turns taken', String(state.actionsTaken)),
-      statBox('Core HP', `${state.core.hp} / ${state.core.maxHp}`),
-      statBox('Biggest die', biggestDie > 0 ? String(biggestDie) : '—'),
-    );
+    if (puzzle) {
+      stats.append(
+        statBox('Turns taken', String(state.actionsTaken)),
+        statBox('Core HP', `${state.core.hp} / ${state.core.maxHp}`),
+        statBox('Biggest die', biggestDie > 0 ? String(biggestDie) : '—'),
+      );
+    } else {
+      const wavesCleared = victory ? state.waveIndex + 1 : state.waveIndex;
+      stats.append(
+        statBox('Waves cleared', String(wavesCleared)),
+        statBox('Turns taken', String(state.actionsTaken)),
+        statBox('Core HP', `${state.core.hp} / ${state.core.maxHp}`),
+        statBox('Biggest die', biggestDie > 0 ? String(biggestDie) : '—'),
+      );
+    }
+
+    const actions: ModalButton[] = [];
+    if (puzzle && onOpenModes) {
+      actions.push({ label: 'Puzzle list', variant: 'secondary', onClick: onOpenModes });
+    }
+    actions.push({
+      label: puzzle ? (victory ? 'Replay puzzle' : 'Retry puzzle') : 'Play again',
+      variant: victory ? 'primary' : 'coral',
+      onClick: onPlayAgain,
+    });
 
     this.showModal({
       title,
       body: [makeEl('p', undefined, message), stats],
-      actions: [{ label: 'Play again', variant: victory ? 'primary' : 'coral', onClick: onPlayAgain }],
+      actions,
       dismissible: false,
     });
   }

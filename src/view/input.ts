@@ -18,6 +18,7 @@ export interface InputCallbacks {
   onTarget: (from: Pos, to: Pos) => void;
   onInspectEnemy: (pos: Pos) => void;
   onInspectDie: (pos: Pos) => void;
+  onInspectCore: (pos: Pos) => void;
 }
 
 /**
@@ -118,13 +119,8 @@ export class BoardInput {
         const tapped = findDieAt(state.dice, pos);
         if (!tapped) {
           this.clearSelection();
-          if (findEnemyAt(state.enemies, pos)) {
-            event.preventDefault();
-            this.callbacks.onInspectEnemy(pos);
-          } else {
-            event.preventDefault();
-            this.callbacks.onCellTap(pos);
-          }
+          event.preventDefault();
+          this.inspectOrTap(state, pos);
           return;
         }
         startedSelected = tapped.id === this.selected.dieId;
@@ -134,13 +130,8 @@ export class BoardInput {
 
     const die = findDieAt(state.dice, pos);
     if (!die) {
-      if (findEnemyAt(state.enemies, pos)) {
-        event.preventDefault();
-        this.callbacks.onInspectEnemy(pos);
-      } else {
-        event.preventDefault();
-        this.callbacks.onCellTap(pos);
-      }
+      event.preventDefault();
+      this.inspectOrTap(state, pos);
       return;
     }
 
@@ -235,6 +226,16 @@ export class BoardInput {
     }
     this.callbacks.onSwipe(from, to);
   };
+
+  private inspectOrTap(state: GameState, pos: Pos): void {
+    if (findEnemyAt(state.enemies, pos)) {
+      this.callbacks.onInspectEnemy(pos);
+    } else if (isSamePos(pos, state.core.pos)) {
+      this.callbacks.onInspectCore(pos);
+    } else {
+      this.callbacks.onCellTap(pos);
+    }
+  }
 
   private handlePointerCancel = (event: PointerEvent): void => {
     if (this.pointerId !== event.pointerId) {

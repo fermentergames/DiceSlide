@@ -104,6 +104,33 @@ export interface WaveDef {
   twist?: string | null;
 }
 
+export interface PuzzleDieDef {
+  pos: Pos;
+  level: number;
+  hp?: number;
+}
+
+export interface PuzzleEnemyDef {
+  kind: EnemyKind;
+  pos: Pos;
+  hp?: number;
+  attack?: number;
+  countdown?: number;
+  elite?: boolean;
+}
+
+export interface PuzzleDef {
+  id: string;
+  title: string;
+  description: string;
+  grid: GridPresetName;
+  coreHp?: number;
+  dice: PuzzleDieDef[];
+  enemies: PuzzleEnemyDef[];
+  /** Fixed starting rack values; puzzle racks do not refill. */
+  rack?: Array<number | null>;
+}
+
 export interface GameState {
   seed: number;
   rngState: number;
@@ -121,6 +148,8 @@ export interface GameState {
   debugMode: boolean;
   cantLose: boolean;
   labMode: boolean;
+  puzzleId: string | null;
+  puzzleTitle: string | null;
 }
 
 export type GameAction =

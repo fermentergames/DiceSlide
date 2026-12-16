@@ -1,6 +1,6 @@
 import { ENEMY_STATS } from '../game/balance';
 import { getDieAbilities, TIER_UNLOCKS } from '../game/upgrades';
-import type { Enemy, EnemyKind, PlayerDie } from '../game/types';
+import type { CoreState, Enemy, EnemyKind, PlayerDie } from '../game/types';
 
 export interface TooltipStat {
   icon: string;
@@ -82,6 +82,18 @@ export function buildDieTooltip(die: PlayerDie): TooltipContent {
     note: null,
     chipsTitle: '✨ Unlocks',
     chips: chips.length > 0 ? chips : ['🔒 None'],
+  };
+}
+
+export function buildCoreTooltip(core: CoreState): TooltipContent {
+  return {
+    titleIcon: '❤️',
+    title: 'Core',
+    badge: null,
+    stats: [{ icon: '♥', text: `${core.hp}/${core.maxHp}`, label: `HP ${core.hp} of ${core.maxHp}` }],
+    note: { icon: '🛡️', text: 'Protect me!' },
+    chipsTitle: null,
+    chips: [],
   };
 }
 

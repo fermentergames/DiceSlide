@@ -943,3 +943,62 @@ button:focus-visible {
   font-weight: 600;
   line-height: 1;
 }
+
+.mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.mode-section-title {
+  margin-top: 4px;
+  color: var(--ink-soft);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mode-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 100ms ease, transform 70ms ease;
+}
+
+.mode-option:hover {
+  background: var(--mint-soft);
+}
+
+.mode-option:active {
+  transform: translateY(1px);
+}
+
+.mode-option.is-active {
+  background: var(--sunny-soft);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.mode-option-title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.mode-option-desc {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 450;
+  line-height: 1.25;
+}
