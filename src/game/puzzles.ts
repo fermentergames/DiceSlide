@@ -1,21 +1,25 @@
 import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
 import { getValidAttackTargets } from './combat';
-import { getCorePos, isSamePos } from './grid';
+import { getCorePos, keyOf, manhattan } from './grid';
 import { getValidMergeTargets } from './merging';
 import { getValidMoveTargets } from './movement';
 import { planEnemyIntent } from './pathing';
 import { nextRandom } from './rng';
-import { dispatch, eventsDamagePlayer } from './rules';
+import { dispatch, eventsDamageCore } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
 import type {
   Enemy,
   EnemyKind,
   GameAction,
+  GameEvent,
   GameState,
   GridSize,
   PlayerDie,
   Pos,
   PuzzleDef,
+  PuzzleDifficulty,
+  PuzzleDieDef,
+  PuzzleEnemyDef,
 } from './types';
 
 function makeRng(seed: number): () => number {
@@ -35,28 +39,35 @@ function pick<T>(rng: () => number, items: readonly T[]): T {
   return items[int(rng, items.length)] as T;
 }
 
-function keyOfPos(pos: Pos): string {
-  return `${pos.c},${pos.r}`;
+export function resolvePuzzleGrid(def: PuzzleDef): GridSize {
+  return typeof def.grid === 'string' ? { ...GRID_PRESETS[def.grid] } : { ...def.grid };
 }
 
-function allPlayableCells(grid: GridSize, corePos: Pos): Pos[] {
+function allCells(grid: GridSize): Pos[] {
   const cells: Pos[] = [];
   for (let r = 0; r < grid.rows; r += 1) {
     for (let c = 0; c < grid.cols; c += 1) {
-      const pos = { c, r };
-      if (!isSamePos(pos, corePos)) {
-        cells.push(pos);
-      }
+      cells.push({ c, r });
     }
   }
   return cells;
 }
 
+function coversAllRowsAndColumns(grid: GridSize, cells: readonly Pos[]): boolean {
+  const rows = new Set<number>();
+  const cols = new Set<number>();
+  for (const cell of cells) {
+    rows.add(cell.r);
+    cols.add(cell.c);
+  }
+  return rows.size === grid.rows && cols.size === grid.cols;
+}
+
 /** Builds a fixed puzzle state with no wave progression and no rack refill. */
 export function createPuzzleState(def: PuzzleDef): GameState {
-  const grid = { ...GRID_PRESETS[def.grid] };
-  const corePos = getCorePos(grid);
-  const coreHp = def.coreHp ?? BALANCE.coreHp;
+  const grid = resolvePuzzleGrid(def);
+  const corePos = def.corePos ? { ...def.corePos } : getCorePos(grid);
+  const coreHp = def.coreHp ?? 1;
   const rack = Array.from({ length: BALANCE.rackSlots }, (_, index) => {
     const value = def.rack?.[index];
     return { die: typeof value === 'number' ? value : null, fillTurns: 0 };
@@ -103,6 +114,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     labMode: false,
     puzzleId: def.id,
     puzzleTitle: def.title,
+    puzzleDiceLost: 0,
   };
   for (const enemy of enemies) {
     enemy.intent = planEnemyIntent(state, enemy);
@@ -136,149 +148,675 @@ export function getValidPuzzleActions(state: GameState): GameAction[] {
   return actions;
 }
 
+function puzzleStateKey(state: GameState): string {
+  return JSON.stringify({
+    grid: state.grid,
+    core: state.core,
+    dice: state.dice,
+    enemies: state.enemies,
+    projectiles: state.projectiles,
+    hazards: state.hazards,
+    rack: state.rack,
+    phase: state.phase,
+    actionsTaken: state.hazards.length > 0 ? state.actionsTaken : 0,
+  });
+}
+
+interface SearchContext {
+  maxNodes: number;
+  nodes: number;
+  capped: boolean;
+}
+
+function hasWinningLine(
+  state: GameState,
+  remaining: number,
+  ctx: SearchContext,
+  memo: Map<string, boolean>,
+): boolean {
+  if (state.phase === 'victory') {
+    return true;
+  }
+  if (state.phase !== 'playing' || remaining <= 0) {
+    return false;
+  }
+  if (ctx.nodes >= ctx.maxNodes) {
+    ctx.capped = true;
+    return false;
+  }
+  const key = `${remaining}|${puzzleStateKey(state)}`;
+  const cached = memo.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  ctx.nodes += 1;
+  for (const action of getValidPuzzleActions(state)) {
+    const result = dispatch(state, action);
+    if (!result.changed) {
+      continue;
+    }
+    if (eventsDamageCore(result.events) || result.state.phase === 'defeat') {
+      continue;
+    }
+    if (hasWinningLine(result.state, remaining - 1, ctx, memo)) {
+      memo.set(key, true);
+      return true;
+    }
+    if (ctx.capped) {
+      return false;
+    }
+  }
+  memo.set(key, false);
+  return false;
+}
+
+interface ShortestSearchResult {
+  actions: GameAction[] | null;
+  nodes: number;
+  capped: boolean;
+}
+
+function findShortestSolution(
+  initial: GameState,
+  maxDepth: number,
+  maxNodes: number,
+): ShortestSearchResult {
+  const ctx: SearchContext = { maxNodes, nodes: 0, capped: false };
+  for (let depth = 1; depth <= maxDepth; depth += 1) {
+    const failed = new Set<string>();
+    const dfs = (state: GameState, remaining: number): GameAction[] | null => {
+      if (state.phase === 'victory') {
+        return [];
+      }
+      if (state.phase !== 'playing' || remaining <= 0) {
+        return null;
+      }
+      if (ctx.nodes >= ctx.maxNodes) {
+        ctx.capped = true;
+        return null;
+      }
+      const key = `${remaining}|${puzzleStateKey(state)}`;
+      if (failed.has(key)) {
+        return null;
+      }
+      ctx.nodes += 1;
+      for (const action of getValidPuzzleActions(state)) {
+        const result = dispatch(state, action);
+        if (!result.changed) {
+          continue;
+        }
+        if (eventsDamageCore(result.events) || result.state.phase === 'defeat') {
+          continue;
+        }
+        const rest = dfs(result.state, remaining - 1);
+        if (rest) {
+          return [action, ...rest];
+        }
+        if (ctx.capped) {
+          return null;
+        }
+      }
+      failed.add(key);
+      return null;
+    };
+    const actions = dfs(initial, depth);
+    if (actions) {
+      return { actions, nodes: ctx.nodes, capped: ctx.capped };
+    }
+    if (ctx.capped) {
+      break;
+    }
+  }
+  return { actions: null, nodes: ctx.nodes, capped: ctx.capped };
+}
+
+function countShortestLines(
+  initial: GameState,
+  depth: number,
+  maxLines: number,
+  maxNodes: number,
+): { count: number; capped: boolean; nodes: number } {
+  let count = 0;
+  let capped = false;
+  let nodes = 0;
+  const dfs = (state: GameState, remaining: number): void => {
+    if (count >= maxLines || nodes >= maxNodes) {
+      capped = true;
+      return;
+    }
+    if (state.phase === 'victory') {
+      count += 1;
+      return;
+    }
+    if (state.phase !== 'playing' || remaining <= 0) {
+      return;
+    }
+    nodes += 1;
+    for (const action of getValidPuzzleActions(state)) {
+      const result = dispatch(state, action);
+      if (!result.changed) {
+        continue;
+      }
+      if (eventsDamageCore(result.events) || result.state.phase === 'defeat') {
+        continue;
+      }
+      dfs(result.state, remaining - 1);
+      if (count >= maxLines || nodes >= maxNodes) {
+        capped = true;
+        return;
+      }
+    }
+  };
+  dfs(initial, depth);
+  return { count, capped, nodes };
+}
+
+function eventsKillDie(events: readonly GameEvent[]): boolean {
+  return events.some((event) => {
+    switch (event.type) {
+      case 'battle':
+        return event.dieHpAfter <= 0;
+      case 'pierce':
+        return event.dieRemoved || event.dieHpAfter <= 0;
+      case 'enemyShot':
+      case 'projectileHit':
+        return event.target === 'die' && event.dieHpAfter !== null && event.dieHpAfter <= 0;
+      case 'hazardTriggered':
+        return event.dieHpAfter <= 0;
+      default:
+        return false;
+    }
+  });
+}
+
 export interface PuzzleSolveResult {
   actions: GameAction[];
   nodes: number;
 }
 
-/**
- * Bounded depth-first search for a zero-damage solution. Any path that damages a
- * die or the Core is pruned immediately.
- */
+export interface PuzzleAnalysisOptions {
+  maxDepth?: number;
+  maxNodes?: number;
+  maxWinningLines?: number;
+}
+
+export interface PuzzleAnalysis {
+  solvable: boolean;
+  actions: GameAction[];
+  minLength: number;
+  nodes: number;
+  capped: boolean;
+  legalFirstActions: number;
+  winningFirstActions: number;
+  losingFirstActions: number;
+  losingFirstRatio: number;
+  shortestWinningLines: number;
+  shortestLinesCapped: boolean;
+  waitWins: boolean;
+  waitImmediateCoreLoss: boolean;
+  usesNonAttack: boolean;
+  usesMove: boolean;
+  usesMerge: boolean;
+  usesAttack: boolean;
+  usesSacrifice: boolean;
+}
+
+/** Finds a shortest Core-safe solution. Dice may be damaged or die. */
 export function solvePuzzle(
   puzzle: PuzzleDef,
   maxDepth = 4,
   maxNodes = 12000,
 ): PuzzleSolveResult | null {
-  const initial = createPuzzleState(puzzle);
-  const visited = new Set<string>();
-  let nodes = 0;
-
-  const search = (state: GameState, depth: number): GameAction[] | null => {
-    if (state.phase === 'victory') {
-      return [];
-    }
-    if (state.phase === 'defeat' || depth <= 0 || nodes >= maxNodes) {
-      return null;
-    }
-    const key = JSON.stringify(state);
-    if (visited.has(key)) {
-      return null;
-    }
-    visited.add(key);
-    nodes += 1;
-    for (const action of getValidPuzzleActions(state)) {
-      const result = dispatch(state, action);
-      if (!result.changed || eventsDamagePlayer(result.events)) {
-        continue;
-      }
-      if (result.state.phase === 'defeat') {
-        continue;
-      }
-      const rest = search(result.state, depth - 1);
-      if (rest) {
-        return [action, ...rest];
-      }
-    }
-    return null;
-  };
-
-  const actions = search(initial, maxDepth);
-  return actions ? { actions, nodes } : null;
+  const shortest = findShortestSolution(createPuzzleState(puzzle), maxDepth, maxNodes);
+  return shortest.actions ? { actions: shortest.actions, nodes: shortest.nodes } : null;
 }
 
-const ENEMY_KINDS: readonly EnemyKind[] = ['grunt', 'runner', 'dasher', 'striker'];
+/**
+ * Evaluates a puzzle for difficulty and uniqueness. Only Core damage prunes a
+ * line; die damage and die deaths are allowed.
+ */
+export function analyzePuzzle(
+  puzzle: PuzzleDef,
+  options: PuzzleAnalysisOptions = {},
+): PuzzleAnalysis {
+  const maxDepth = options.maxDepth ?? 6;
+  const maxNodes = options.maxNodes ?? 24000;
+  const maxWinningLines = options.maxWinningLines ?? 24;
+  const initial = createPuzzleState(puzzle);
+  const shortest = findShortestSolution(initial, maxDepth, maxNodes);
+  const legalActions = getValidPuzzleActions(initial);
+  const base: PuzzleAnalysis = {
+    solvable: false,
+    actions: [],
+    minLength: Number.POSITIVE_INFINITY,
+    nodes: shortest.nodes,
+    capped: shortest.capped,
+    legalFirstActions: legalActions.length,
+    winningFirstActions: 0,
+    losingFirstActions: legalActions.length,
+    losingFirstRatio: 1,
+    shortestWinningLines: 0,
+    shortestLinesCapped: false,
+    waitWins: false,
+    waitImmediateCoreLoss: false,
+    usesNonAttack: false,
+    usesMove: false,
+    usesMerge: false,
+    usesAttack: false,
+    usesSacrifice: false,
+  };
+  if (!shortest.actions || shortest.actions.length === 0) {
+    return base;
+  }
+
+  const solution = shortest.actions;
+  let replay = initial;
+  let usesSacrifice = false;
+  for (const action of solution) {
+    const result = dispatch(replay, action);
+    if (eventsKillDie(result.events)) {
+      usesSacrifice = true;
+    }
+    replay = result.state;
+  }
+
+  const firstCtx: SearchContext = { maxNodes, nodes: 0, capped: false };
+  const firstMemo = new Map<string, boolean>();
+  let winningFirstActions = 0;
+  let waitWins = false;
+  let waitImmediateCoreLoss = false;
+  for (const action of legalActions) {
+    const result = dispatch(initial, action);
+    if (!result.changed) {
+      continue;
+    }
+    const isWait = action.type === 'wait';
+    if (isWait && eventsDamageCore(result.events)) {
+      waitImmediateCoreLoss = true;
+    }
+    if (eventsDamageCore(result.events) || result.state.phase === 'defeat') {
+      continue;
+    }
+    if (
+      result.state.phase === 'victory' ||
+      hasWinningLine(result.state, maxDepth - 1, firstCtx, firstMemo)
+    ) {
+      winningFirstActions += 1;
+      if (isWait) {
+        waitWins = true;
+      }
+      if (firstCtx.capped) {
+        break;
+      }
+    }
+  }
+
+  const lineSearch = countShortestLines(initial, solution.length, maxWinningLines, maxNodes);
+
+  return {
+    solvable: true,
+    actions: solution,
+    minLength: solution.length,
+    nodes: shortest.nodes + firstCtx.nodes + lineSearch.nodes,
+    capped: shortest.capped || firstCtx.capped || lineSearch.capped,
+    legalFirstActions: legalActions.length,
+    winningFirstActions,
+    losingFirstActions: Math.max(0, legalActions.length - winningFirstActions),
+    losingFirstRatio:
+      legalActions.length > 0
+        ? Math.max(0, legalActions.length - winningFirstActions) / legalActions.length
+        : 0,
+    shortestWinningLines: lineSearch.count,
+    shortestLinesCapped: lineSearch.capped,
+    waitWins,
+    waitImmediateCoreLoss,
+    usesNonAttack: solution.some(
+      (action) => action.type !== 'attackEnemy' && action.type !== 'wait',
+    ),
+    usesMove: solution.some((action) => action.type === 'moveDie'),
+    usesMerge: solution.some((action) => action.type === 'swipeMerge'),
+    usesAttack: solution.some((action) => action.type === 'attackEnemy'),
+    usesSacrifice,
+  };
+}
+
+interface GeneratorTierConfig {
+  boards: GridSize[];
+  diceCounts: number[];
+  enemyCounts: number[];
+  enemyKinds: EnemyKind[];
+  countdowns: number[];
+  mergeChance: number;
+  hpBoostChance: number;
+  requireImmediateWaitLoss: boolean;
+  minLength: number;
+  maxWinningFirstActions: number;
+  requireUniqueFirst: boolean;
+  minLosingRatio: number;
+  maxDepth: number;
+  maxNodes: number;
+}
+
+const GENERATOR_TIERS: Record<PuzzleDifficulty, GeneratorTierConfig> = {
+  easy: {
+    boards: [
+      { cols: 3, rows: 3 },
+      { cols: 3, rows: 4 },
+    ],
+    diceCounts: [2],
+    enemyCounts: [2],
+    enemyKinds: ['runner', 'grunt'],
+    countdowns: [1, 2],
+    mergeChance: 0.25,
+    hpBoostChance: 0.2,
+    requireImmediateWaitLoss: false,
+    minLength: 3,
+    maxWinningFirstActions: 2,
+    requireUniqueFirst: false,
+    minLosingRatio: 0.4,
+    maxDepth: 6,
+    maxNodes: 14000,
+  },
+  medium: {
+    boards: [
+      { cols: 3, rows: 3 },
+      { cols: 3, rows: 4 },
+      { cols: 4, rows: 4 },
+    ],
+    diceCounts: [2, 3],
+    enemyCounts: [2, 3],
+    enemyKinds: ['runner', 'grunt', 'dasher', 'striker'],
+    countdowns: [1, 2],
+    mergeChance: 0.45,
+    hpBoostChance: 0.45,
+    requireImmediateWaitLoss: false,
+    minLength: 4,
+    maxWinningFirstActions: 2,
+    requireUniqueFirst: false,
+    minLosingRatio: 0.55,
+    maxDepth: 7,
+    maxNodes: 22000,
+  },
+  hard: {
+    boards: [
+      { cols: 3, rows: 4 },
+      { cols: 4, rows: 4 },
+    ],
+    diceCounts: [2, 3],
+    enemyCounts: [3],
+    enemyKinds: ['runner', 'grunt', 'dasher', 'striker', 'gunner'],
+    countdowns: [1, 2],
+    mergeChance: 0.55,
+    hpBoostChance: 0.55,
+    requireImmediateWaitLoss: true,
+    minLength: 5,
+    maxWinningFirstActions: 1,
+    requireUniqueFirst: true,
+    minLosingRatio: 0.6,
+    maxDepth: 8,
+    maxNodes: 32000,
+  },
+};
+
+function criteriaForTier(difficulty: PuzzleDifficulty): GeneratorTierConfig {
+  return GENERATOR_TIERS[difficulty];
+}
+
+function meetsTierCriteria(analysis: PuzzleAnalysis, cfg: GeneratorTierConfig): boolean {
+  if (!analysis.solvable || analysis.capped) {
+    return false;
+  }
+  if (analysis.waitWins) {
+    return false;
+  }
+  if (cfg.requireImmediateWaitLoss && !analysis.waitImmediateCoreLoss) {
+    return false;
+  }
+  if (analysis.minLength < cfg.minLength) {
+    return false;
+  }
+  if (cfg.requireUniqueFirst) {
+    if (analysis.winningFirstActions !== 1) {
+      return false;
+    }
+  } else if (analysis.winningFirstActions > cfg.maxWinningFirstActions) {
+    return false;
+  }
+  if (analysis.losingFirstRatio < cfg.minLosingRatio) {
+    return false;
+  }
+  return true;
+}
+
+/** Search options matching a difficulty tier's validation criteria. */
+export function getPuzzleTierSearchOptions(difficulty: PuzzleDifficulty): PuzzleAnalysisOptions {
+  const cfg = criteriaForTier(difficulty);
+  return { maxDepth: cfg.maxDepth, maxNodes: cfg.maxNodes };
+}
+
+/** Whether an analyzed puzzle meets the difficulty tier's acceptance criteria. */
+export function meetsPuzzleTierCriteria(
+  analysis: PuzzleAnalysis,
+  difficulty: PuzzleDifficulty,
+): boolean {
+  return meetsTierCriteria(analysis, criteriaForTier(difficulty));
+}
 
 /**
- * Deterministically generates a small candidate puzzle from a seed. Validation
- * is performed separately by solvePuzzle so generated puzzles are always proven
- * solvable without damage before being exposed.
+ * Deterministically generates a compact candidate puzzle for a tier. Validation
+ * and difficulty filtering are done by analyzePuzzle/meetsTierCriteria.
  */
-export function generatePuzzleCandidate(seed: number): PuzzleDef {
+export function generatePuzzleCandidate(
+  seed: number,
+  difficulty: PuzzleDifficulty = 'medium',
+): PuzzleDef {
   const rng = makeRng(seed);
-  const gridName = 'small' as const;
-  const grid = GRID_PRESETS[gridName];
-  const corePos = getCorePos(grid);
-  const available = allPlayableCells(grid, corePos);
-  const used = new Set<string>();
-  const takeCell = (filter?: (pos: Pos) => boolean): Pos => {
-    const cells = available.filter((pos) => !used.has(keyOfPos(pos)) && (filter ? filter(pos) : true));
-    const chosen = cells.length > 0 ? pick(rng, cells) : available[int(rng, available.length)]!;
-    used.add(keyOfPos(chosen));
-    return { ...chosen };
-  };
+  const cfg = criteriaForTier(difficulty);
+  const chosenBoard = pick(rng, cfg.boards);
+  const grid = { ...chosenBoard };
+  const cells = allCells(grid);
 
-  const diceCount = rng() < 0.65 ? 2 : 1;
-  const dice = [];
-  for (let index = 0; index < diceCount; index += 1) {
-    const pos = takeCell();
-    const level = 1 + int(rng, 3);
-    dice.push({ pos, level, hp: level });
-  }
-  if (dice.length === 2 && dice[0] && dice[1] && rng() < 0.6) {
-    const sharedLevel = 2 + int(rng, 2);
-    dice[0].level = sharedLevel;
-    dice[0].hp = sharedLevel;
-    dice[1].level = sharedLevel;
-    dice[1].hp = sharedLevel;
+  let fallback: PuzzleDef | null = null;
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const corePos = pick(rng, cells);
+    const used = new Set<string>([keyOf(corePos)]);
+    const diceCount = Math.min(
+      pick(rng, cfg.diceCounts),
+      Math.max(1, cells.length - 3),
+    );
+    const enemyCount = Math.min(
+      pick(rng, cfg.enemyCounts),
+      Math.max(1, cells.length - 1 - diceCount),
+    );
+
+    const enemies: PuzzleEnemyDef[] = [];
+    for (let index = 0; index < enemyCount; index += 1) {
+      const available = cells.filter((cell) => !used.has(keyOf(cell)));
+      if (available.length === 0) {
+        break;
+      }
+      const kind = pick(rng, cfg.enemyKinds);
+      const preferred = available.filter((cell) => {
+        const distance = manhattan(cell, corePos);
+        if (kind === 'gunner') {
+          return cell.c === corePos.c || cell.r === corePos.r;
+        }
+        if (index === 0) {
+          return distance >= 1 && distance <= 2;
+        }
+        return distance >= 1 && distance <= 3;
+      });
+      const pos = pick(rng, preferred.length > 0 ? preferred : available);
+      used.add(keyOf(pos));
+      enemies.push({
+        kind,
+        pos,
+        countdown: pick(rng, cfg.countdowns),
+      });
+    }
+
+    if (enemies.length > 0 && rng() < cfg.hpBoostChance) {
+      const boostIndex = int(rng, enemies.length);
+      const boostTarget = enemies[boostIndex];
+      if (boostTarget) {
+        const baseHp = ENEMY_STATS[boostTarget.kind].hp;
+        boostTarget.hp = baseHp + 1 + int(rng, 2);
+      }
+    }
+
+    const dice: PuzzleDieDef[] = [];
+    for (let index = 0; index < diceCount; index += 1) {
+      const available = cells.filter((cell) => !used.has(keyOf(cell)));
+      if (available.length === 0) {
+        break;
+      }
+      const preferred = available.filter((cell) => {
+        const nearestEnemy = enemies.reduce(
+          (nearest, enemy) => Math.min(nearest, manhattan(cell, enemy.pos)),
+          Number.POSITIVE_INFINITY,
+        );
+        return nearestEnemy <= 2 || manhattan(cell, corePos) <= 2;
+      });
+      const pos = pick(rng, preferred.length > 0 ? preferred : available);
+      used.add(keyOf(pos));
+      dice.push({ pos, level: 1 + int(rng, 3) });
+    }
+
+    if (dice.length >= 2 && rng() < cfg.mergeChance) {
+      const sharedLevel = 2 + int(rng, 2);
+      const first = dice[0];
+      const second = dice[1];
+      if (first && second) {
+        first.level = sharedLevel;
+        second.level = sharedLevel;
+      }
+    }
+
+    const pieces = [corePos, ...dice.map((die) => die.pos), ...enemies.map((enemy) => enemy.pos)];
+    if (!coversAllRowsAndColumns(grid, pieces)) {
+      continue;
+    }
+
+    const candidate: PuzzleDef = {
+      id: `generated-${difficulty}-${seed}`,
+      title: `Generated ${difficulty} puzzle`,
+      description: 'Clear every enemy while keeping the Core untouched. Dice may fall.',
+      grid: { ...grid },
+      corePos: { ...corePos },
+      coreHp: 1,
+      difficulty,
+      dice,
+      enemies,
+      rack: [null, null, null],
+    };
+    fallback ??= candidate;
+    if (dice.length === diceCount && enemies.length === enemyCount) {
+      return candidate;
+    }
   }
 
-  const enemyCount = 1 + (rng() < 0.45 ? 1 : 0);
-  const enemies = [];
-  for (let index = 0; index < enemyCount; index += 1) {
-    const kind = pick(rng, ENEMY_KINDS);
-    const anchor = dice.length > 0 ? pick(rng, dice).pos : corePos;
-    const pos = takeCell((cell) => {
-      const distance = Math.abs(cell.c - anchor.c) + Math.abs(cell.r - anchor.r);
-      return distance >= 1 && distance <= 3;
-    });
-    const stats = ENEMY_STATS[kind];
-    enemies.push({
-      kind,
-      pos,
-      hp: stats.hp,
-      attack: stats.attack,
-      countdown: 1 + int(rng, 2),
-    });
-  }
-
-  const id = `p${seed}`;
-  return {
-    id,
-    title: `Generated Puzzle ${seed}`,
-    description: 'Clear every enemy without any die or the Core taking damage.',
-    grid: gridName,
-    dice,
-    enemies,
+  return fallback ?? {
+    id: `generated-${difficulty}-${seed}`,
+    title: `Generated ${difficulty} puzzle`,
+    description: 'Clear every enemy while keeping the Core untouched. Dice may fall.',
+    grid: { ...grid },
+    corePos: getCorePos(grid),
+    coreHp: 1,
+    difficulty,
+    dice: [{ pos: { c: 0, r: 0 }, level: 1 }],
+    enemies: [{ kind: 'runner', pos: { c: grid.cols - 1, r: 0 }, countdown: 2 }],
     rack: [null, null, null],
   };
 }
 
+interface CuratedCatalogEntry {
+  seed: number;
+  difficulty: PuzzleDifficulty;
+  title: string;
+  note: string;
+}
+
+// Seeds were selected offline against the tier criteria in GENERATOR_TIERS so
+// the catalog loads instantly and stays deterministic at runtime.
+const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
+  { seed: 3641, difficulty: 'easy', title: 'Puzzle 1 · Merge Lesson', note: 'Merge intro' },
+  { seed: 4902, difficulty: 'easy', title: 'Puzzle 2 · Sidestep', note: 'Movement and angles' },
+  { seed: 8711, difficulty: 'medium', title: 'Puzzle 3 · Three Twos', note: 'Only one opening' },
+  { seed: 5995, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
+  { seed: 60095, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
+  { seed: 56215, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Merge under fire' },
+];
+
+const DIFFICULTY_LABEL: Record<PuzzleDifficulty, string> = {
+  easy: 'Easy',
+  medium: 'Medium',
+  hard: 'Hard',
+};
+
+function describeCorePosition(grid: GridSize, pos: Pos): string {
+  const rows = grid.rows;
+  const cols = grid.cols;
+  const vertical =
+    pos.r === 0
+      ? 'top'
+      : pos.r === rows - 1
+        ? 'bottom'
+        : rows % 2 === 1 && pos.r === Math.floor(rows / 2)
+          ? 'center'
+          : pos.r < rows / 2
+            ? 'upper'
+            : 'lower';
+  const horizontal =
+    pos.c === 0
+      ? 'left'
+      : pos.c === cols - 1
+        ? 'right'
+        : cols % 2 === 1 && pos.c === Math.floor(cols / 2)
+          ? 'center'
+          : 'middle';
+  if (vertical === 'center' && horizontal === 'center') {
+    return 'center';
+  }
+  if (vertical === 'center') {
+    return horizontal;
+  }
+  if (horizontal === 'center') {
+    return vertical === 'upper' || vertical === 'lower' ? `${vertical} center` : 'center';
+  }
+  return `${vertical}-${horizontal}`;
+}
+
+function buildCatalog(): PuzzleDef[] {
+  return CURATED_CATALOG.map((entry, index) => {
+    const candidate = generatePuzzleCandidate(entry.seed, entry.difficulty);
+    const grid = resolvePuzzleGrid(candidate);
+    const corePos = candidate.corePos ?? getCorePos(grid);
+    const number = index + 1;
+    const meta = [
+      DIFFICULTY_LABEL[entry.difficulty],
+      `${grid.cols}×${grid.rows}`,
+      `Core ${describeCorePosition(grid, corePos)}`,
+      entry.note,
+    ].join(' · ');
+    return {
+      ...candidate,
+      id: `p${number}`,
+      title: entry.title,
+      difficulty: entry.difficulty,
+      description: `${meta} — clear every enemy; dice may fall.`,
+    };
+  });
+}
+
 let cachedCatalog: PuzzleDef[] | null = null;
 
-/** Generates and validates a small fixed catalog of zero-damage puzzles. */
-export function getPuzzleCatalog(count = 3): PuzzleDef[] {
-  if (cachedCatalog && cachedCatalog.length >= count) {
-    return cachedCatalog;
+/** Returns the deterministic, validated puzzle catalog. */
+export function getPuzzleCatalog(count = 6): PuzzleDef[] {
+  if (!cachedCatalog) {
+    cachedCatalog = buildCatalog();
   }
-  const puzzles: PuzzleDef[] = [];
-  for (let seed = 1; seed <= 400 && puzzles.length < count; seed += 1) {
-    const candidate = generatePuzzleCandidate(seed);
-    const solved = solvePuzzle(candidate, 4, 7000);
-    if (!solved || solved.actions.length < 2) {
-      continue;
-    }
-    puzzles.push({
-      ...candidate,
-      id: `p${puzzles.length + 1}`,
-      title: `Puzzle ${puzzles.length + 1}`,
-      description: `Clear all enemies without taking damage. Hint: ${solved.actions.length} action${
-        solved.actions.length === 1 ? '' : 's'
-      }.`,
-    });
-  }
-  cachedCatalog = puzzles;
-  return cachedCatalog;
+  return cachedCatalog.slice(0, Math.max(0, count));
 }
 
 export function getPuzzleById(id: string | null): PuzzleDef | undefined {

@@ -65,6 +65,15 @@ export function eventsDamagePlayer(events: readonly GameEvent[]): boolean {
   return events.some(eventDamagesPlayer);
 }
 
+/** True only for events that remove HP from the Core. */
+export function eventDamagesCore(event: GameEvent): boolean {
+  return event.type === 'coreDamaged' && event.amount > 0;
+}
+
+export function eventsDamageCore(events: readonly GameEvent[]): boolean {
+  return events.some(eventDamagesCore);
+}
+
 function removeEnemyById(state: GameState, enemyId: number): Enemy | null {
   const index = state.enemies.findIndex((enemy) => enemy.id === enemyId);
   if (index < 0) {
@@ -75,7 +84,11 @@ function removeEnemyById(state: GameState, enemyId: number): Enemy | null {
 }
 
 function removeDieById(state: GameState, dieId: number): void {
+  const before = state.dice.length;
   state.dice = state.dice.filter((die) => die.id !== dieId);
+  if (state.puzzleId !== null && state.dice.length < before) {
+    state.puzzleDiceLost = (state.puzzleDiceLost ?? 0) + 1;
+  }
 }
 
 function removeProjectileById(state: GameState, projectileId: number): void {
@@ -1037,7 +1050,7 @@ export function resolveEnemyPhase(state: GameState): ReducerResult {
   runEnemyPhase(next, events);
   if (next.phase === 'playing') {
     if (next.puzzleId !== null) {
-      if (eventsDamagePlayer(events)) {
+      if (eventsDamageCore(events)) {
         next.phase = 'defeat';
         events.push({ type: 'defeat' });
       } else if (next.enemies.length === 0) {
@@ -1294,7 +1307,7 @@ function finalizePuzzlePlayerResult(result: ReducerResult, action: GameAction): 
   ) {
     return result;
   }
-  if (eventsDamagePlayer(result.events)) {
+  if (eventsDamageCore(result.events)) {
     result.state.phase = 'defeat';
     return { state: result.state, events: [...result.events, { type: 'defeat' }], changed: true };
   }

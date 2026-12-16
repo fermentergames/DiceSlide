@@ -152,8 +152,8 @@ export class Hud {
       if (state.puzzleId !== null) {
         this.tip.textContent =
           state.phase === 'victory'
-            ? 'Puzzle solved with no damage!'
-            : 'Puzzle failed — any damage fails the puzzle.';
+            ? 'Puzzle solved with the Core untouched!'
+            : 'Puzzle failed — the Core took damage.';
       } else {
         this.tip.textContent =
           state.phase === 'victory'
@@ -161,7 +161,8 @@ export class Hud {
             : 'The Core cracked. Play again to try again.';
       }
     } else if (state.puzzleId !== null) {
-      this.tip.textContent = 'Clear every enemy without taking damage. Puzzle racks do not refill.';
+      this.tip.textContent =
+        'Clear every enemy while keeping the Core untouched — dice may fall. Racks do not refill.';
     } else if (rack.reason === 'zoneFull') {
       this.tip.textContent = 'Place zone is full — merge dice to make room.';
     } else if (rack.reason === 'noDice') {
@@ -218,7 +219,7 @@ export class Hud {
       makeEl(
         'p',
         undefined,
-        'Choose the endless run or jump into a generated puzzle. Puzzle goals require zero damage.',
+        'Choose the endless run or a generated puzzle. Puzzle goals require zero Core damage — dice may fall.',
       ),
     );
 
@@ -236,7 +237,7 @@ export class Hud {
     });
     modeList.append(endlessBtn);
 
-    const puzzleHeading = makeEl('div', 'mode-section-title', 'Puzzle mode — zero damage');
+    const puzzleHeading = makeEl('div', 'mode-section-title', 'Puzzle mode — protect the Core');
     modeList.append(puzzleHeading);
     for (const puzzle of options.puzzles) {
       const active = options.currentMode === 'puzzle' && options.currentPuzzleId === puzzle.id;
@@ -314,7 +315,7 @@ export class Hud {
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),
       ruleItem('Goal:', 'survive the endless waves. New enemy types unlock gradually; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 5 and again before Wave 9. Merge or place dice to build strength while the rack refills over turns.'),
-      ruleItem('Puzzles:', 'use the modes menu to open a puzzle. Clear every enemy without any die or the Core taking damage; the first damage fails the puzzle. Puzzle racks are fixed and do not refill.'),
+      ruleItem('Puzzles:', 'use the modes menu to open a puzzle. Each puzzle has a compact board and its own Core position. Clear every enemy while keeping the Core untouched; any Core damage fails the puzzle. Dice may be wounded or die — a sacrifice can be the right move. Puzzle racks are fixed and do not refill. Clearing without losing a die is a Perfect clear.'),
     );
     this.showModal({
       title: 'How to play',
@@ -348,12 +349,13 @@ export class Hud {
           ? 'Lab cleared!'
           : 'Core saved!'
         : 'Core cracked';
+    const puzzleDiceLost = state.puzzleDiceLost ?? 0;
     const message = puzzle
       ? victory
         ? `You cleared ${state.puzzleTitle ?? 'the puzzle'} in ${state.actionsTaken} ${
             state.actionsTaken === 1 ? 'turn' : 'turns'
-          } with no damage.`
-        : 'Puzzles fail as soon as any die or the Core takes damage. Try a different line.'
+          } with the Core untouched.`
+        : 'Puzzles fail when the Core takes damage — losing dice is allowed. Try a different line.'
       : victory
         ? state.labMode
           ? 'You cleared the lab.'
@@ -369,6 +371,7 @@ export class Hud {
         statBox('Turns taken', String(state.actionsTaken)),
         statBox('Core HP', `${state.core.hp} / ${state.core.maxHp}`),
         statBox('Biggest die', biggestDie > 0 ? String(biggestDie) : '—'),
+        statBox('Dice lost', String(puzzleDiceLost)),
       );
     } else {
       const wavesCleared = victory ? state.waveIndex + 1 : state.waveIndex;
@@ -390,9 +393,21 @@ export class Hud {
       onClick: onPlayAgain,
     });
 
+    const body: HTMLElement[] = [makeEl('p', undefined, message), stats];
+    if (puzzle && victory) {
+      body.push(
+        makeEl(
+          'p',
+          'result-note',
+          puzzleDiceLost === 0
+            ? 'Perfect — no dice lost!'
+            : `Dice lost: ${puzzleDiceLost}. The Core is what matters.`,
+        ),
+      );
+    }
     this.showModal({
       title,
-      body: [makeEl('p', undefined, message), stats],
+      body,
       actions,
       dismissible: false,
     });

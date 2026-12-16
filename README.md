@@ -4,7 +4,7 @@ A friendly, portrait-first dice merging grid defense prototype: **2048-style mer
 
 **Play in the browser:** https://fermentergames.github.io/DiceSlide/
 
-Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is both its attack and maximum HP; enemies have separate attack and HP; and attacking an enemy from outside its locked attack direction keeps your die safe. Survive an endless seeded roguelite run of monsters, gunners, projectiles, fire, and poison — new enemy types unlock gradually, every third wave is a boss spike, and later waves add randomized twists. The arena grows before Wave 5 and again before Wave 9. Use the topbar modes menu to switch to short zero-damage puzzles.
+Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is both its attack and maximum HP; enemies have separate attack and HP; and attacking an enemy from outside its locked attack direction keeps your die safe. Survive an endless seeded roguelite run of monsters, gunners, projectiles, fire, and poison — new enemy types unlock gradually, every third wave is a boss spike, and later waves add randomized twists. The arena grows before Wave 5 and again before Wave 9. Use the topbar modes menu to switch to compact Core-defense puzzles.
 
 Pushes to `main` automatically test, build, and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](./.github/workflows/deploy.yml).
 
@@ -42,9 +42,9 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ### Modes and puzzles
 
-- **Modes menu:** the topbar menu button opens **Modes & puzzles**, where you can switch between the endless run and select individual generated puzzles.
-- **Puzzle mode:** each puzzle starts from fixed conditions on a single board. Clear every enemy without any die or the Core taking damage; the first point of damage fails the puzzle immediately. Puzzle racks are fixed and do not refill, and there is no wave progression. A solved puzzle can be replayed or you can return to the puzzle list.
-- **Generated puzzles:** the current small catalog is produced deterministically and validated by a bounded zero-damage solver before it is exposed. Hand-designed puzzles can replace or extend the generated set later.
+- **Modes menu:** the topbar menu button opens **Modes & puzzles**, where you can switch between the endless run and pick any of the six generated puzzles. Each entry shows its tier, board size, Core position, and a short hint.
+- **Puzzle mode:** each puzzle starts from fixed conditions on a compact 3×3–4×4 board, with the Core placed anywhere on that board. Clear every enemy while keeping the Core untouched; any Core damage fails the puzzle immediately. Dice may be wounded or die — sacrifices are allowed, and clearing with no dice lost earns a **Perfect** note on the result card. Puzzle racks are fixed and do not refill, and there is no wave progression. A solved puzzle can be replayed or you can return to the puzzle list.
+- **Generated puzzles:** the catalog is generated deterministically from curated seeds: two easy, two medium, and two hard puzzles. Candidates must be solvable, must not be solvable by waiting, must offer real pressure (most legal first moves lose), and must be compact with every row and column in play. Medium puzzles narrow the winning openings; hard puzzles require exactly one winning first move and immediately punish waiting. Hand-designed puzzles can replace or extend the generated set later.
 
 ### Dice tier upgrades
 
@@ -144,7 +144,7 @@ Re-run the harness after changing constants, waves, enemy stats, rack pacing, or
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase plans and previews.
   - [waveDirector.ts](./src/game/waveDirector.ts) — seeded intro/endless wave generation, boss waves, twists, and fairness validation.
   - [waves.ts](./src/game/waves.ts) — dev enemy lab presets.
-  - [puzzles.ts](./src/game/puzzles.ts) — fixed puzzle states, deterministic puzzle candidate generation, and the bounded zero-damage solver/validator.
+  - [puzzles.ts](./src/game/puzzles.ts) — fixed puzzle states, custom boards/Core positions, deterministic candidate generation, curated catalog, and the bounded Core-safe solver/validator (die deaths allowed).
   - [simulation.ts](./src/game/simulation.ts) — deterministic bot policies and run metrics for balance checks.
 - **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, hazards, pulsing red danger highlights on enemy attack targets, projectiles and lanes, dice with hp-dimmed pips / numbered HP bars, enemy attack badges + hp bars, Core, plan arrows/rays, countdown chips, selection outlines, ghosts, short-lived gunner shot beams/impacts, particles, and longer-lasting damage floaters. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, updated help, restart confirm, and end modal. [rackUi.ts](./src/view/rackUi.ts) owns the three rack slots, fill progress display, and tap/drag interaction. The renderer draws the lifted placement die and hovered-cell highlight. [input.ts](./src/view/input.ts) handles drag/swipe (including diagonal swipes), tap-to-select exact targets, empty-cell placement taps, enemy/die inspection taps, and debug spawn taps. [debugPanel.ts](./src/view/debugPanel.ts) owns the debug spawn menu (enemy picker, selection state, persistent Can't lose toggle, Clear enemies button). [tooltip.ts](./src/view/tooltip.ts) renders the single compact tooltip overlay (enemy stats/gimmick or die cumulative unlocks) and dismisses it on outside taps or actions. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds (including shot, launch, block, and hazard cues) with a mute toggle.
 - **Events & playback:** reducers return a flat event list (`rackSlotFilled`, `diePlaced`, `diceMerged`, `dieMoved`, `battle`, `pierce`, `enemyShot`, `projectileLaunched`, `projectileMoved`, `projectileHit`, `hazardCreated`, `hazardTriggered`, `hazardExpired`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
@@ -167,7 +167,7 @@ src/
 - **Roguelite upgrades:** tier unlocks are centralized in [upgrades.ts](./src/game/upgrades.ts). Replacing the fixed thresholds with a per-run unlock table and presenting choices from `waveCleared` events would add roguelite build variety without touching movement/combat callers.
 - **Full-board 2048 swipe:** add a `slide(direction)` action and board-shift resolver alongside `swipeMerge` / `moveDie`; input already produces a direction intent, and collision/wave/render event flow can stay the same.
 - **More enemies and hazards:** extend `EnemyKind`, `ENEMY_STATS`, `planEnemyIntent`, and the wave director's intro/unlock pools. Plan previews, execution, and the renderer's per-kind looks localize most additions.
-- **Hand-designed puzzles:** replace or supplement the generated puzzle catalog in [puzzles.ts](./src/game/puzzles.ts); every puzzle should continue to pass the zero-damage solver validation test.
+- **Hand-designed puzzles:** replace or supplement the generated puzzle catalog in [puzzles.ts](./src/game/puzzles.ts); every puzzle should continue to pass the Core-safe solver validation test (dice deaths are allowed).
 - **More growth / stages:** expansion is already a grid-preset transform triggered by wave data; wave-clear events are a natural hook for rewards, upgrades, or additional stages.
 
 ## Credits

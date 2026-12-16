@@ -119,12 +119,18 @@ export interface PuzzleEnemyDef {
   elite?: boolean;
 }
 
+export type PuzzleDifficulty = 'easy' | 'medium' | 'hard';
+
 export interface PuzzleDef {
   id: string;
   title: string;
   description: string;
-  grid: GridPresetName;
+  grid: GridPresetName | GridSize;
+  /** Core position; defaults to bottom-center of the grid when omitted. */
+  corePos?: Pos;
+  /** Defaults to 1 HP for puzzles because any Core damage fails. */
   coreHp?: number;
+  difficulty?: PuzzleDifficulty;
   dice: PuzzleDieDef[];
   enemies: PuzzleEnemyDef[];
   /** Fixed starting rack values; puzzle racks do not refill. */
@@ -150,6 +156,7 @@ export interface GameState {
   labMode: boolean;
   puzzleId: string | null;
   puzzleTitle: string | null;
+  puzzleDiceLost?: number;
 }
 
 export type GameAction =

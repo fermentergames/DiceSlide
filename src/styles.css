@@ -528,6 +528,15 @@ button:focus-visible {
   line-height: 1.1;
 }
 
+.result-note {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(69, 201, 160, 0.16);
+  color: var(--ink);
+  font-weight: 600;
+  text-align: center;
+}
+
 .modal-actions {
   display: flex;
   gap: 10px;
