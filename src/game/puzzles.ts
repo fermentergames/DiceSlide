@@ -81,14 +81,13 @@ export function createPuzzleState(def: PuzzleDef): GameState {
   }));
   const enemies: Enemy[] = def.enemies.map((entry) => {
     const stats = ENEMY_STATS[entry.kind];
-    const hp = entry.hp ?? stats.hp;
     return {
       id: nextId++,
       kind: entry.kind,
       pos: { ...entry.pos },
-      hp,
-      maxHp: hp,
-      attack: entry.attack ?? stats.attack,
+      hp: stats.hp,
+      maxHp: stats.hp,
+      attack: stats.attack,
       speed: stats.speed,
       countdown: entry.countdown ?? stats.speed,
       intent: null,
@@ -487,7 +486,6 @@ interface GeneratorTierConfig {
   enemyKinds: EnemyKind[];
   countdowns: number[];
   mergeChance: number;
-  hpBoostChance: number;
   requireImmediateWaitLoss: boolean;
   minLength: number;
   maxWinningFirstActions: number;
@@ -508,7 +506,6 @@ const GENERATOR_TIERS: Record<PuzzleDifficulty, GeneratorTierConfig> = {
     enemyKinds: ['runner', 'grunt'],
     countdowns: [1, 2],
     mergeChance: 0.25,
-    hpBoostChance: 0.2,
     requireImmediateWaitLoss: false,
     minLength: 3,
     maxWinningFirstActions: 2,
@@ -528,7 +525,6 @@ const GENERATOR_TIERS: Record<PuzzleDifficulty, GeneratorTierConfig> = {
     enemyKinds: ['runner', 'grunt', 'dasher', 'striker'],
     countdowns: [1, 2],
     mergeChance: 0.45,
-    hpBoostChance: 0.45,
     requireImmediateWaitLoss: false,
     minLength: 4,
     maxWinningFirstActions: 2,
@@ -547,7 +543,6 @@ const GENERATOR_TIERS: Record<PuzzleDifficulty, GeneratorTierConfig> = {
     enemyKinds: ['runner', 'grunt', 'dasher', 'striker', 'gunner'],
     countdowns: [1, 2],
     mergeChance: 0.55,
-    hpBoostChance: 0.55,
     requireImmediateWaitLoss: true,
     minLength: 5,
     maxWinningFirstActions: 1,
@@ -656,15 +651,6 @@ export function generatePuzzleCandidate(
       });
     }
 
-    if (enemies.length > 0 && rng() < cfg.hpBoostChance) {
-      const boostIndex = int(rng, enemies.length);
-      const boostTarget = enemies[boostIndex];
-      if (boostTarget) {
-        const baseHp = ENEMY_STATS[boostTarget.kind].hp;
-        boostTarget.hp = baseHp + 1 + int(rng, 2);
-      }
-    }
-
     const dice: PuzzleDieDef[] = [];
     for (let index = 0; index < diceCount; index += 1) {
       const available = cells.filter((cell) => !used.has(keyOf(cell)));
@@ -740,12 +726,12 @@ interface CuratedCatalogEntry {
 // Seeds were selected offline against the tier criteria in GENERATOR_TIERS so
 // the catalog loads instantly and stays deterministic at runtime.
 const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
-  { seed: 3641, difficulty: 'easy', title: 'Puzzle 1 · Merge Lesson', note: 'Merge intro' },
-  { seed: 4902, difficulty: 'easy', title: 'Puzzle 2 · Sidestep', note: 'Movement and angles' },
-  { seed: 8711, difficulty: 'medium', title: 'Puzzle 3 · Three Twos', note: 'Only one opening' },
-  { seed: 5995, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
-  { seed: 60095, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
-  { seed: 56215, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Merge under fire' },
+  { seed: 166, difficulty: 'easy', title: 'Puzzle 1 · Merge Lesson', note: 'Merge intro' },
+  { seed: 36, difficulty: 'easy', title: 'Puzzle 2 · Sidestep', note: 'Movement and angles' },
+  { seed: 116, difficulty: 'medium', title: 'Puzzle 3 · Three Twos', note: 'Merge opens the line' },
+  { seed: 204, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
+  { seed: 549, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
+  { seed: 1132, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Merge under fire' },
 ];
 
 const DIFFICULTY_LABEL: Record<PuzzleDifficulty, string> = {

@@ -113,8 +113,7 @@ export interface PuzzleDieDef {
 export interface PuzzleEnemyDef {
   kind: EnemyKind;
   pos: Pos;
-  hp?: number;
-  attack?: number;
+  /** Initial action timer; HP, attack, and speed always come from ENEMY_STATS. */
   countdown?: number;
   elite?: boolean;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ENEMY_STATS } from './balance';
 import { getCorePos } from './grid';
 import {
   analyzePuzzle,
@@ -86,6 +87,19 @@ describe('generated puzzle catalog', () => {
     CATALOG_TEST_TIMEOUT,
   );
 
+  it('uses the normal enemy cast stats for every puzzle enemy', () => {
+    for (const puzzle of getPuzzleCatalog()) {
+      const state = createPuzzleState(puzzle);
+      for (const enemy of state.enemies) {
+        const stats = ENEMY_STATS[enemy.kind];
+        expect(enemy.hp).toBe(stats.hp);
+        expect(enemy.maxHp).toBe(stats.hp);
+        expect(enemy.attack).toBe(stats.attack);
+        expect(enemy.speed).toBe(stats.speed);
+      }
+    }
+  });
+
   it('still exposes the simple solve wrapper', () => {
     const solved = solvePuzzle(getPuzzleCatalog()[0]!, 6, 14000);
     expect(solved).not.toBeNull();
@@ -140,7 +154,7 @@ describe('puzzle rules', () => {
       grid: { cols: 3, rows: 3 },
       corePos: { c: 0, r: 2 },
       dice: [{ pos: { c: 2, r: 2 }, level: 1 }],
-      enemies: [{ kind: 'grunt', pos: { c: 2, r: 1 }, hp: 5, attack: 2, countdown: 1 }],
+      enemies: [{ kind: 'grunt', pos: { c: 2, r: 1 }, countdown: 1 }],
       rack: [null, null, null],
     };
     const state = createPuzzleState(def);
@@ -165,7 +179,7 @@ describe('puzzle rules', () => {
       grid: { cols: 3, rows: 3 },
       corePos: { c: 0, r: 0 },
       dice: [{ pos: { c: 2, r: 2 }, level: 1 }],
-      enemies: [{ kind: 'runner', pos: { c: 1, r: 0 }, attack: 2, countdown: 1 }],
+      enemies: [{ kind: 'runner', pos: { c: 1, r: 0 }, countdown: 1 }],
       rack: [null, null, null],
     };
     const state = createPuzzleState(def);
@@ -182,7 +196,7 @@ describe('puzzle rules', () => {
       description: 'test',
       grid: 'small',
       dice: [{ pos: { c: 2, r: 3 }, level: 3 }],
-      enemies: [{ kind: 'grunt', pos: { c: 2, r: 4 }, hp: 2, attack: 2, countdown: 2 }],
+      enemies: [{ kind: 'grunt', pos: { c: 2, r: 4 }, countdown: 2 }],
       rack: [null, null, null],
     };
     const state = createPuzzleState(def);
