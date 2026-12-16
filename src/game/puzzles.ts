@@ -516,12 +516,43 @@ export interface PuzzleIgnoredDieResult {
   capped: boolean;
 }
 
-export type PuzzleMechanic = 'merge' | 'move' | 'sacrifice';
+export type PuzzleMechanic =
+  | 'merge'
+  | 'move'
+  | 'sacrifice'
+  | 'jump'
+  | 'longMerge'
+  | 'coreJump';
 
 export interface PuzzleMechanicCheck {
   /** True when a winning line exists without using the mechanic. */
   found: boolean;
   capped: boolean;
+}
+
+function isJumpAction(action: GameAction): boolean {
+  return action.type === 'moveDie' && manhattan(action.from, action.to) >= 2;
+}
+
+function isCoreJumpAction(state: GameState, action: GameAction): boolean {
+  if (!isJumpAction(action) || action.type !== 'moveDie') {
+    return false;
+  }
+  if (manhattan(action.from, action.to) !== 2) {
+    return false;
+  }
+  if (action.from.c !== action.to.c && action.from.r !== action.to.r) {
+    return false;
+  }
+  const mid: Pos = {
+    c: (action.from.c + action.to.c) / 2,
+    r: (action.from.r + action.to.r) / 2,
+  };
+  return keyOf(mid) === keyOf(state.core.pos);
+}
+
+function isLongMergeAction(action: GameAction): boolean {
+  return action.type === 'swipeMerge' && manhattan(action.from, action.to) >= 2;
 }
 
 /** Searches for a winning line that avoids a specific mechanic. */
@@ -533,12 +564,26 @@ export function findWinWithoutMechanic(
   const maxDepth = options.maxDepth ?? 6;
   const maxNodes = options.maxNodes ?? 24000;
   const initial = createPuzzleState(puzzle);
-  const actionFilter: ActionFilter | undefined =
-    mechanic === 'merge'
-      ? (_state, action) => action.type !== 'swipeMerge'
-      : mechanic === 'move'
-        ? (_state, action) => action.type !== 'moveDie'
-        : undefined;
+  let actionFilter: ActionFilter | undefined;
+  switch (mechanic) {
+    case 'merge':
+      actionFilter = (_state, action) => action.type !== 'swipeMerge';
+      break;
+    case 'move':
+      actionFilter = (_state, action) => action.type !== 'moveDie';
+      break;
+    case 'jump':
+      actionFilter = (_state, action) => !isJumpAction(action);
+      break;
+    case 'longMerge':
+      actionFilter = (_state, action) => !isLongMergeAction(action);
+      break;
+    case 'coreJump':
+      actionFilter = (state, action) => !isCoreJumpAction(state, action);
+      break;
+    case 'sacrifice':
+      break;
+  }
   const transitionFilter: TransitionFilter | undefined =
     mechanic === 'sacrifice'
       ? (_state, _action, result) => !eventsKillDie(result.events)
@@ -546,6 +591,69 @@ export function findWinWithoutMechanic(
   const ctx: SearchContext = { maxNodes, nodes: 0, capped: false };
   const memo = new Map<string, boolean>();
   const found = hasWinningLine(initial, maxDepth, ctx, memo, actionFilter, transitionFilter);
+  return { found, capped: ctx.capped };
+}
+
+function hasWinningLineWithinMergeLimit(
+  state: GameState,
+  remaining: number,
+  mergesUsed: number,
+  maxMerges: number,
+  ctx: SearchContext,
+  memo: Map<string, boolean>,
+): boolean {
+  if (state.phase === 'victory') {
+    return true;
+  }
+  if (state.phase !== 'playing' || remaining <= 0) {
+    return false;
+  }
+  if (ctx.nodes >= ctx.maxNodes) {
+    ctx.capped = true;
+    return false;
+  }
+  const key = `${remaining}|${mergesUsed}|${puzzleStateKey(state)}`;
+  const cached = memo.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  ctx.nodes += 1;
+  for (const action of getValidPuzzleActions(state)) {
+    const nextMerges = mergesUsed + (action.type === 'swipeMerge' ? 1 : 0);
+    if (nextMerges > maxMerges) {
+      continue;
+    }
+    const result = dispatch(state, action);
+    if (!result.changed) {
+      continue;
+    }
+    if (eventsDamageCore(result.events) || result.state.phase === 'defeat') {
+      continue;
+    }
+    if (hasWinningLineWithinMergeLimit(result.state, remaining - 1, nextMerges, maxMerges, ctx, memo)) {
+      memo.set(key, true);
+      return true;
+    }
+    if (ctx.capped) {
+      return false;
+    }
+  }
+  memo.set(key, false);
+  return false;
+}
+
+/** Searches for a winning line that uses at most maxMerges merges. */
+export function findWinWithinMergeLimit(
+  puzzle: PuzzleDef,
+  maxMerges: number,
+  options: PuzzleAnalysisOptions = {},
+): PuzzleMechanicCheck {
+  const maxDepth = options.maxDepth ?? 6;
+  const maxNodes = options.maxNodes ?? 24000;
+  const initial = createPuzzleState(puzzle);
+  const ctx: SearchContext = { maxNodes, nodes: 0, capped: false };
+  const memo = new Map<string, boolean>();
+  const found = hasWinningLineWithinMergeLimit(initial, maxDepth, 0, maxMerges, ctx, memo);
   return { found, capped: ctx.capped };
 }
 
@@ -833,11 +941,15 @@ export function generatePuzzleCandidate(
   };
 }
 
+type CuratedPuzzleBody = Omit<PuzzleDef, 'id' | 'title' | 'description' | 'difficulty'>;
+
 interface CuratedCatalogEntry {
-  seed: number;
   difficulty: PuzzleDifficulty;
   title: string;
   note: string;
+  seed?: number;
+  /** Hand-built motif puzzles are embedded directly instead of seeded. */
+  puzzle?: CuratedPuzzleBody;
 }
 
 // Seeds were selected offline against the tier criteria in GENERATOR_TIERS so
@@ -849,6 +961,66 @@ const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
   { seed: 611, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
   { seed: 549, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
   { seed: 2070, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Two gunners, three dice' },
+  {
+    difficulty: 'medium',
+    title: 'Puzzle 7 · Leapfrog',
+    note: 'Jump required',
+    puzzle: {
+      grid: { cols: 4, rows: 4 },
+      corePos: { c: 0, r: 1 },
+      coreHp: 1,
+      dice: [
+        { pos: { c: 3, r: 0 }, level: 2 },
+        { pos: { c: 3, r: 2 }, level: 1 },
+        { pos: { c: 2, r: 2 }, level: 1 },
+      ],
+      enemies: [
+        { kind: 'grunt', pos: { c: 1, r: 1 }, countdown: 2 },
+        { kind: 'runner', pos: { c: 0, r: 3 }, countdown: 2 },
+      ],
+      rack: [null, null, null],
+    },
+  },
+  {
+    difficulty: 'medium',
+    title: 'Puzzle 8 · Long Merge',
+    note: 'Merge across distance',
+    puzzle: {
+      grid: { cols: 3, rows: 4 },
+      corePos: { c: 2, r: 1 },
+      coreHp: 1,
+      dice: [
+        { pos: { c: 1, r: 1 }, level: 2 },
+        { pos: { c: 1, r: 3 }, level: 2 },
+      ],
+      enemies: [
+        { kind: 'grunt', pos: { c: 1, r: 2 }, countdown: 1 },
+        { kind: 'grunt', pos: { c: 2, r: 0 }, countdown: 2 },
+      ],
+      rack: [null, null, null],
+    },
+  },
+  { seed: 868, difficulty: 'medium', title: 'Puzzle 9 · Heart Hop', note: 'Jump over the Core' },
+  {
+    difficulty: 'medium',
+    title: 'Puzzle 10 · Chain Reaction',
+    note: 'Two merges, then pierce',
+    puzzle: {
+      grid: { cols: 4, rows: 4 },
+      corePos: { c: 1, r: 3 },
+      coreHp: 1,
+      dice: [
+        { pos: { c: 0, r: 0 }, level: 2 },
+        { pos: { c: 0, r: 1 }, level: 2 },
+        { pos: { c: 0, r: 3 }, level: 3 },
+      ],
+      enemies: [
+        { kind: 'brute', pos: { c: 2, r: 3 }, countdown: 4 },
+        { kind: 'brute', pos: { c: 3, r: 3 }, countdown: 4 },
+      ],
+      rack: [null, null, null],
+    },
+  },
 ];
 
 const DIFFICULTY_LABEL: Record<PuzzleDifficulty, string> = {
@@ -892,7 +1064,15 @@ function describeCorePosition(grid: GridSize, pos: Pos): string {
 
 function buildCatalog(): PuzzleDef[] {
   return CURATED_CATALOG.map((entry, index) => {
-    const candidate = generatePuzzleCandidate(entry.seed, entry.difficulty);
+    const candidate: PuzzleDef = entry.puzzle
+      ? {
+          ...entry.puzzle,
+          id: '',
+          title: '',
+          description: '',
+          difficulty: entry.difficulty,
+        }
+      : generatePuzzleCandidate(entry.seed ?? 0, entry.difficulty);
     const grid = resolvePuzzleGrid(candidate);
     const corePos = candidate.corePos ?? getCorePos(grid);
     const number = index + 1;
@@ -915,7 +1095,7 @@ function buildCatalog(): PuzzleDef[] {
 let cachedCatalog: PuzzleDef[] | null = null;
 
 /** Returns the deterministic, validated puzzle catalog. */
-export function getPuzzleCatalog(count = 6): PuzzleDef[] {
+export function getPuzzleCatalog(count = CURATED_CATALOG.length): PuzzleDef[] {
   if (!cachedCatalog) {
     cachedCatalog = buildCatalog();
   }

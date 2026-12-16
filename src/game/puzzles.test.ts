@@ -6,6 +6,7 @@ import {
   createPuzzleState,
   findIgnoredDieWin,
   findWinWithoutMechanic,
+  findWinWithinMergeLimit,
   generatePuzzleCandidate,
   getPuzzleCatalog,
   getPuzzleTierSearchOptions,
@@ -19,17 +20,17 @@ import type { PuzzleDef, PuzzleDifficulty } from './types';
 const CATALOG_TEST_TIMEOUT = 120_000;
 
 describe('generated puzzle catalog', () => {
-  it('has a deterministic six-puzzle catalog with two puzzles per tier', () => {
+  it('has a deterministic ten-puzzle catalog with tiered puzzles', () => {
     const catalog = getPuzzleCatalog();
-    expect(catalog).toHaveLength(6);
+    expect(catalog).toHaveLength(10);
     expect(getPuzzleCatalog().map((puzzle) => puzzle.id)).toEqual(catalog.map((puzzle) => puzzle.id));
     expect(generatePuzzleCandidate(7)).toEqual(generatePuzzleCandidate(7));
 
     const byDifficulty = (difficulty: PuzzleDifficulty) =>
       catalog.filter((puzzle) => puzzle.difficulty === difficulty);
     expect(byDifficulty('easy')).toHaveLength(2);
-    expect(byDifficulty('medium')).toHaveLength(2);
-    expect(byDifficulty('hard')).toHaveLength(2);
+    expect(byDifficulty('medium').length).toBeGreaterThanOrEqual(2);
+    expect(byDifficulty('hard').length).toBeGreaterThanOrEqual(2);
 
     for (const puzzle of catalog) {
       const grid = resolvePuzzleGrid(puzzle);
@@ -101,12 +102,15 @@ describe('generated puzzle catalog', () => {
   });
 
   it('requires the mechanic promised by the puzzle theme', () => {
-    const requirements: Record<string, Array<'merge' | 'move' | 'sacrifice'>> = {
+    const requirements: Record<string, Array<'merge' | 'move' | 'sacrifice' | 'jump' | 'longMerge' | 'coreJump'>> = {
       p1: ['merge'],
       p2: ['move'],
       p3: ['merge', 'move'],
       p5: ['sacrifice'],
       p6: ['sacrifice'],
+      p7: ['jump'],
+      p8: ['longMerge'],
+      p9: ['jump', 'coreJump'],
     };
     for (const puzzle of getPuzzleCatalog()) {
       const options = getPuzzleTierSearchOptions(puzzle.difficulty ?? 'medium');
@@ -116,6 +120,17 @@ describe('generated puzzle catalog', () => {
         expect(check.found, `${puzzle.id} should require ${mechanic}`).toBe(false);
       }
     }
+  });
+
+  it('requires multiple merges in the chain-merge puzzle', () => {
+    const puzzle = getPuzzleCatalog().find((entry) => entry.id === 'p10');
+    expect(puzzle).toBeDefined();
+    const options = getPuzzleTierSearchOptions(puzzle?.difficulty ?? 'medium');
+    const analysis = analyzePuzzle(puzzle!, options);
+    expect(analysis.usesMerge).toBe(true);
+    const oneMerge = findWinWithinMergeLimit(puzzle!, 1, options);
+    expect(oneMerge.capped).toBe(false);
+    expect(oneMerge.found).toBe(false);
   });
 
   it('uses the normal enemy cast stats for every puzzle enemy', () => {
