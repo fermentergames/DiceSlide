@@ -253,7 +253,7 @@ describe('setup and rolls', () => {
 });
 
 describe('merging and movement tiers', () => {
-  it('doubles level and fully repairs the destination die', () => {
+  it('raises level by 1 and fully repairs the destination die', () => {
     const state = makeState({
       dice: [
         makeDie(1, { c: 2, r: 4 }, 2, 1),
@@ -267,9 +267,19 @@ describe('merging and movement tiers', () => {
     });
     expect(result.changed).toBe(true);
     expect(result.state.dice).toHaveLength(1);
-    expect(result.state.dice[0]).toMatchObject({ level: 4, hp: 4, pos: { c: 2, r: 3 } });
+    expect(result.state.dice[0]).toMatchObject({ level: 3, hp: 3, pos: { c: 2, r: 3 } });
     expect(result.state.actionsTaken).toBe(1);
-    expect(result.events[0]).toMatchObject({ type: 'diceMerged', level: 4, hp: 4 });
+    expect(result.events[0]).toMatchObject({ type: 'diceMerged', level: 3, hp: 3 });
+
+    const threes = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3, 2), makeDie(2, { c: 2, r: 3 }, 3, 3)],
+    });
+    const raised = dispatchPlayerAction(threes, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+    });
+    expect(raised.state.dice[0]).toMatchObject({ level: 4, hp: 4 });
   });
 
   it('accepts cross-board aligned merges and rejects unequal or diagonal merges', () => {

@@ -6,9 +6,9 @@ export interface MergePair {
   target: PlayerDie;
 }
 
-/** Merging two equal-level dice doubles the level (2 + 2 -> 4). */
+/** Merging two equal-level dice raises the level by 1 (2 + 2 -> 3, 3 + 3 -> 4). */
 export function getMergedLevel(level: number): number {
-  return level * 2;
+  return level + 1;
 }
 
 function isAligned(a: Pos, b: Pos): boolean {

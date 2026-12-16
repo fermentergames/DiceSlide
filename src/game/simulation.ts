@@ -1,6 +1,6 @@
 import { previewPlayerAttack } from './combat';
 import { findDieAt, isDeployCell, isSamePos, manhattan, rayCells } from './grid';
-import { findMergePair, getValidMergeTargets } from './merging';
+import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
@@ -175,7 +175,7 @@ function chooseBestMerge(state: GameState, policy: BotPolicy): MergeChoice | nul
       if (sourceGuard && !targetGuard) {
         continue;
       }
-      const newLevel = pair.source.level * 2;
+      const newLevel = getMergedLevel(pair.source.level);
       let score = newLevel * 30 + (targetGuard ? 180 : 0);
       if (policy === 'active') {
         score += (state.grid.rows - pair.target.pos.r) * 6;
