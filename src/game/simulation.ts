@@ -11,6 +11,7 @@ export type BotPolicy = 'bunker' | 'active';
 export interface SimulationResult {
   won: boolean;
   wave: number;
+  wavesCleared: number;
   actions: number;
   coreHp: number;
   maxDieLevel: number;
@@ -434,15 +435,22 @@ export function runSimulation(
   seed: number,
   policy: BotPolicy,
   maxActions = 1200,
+  maxWave?: number,
 ): SimulationResult {
   let state = createInitialState(seed);
   let actions = 0;
   let attacks = 0;
   let killsByAttack = 0;
   let diceLost = 0;
+  let wavesCleared = 0;
   let maxDieLevel = 0;
+  const waveLimit = maxWave ?? Number.POSITIVE_INFINITY;
 
-  for (let step = 0; step < maxActions && state.phase === 'playing'; step += 1) {
+  for (
+    let step = 0;
+    step < maxActions && state.phase === 'playing' && state.waveIndex < waveLimit;
+    step += 1
+  ) {
     const action = chooseBotAction(state, policy);
     const result = dispatch(state, action);
     if (!result.changed) {
@@ -452,7 +460,9 @@ export function runSimulation(
       attacks += 1;
     }
     for (const event of result.events) {
-      if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
+      if (event.type === 'waveCleared') {
+        wavesCleared += 1;
+      } else if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
         killsByAttack += 1;
       } else if (event.type === 'pierce') {
         for (const target of event.targets) {
@@ -471,8 +481,9 @@ export function runSimulation(
   }
 
   return {
-    won: state.phase === 'victory',
+    won: state.phase === 'victory' || wavesCleared >= waveLimit,
     wave: state.waveIndex + 1,
+    wavesCleared,
     actions,
     coreHp: state.core.hp,
     maxDieLevel,

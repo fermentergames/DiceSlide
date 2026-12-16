@@ -100,6 +100,15 @@ interface Layout {
   gap: number;
 }
 
+interface AttackBump {
+  kind: 'die' | 'enemy';
+  id: number;
+  from: Pos;
+  to: Pos;
+  start: number;
+  duration: number;
+}
+
 export interface DragVisual {
   dieId: number;
   from: Pos;
@@ -110,6 +119,14 @@ export interface DragVisual {
   attackTargets: Pos[];
   safeAttackTargets: Pos[];
   hoveredTarget: Pos | null;
+}
+
+export interface PlacementDragVisual {
+  value: number;
+  clientX: number;
+  clientY: number;
+  hoveredCell: Pos | null;
+  valid: boolean;
 }
 
 interface PrevSnapshot {
@@ -305,6 +322,7 @@ export class BoardRenderer {
   private prev: PrevSnapshot | null = null;
   private prevValues = new Map<string, number>();
   private ghosts: Ghost[] = [];
+  private battleBumps: AttackBump[] = [];
   private particles: Particle[] = [];
   private floaters: Floater[] = [];
   private shots: ShotEffect[] = [];
@@ -315,6 +333,7 @@ export class BoardRenderer {
   private coreHitStart = 0;
 
   private drag: DragVisual | null = null;
+  private placementDrag: PlacementDragVisual | null = null;
   private deployPreview = false;
   private reducedMotion = false;
 
@@ -366,6 +385,7 @@ export class BoardRenderer {
     this.prev = null;
     this.prevValues.clear();
     this.ghosts = [];
+    this.battleBumps = [];
     this.particles = [];
     this.floaters = [];
     this.shots = [];
@@ -375,6 +395,7 @@ export class BoardRenderer {
     this.coreHitStart = 0;
     this.animStart = 0;
     this.drag = null;
+    this.placementDrag = null;
     this.deployPreview = false;
     this.intentState = null;
     this.intents = [];
@@ -382,6 +403,10 @@ export class BoardRenderer {
 
   setDrag(drag: DragVisual | null): void {
     this.drag = drag;
+  }
+
+  setPlacementDrag(drag: PlacementDragVisual | null): void {
+    this.placementDrag = drag;
   }
 
   setDeployPreview(active: boolean): void {
@@ -429,6 +454,7 @@ export class BoardRenderer {
     this.prevValues.clear();
     this.pulseDice.clear();
     this.ghosts = [];
+    this.battleBumps = [];
     this.particles = [];
     this.floaters = [];
     this.shots = [];
@@ -541,6 +567,17 @@ export class BoardRenderer {
           ], now);
           break;
         case 'battle': {
+          const attackerMoved = event.attacker === 'die' ? event.dieTo !== null : event.enemyTo !== null;
+          if (!attackerMoved) {
+            this.battleBumps.push({
+              kind: event.attacker === 'die' ? 'die' : 'enemy',
+              id: event.attacker === 'die' ? event.dieId : event.enemyId,
+              from: event.attacker === 'die' ? { ...event.diePos } : { ...event.enemyPos },
+              to: event.attacker === 'die' ? { ...event.enemyPos } : { ...event.diePos },
+              start: now,
+              duration: 220,
+            });
+          }
           const impactPos = event.attacker === 'die' ? event.enemyPos : event.diePos;
           this.spawnParticles(cellCenter(impactPos, layout), layout.slot, 9, [
             COLORS.coral,
@@ -556,7 +593,18 @@ export class BoardRenderer {
           }
           break;
         }
-        case 'pierce':
+        case 'pierce': {
+          const firstTarget = event.targets[0];
+          if (event.dieTo === null && firstTarget) {
+            this.battleBumps.push({
+              kind: 'die',
+              id: event.dieId,
+              from: { ...event.diePos },
+              to: { ...firstTarget.enemyPos },
+              start: now,
+              duration: 220,
+            });
+          }
           for (const target of event.targets) {
             this.spawnParticles(cellCenter(target.enemyPos, layout), layout.slot, 7, [
               COLORS.coral,
@@ -569,6 +617,7 @@ export class BoardRenderer {
             addFloater(event.diePos, `-${event.dieHpBefore - event.dieHpAfter}`, COLORS.inkSoft, 0.28, 0.04);
           }
           break;
+        }
         case 'enemyShot': {
           const from = cellCenter(event.enemyPos, layout);
           const ray = rayCells(next.grid, event.enemyPos, event.dir);
@@ -727,6 +776,8 @@ export class BoardRenderer {
     this.drawDangerTargets(ctx, state, layout, intents, now);
     this.drawProjectiles(ctx, state, layout, now);
     this.drawGhosts(ctx, state, layout, oldLayout, gridChanged, tokenLayout, now);
+    this.drawPlacementHover(ctx, layout, now);
+    this.drawPlacementDie(ctx, layout, now);
     this.drawShots(ctx, now);
     this.drawParticles(ctx, now);
     this.drawFloaters(ctx, now);
@@ -906,8 +957,19 @@ export class BoardRenderer {
       const box = tileBox(hazard.pos, layout);
       const size = box.size;
       const radius = Math.max(6, size * 0.22);
+      const cx = box.x + size / 2;
+      const cy = box.y + size / 2;
       const color = hazard.kind === 'fire' ? COLORS.fire : COLORS.poison;
       const soft = hazard.kind === 'fire' ? COLORS.fireSoft : COLORS.poisonSoft;
+      if (hazard.kind === 'fire') {
+        ctx.save();
+        ctx.globalAlpha = 0.32 * pulse;
+        ctx.fillStyle = COLORS.fireSoft;
+        ctx.beginPath();
+        ctx.arc(cx, cy, size * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.save();
       roundedRectPath(ctx, box.x, box.y, size, size, radius);
       ctx.globalAlpha = 0.78;
@@ -920,21 +982,26 @@ export class BoardRenderer {
       ctx.stroke();
       ctx.restore();
 
-      const cx = box.x + size / 2;
-      const cy = box.y + size / 2;
       ctx.save();
-      ctx.globalAlpha = 0.85 * pulse;
+      ctx.globalAlpha = 0.9 * pulse;
       ctx.strokeStyle = COLORS.ink;
       if (hazard.kind === 'fire') {
         ctx.fillStyle = COLORS.fire;
-        ctx.lineWidth = Math.max(1.2, size * 0.03);
+        ctx.lineWidth = Math.max(1.3, size * 0.034);
         ctx.beginPath();
-        ctx.moveTo(cx, cy - size * 0.2);
-        ctx.quadraticCurveTo(cx + size * 0.17, cy - size * 0.02, cx, cy + size * 0.17);
-        ctx.quadraticCurveTo(cx - size * 0.17, cy - size * 0.02, cx, cy - size * 0.2);
+        ctx.moveTo(cx, cy - size * 0.31);
+        ctx.quadraticCurveTo(cx + size * 0.25, cy - size * 0.04, cx, cy + size * 0.24);
+        ctx.quadraticCurveTo(cx - size * 0.25, cy - size * 0.04, cx, cy - size * 0.31);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = COLORS.sunny;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - size * 0.13);
+        ctx.quadraticCurveTo(cx + size * 0.11, cy + size * 0.02, cx, cy + size * 0.16);
+        ctx.quadraticCurveTo(cx - size * 0.11, cy + size * 0.02, cx, cy - size * 0.13);
+        ctx.closePath();
+        ctx.fill();
       } else {
         ctx.fillStyle = COLORS.poison;
         ctx.lineWidth = Math.max(1.1, size * 0.028);
@@ -1449,10 +1516,11 @@ export class BoardRenderer {
         IDLE_ANIM.die.amount,
         this.reducedMotion,
       );
+      const bump = this.bumpOffset('die', die.id, layout, now);
       this.drawDie(
         ctx,
-        center.x + offsetX,
-        center.y + offsetY,
+        center.x + offsetX + bump.x,
+        center.y + offsetY + bump.y,
         die.level,
         die.hp,
         tokenLayout,
@@ -1516,6 +1584,68 @@ export class BoardRenderer {
     ctx.strokeStyle = color;
     ctx.stroke();
     ctx.restore();
+  }
+
+  private bumpOffset(
+    kind: 'die' | 'enemy',
+    id: number,
+    layout: Layout,
+    now: number,
+  ): { x: number; y: number } {
+    if (this.reducedMotion) {
+      return { x: 0, y: 0 };
+    }
+    this.battleBumps = this.battleBumps.filter((bump) => now - bump.start < bump.duration);
+    const bump = this.battleBumps.find((candidate) => candidate.kind === kind && candidate.id === id);
+    if (!bump) {
+      return { x: 0, y: 0 };
+    }
+    const progress = clamp01((now - bump.start) / bump.duration);
+    const from = cellCenter(bump.from, layout);
+    const to = cellCenter(bump.to, layout);
+    const kick = Math.sin(Math.PI * progress) * 0.34;
+    return { x: (to.x - from.x) * kick, y: (to.y - from.y) * kick };
+  }
+
+  private drawPlacementHover(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
+    const placement = this.placementDrag;
+    if (!placement || !placement.hoveredCell) {
+      return;
+    }
+    const center = cellCenter(placement.hoveredCell, layout);
+    const base = layout.slot - layout.gap;
+    const size = base * (1.02 + 0.015 * Math.sin(now / 110));
+    const radius = size * 0.24;
+    const color = placement.valid ? COLORS.mint : COLORS.coralDark;
+    ctx.save();
+    roundedRectPath(ctx, center.x - size / 2, center.y - size / 2, size, size, radius);
+    ctx.globalAlpha = placement.valid ? 0.24 : 0.2;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.restore();
+    this.drawTargetOutline(ctx, center.x, center.y, layout, now, color, true);
+  }
+
+  private drawPlacementDie(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
+    const placement = this.placementDrag;
+    if (!placement) {
+      return;
+    }
+    const rect = this.canvas.getBoundingClientRect();
+    const x = placement.clientX - rect.left;
+    const y = placement.clientY - rect.top;
+    const bob = this.reducedMotion ? 0 : Math.sin(now / 130) * 2;
+    this.drawDie(
+      ctx,
+      x,
+      y - 4 + bob,
+      placement.value,
+      placement.value,
+      layout,
+      1.09,
+      true,
+      IDLE_NEUTRAL,
+    );
   }
 
   private drawDie(
@@ -1618,6 +1748,9 @@ export class BoardRenderer {
       } else {
         center = cellCenter(enemy.pos, layout);
       }
+      const bump = this.bumpOffset('enemy', enemy.id, layout, now);
+      center.x += bump.x;
+      center.y += bump.y;
       let scale = 1;
       if (isNew) {
         if (gridChanged) {
@@ -1634,6 +1767,9 @@ export class BoardRenderer {
         scale = pulseScale(now, this.animStart, 240, 0.12, this.reducedMotion);
       }
 
+      if (enemy.elite) {
+        scale *= 1.08;
+      }
       const idleConfig = IDLE_ANIM[enemy.kind];
       const idle = idleSquish(
         now,
@@ -1668,9 +1804,39 @@ export class BoardRenderer {
         gaze,
         attacking,
       );
+      if (enemy.elite) {
+        this.drawEliteCrown(ctx, center.x, center.y - tokenLayout.slot * 0.34, tokenLayout.slot);
+      }
       const urgent = enemy.countdown === 1 || intent?.actsNextAction === true;
       this.drawCountdownChip(ctx, center.x, center.y, enemy.countdown, tokenLayout, now, urgent);
     }
+  }
+
+  private drawEliteCrown(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    slot: number,
+  ): void {
+    const half = Math.max(6, slot * 0.17);
+    const height = Math.max(5, slot * 0.13);
+    ctx.save();
+    ctx.fillStyle = COLORS.sunny;
+    ctx.strokeStyle = COLORS.ink;
+    ctx.lineWidth = Math.max(1.4, slot * 0.032);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - half, cy);
+    ctx.lineTo(cx - half, cy - height);
+    ctx.lineTo(cx - half * 0.35, cy - height * 0.45);
+    ctx.lineTo(cx, cy - height * 1.3);
+    ctx.lineTo(cx + half * 0.35, cy - height * 0.45);
+    ctx.lineTo(cx + half, cy - height);
+    ctx.lineTo(cx + half, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawEnemyBody(

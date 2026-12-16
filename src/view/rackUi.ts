@@ -6,6 +6,7 @@ export interface RackUiCallbacks {
   isBusy: () => boolean;
   onSelect: (slot: number) => void;
   onDragStart: (slot: number) => void;
+  onDragMove: (slot: number, clientX: number, clientY: number) => void;
   onDrop: (slot: number, clientX: number, clientY: number) => void;
   onDragCancel: () => void;
 }
@@ -17,7 +18,6 @@ interface RackDrag {
   startX: number;
   startY: number;
   active: boolean;
-  ghost: HTMLElement | null;
 }
 
 function requireEl<T extends HTMLElement>(id: string): T {
@@ -77,6 +77,7 @@ export class RackUi {
       button.classList.toggle('is-ready', !isEmpty);
       button.classList.toggle('is-empty', isEmpty);
       button.classList.toggle('is-selected', this.selected === index && !isEmpty);
+      button.classList.toggle('is-dragging', this.drag?.active === true && this.drag.slot === index);
       button.replaceChildren();
       if (isEmpty) {
         const fill = slot ? slot.fillTurns : 0;
@@ -134,7 +135,6 @@ export class RackUi {
       startX: event.clientX,
       startY: event.clientY,
       active: false,
-      ghost: null,
     };
     try {
       this.slots[slotIndex]?.setPointerCapture(event.pointerId);
@@ -152,21 +152,14 @@ export class RackUi {
     const dy = event.clientY - drag.startY;
     if (!drag.active && Math.hypot(dx, dy) >= 8) {
       drag.active = true;
-      const ghost = document.createElement('div');
-      ghost.className = 'rack-drag-ghost';
-      ghost.append(createDieFace(drag.value));
-      document.body.append(ghost);
-      drag.ghost = ghost;
+      this.slots[drag.slot]?.classList.add('is-dragging');
       this.callbacks.onDragStart(drag.slot);
     }
     if (!drag.active) {
       return;
     }
     event.preventDefault();
-    if (drag.ghost) {
-      drag.ghost.style.left = `${event.clientX}px`;
-      drag.ghost.style.top = `${event.clientY}px`;
-    }
+    this.callbacks.onDragMove(drag.slot, event.clientX, event.clientY);
   };
 
   private handlePointerUp = (event: PointerEvent): void => {
@@ -175,7 +168,7 @@ export class RackUi {
       return;
     }
     this.drag = null;
-    drag.ghost?.remove();
+    this.slots[drag.slot]?.classList.remove('is-dragging');
     try {
       this.slots[drag.slot]?.releasePointerCapture(event.pointerId);
     } catch {
@@ -194,7 +187,7 @@ export class RackUi {
       return;
     }
     this.drag = null;
-    drag.ghost?.remove();
+    this.slots[drag.slot]?.classList.remove('is-dragging');
     if (drag.active) {
       this.callbacks.onDragCancel();
     }

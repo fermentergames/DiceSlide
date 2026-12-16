@@ -48,6 +48,8 @@ export interface Enemy {
   countdown: number;
   /** Locked action for this enemy's upcoming turn; arrows preview this exact plan. */
   intent: EnemyIntentPlan | null;
+  /** Empowered boss/elite variant. */
+  elite?: boolean;
 }
 
 export interface Projectile {
@@ -88,6 +90,9 @@ export interface RackSlot {
 export interface WaveSpawnDef {
   kind: EnemyKind;
   pos: Pos;
+  elite?: boolean;
+  hpBonus?: number;
+  attackBonus?: number;
 }
 
 export interface WaveDef {
@@ -95,6 +100,8 @@ export interface WaveDef {
   grid: GridPresetName;
   expandAfterClear: boolean;
   spawns: WaveSpawnDef[];
+  isBoss?: boolean;
+  twist?: string | null;
 }
 
 export interface GameState {
@@ -113,6 +120,7 @@ export interface GameState {
   phase: Phase;
   debugMode: boolean;
   cantLose: boolean;
+  labMode: boolean;
 }
 
 export type GameAction =
@@ -261,7 +269,13 @@ export type GameEvent =
   | { type: 'coreDamaged'; enemyId: number | null; enemyPos: Pos; amount: number; hp: number }
   | { type: 'waveCleared'; waveIndex: number }
   | { type: 'arenaExpanded'; grid: GridSize; shiftCols: number; shiftRows: number }
-  | { type: 'waveSpawned'; waveIndex: number }
+  | {
+      type: 'waveSpawned';
+      waveIndex: number;
+      label?: string;
+      isBoss?: boolean;
+      twist?: string | null;
+    }
   | { type: 'victory' }
   | { type: 'defeat' };
 

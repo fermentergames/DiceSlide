@@ -4,7 +4,7 @@ A friendly, portrait-first dice merging grid defense prototype: **2048-style mer
 
 **Play in the browser:** https://fermentergames.github.io/DiceSlide/
 
-Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is both its attack and maximum HP; enemies have separate attack and HP; and attacking on the turn an enemy is *not* acting keeps your die safe. Hold off five telegraphed waves of monsters, gunners, projectiles, fire, and poison — the arena grows before Wave 2 and again before Wave 3.
+Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is both its attack and maximum HP; enemies have separate attack and HP; and attacking an enemy from outside its locked attack direction keeps your die safe. Survive an endless seeded roguelite run of monsters, gunners, projectiles, fire, and poison — new enemy types arrive one at a time, every third wave is a boss spike, and later waves add randomized twists. The arena grows before Wave 2 and again before Wave 3.
 
 Pushes to `main` automatically test, build, and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](./.github/workflows/deploy.yml).
 
@@ -28,15 +28,16 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ## How to play
 
-- **Dice rack:** Three rack slots fill with dice (levels 1–3) over time. Each completed action advances the leftmost empty slot one step toward its 3-turn fill, so slots fill one at a time from left to right. Empty slots show only their fill progress — never the future die value. When a slot is ready, **drag its die onto a highlighted mint cell** to place it at full HP, or tap the slot and then tap a mint cell. Placing completes your turn and empties that slot, which restarts filling. You cannot place on dice, enemies, hazards, or projectiles.
+- **Dice rack:** Three rack slots fill with dice (levels 1–3) over time. Each completed action advances the empty slot closest to completion one step toward its 3-turn fill (leftmost on ties), so existing progress is preserved. Empty slots show only their fill progress — never the future die value. When a slot is ready, **drag its die onto a highlighted mint cell** to place it at full HP, or tap the slot and then tap a mint cell. The dragged die lifts from the rack and follows the pointer; the hovered cell is highlighted before release. Placing completes your turn and empties that slot, which restarts filling. You cannot place on dice, enemies, hazards, or projectiles.
 - **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination doubles and repairs to full HP, so two wounded 2s make a healthy 4). Swipe one cell into an empty cell to **move**, over an adjacent die or the Core into the empty cell beyond to **jump** (level 2+), or two cells through a clear path to **stride** (level 8+). Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. A valid merge in a direction takes priority over a move or attack in that direction.
 - **Tap to target:** Tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range. Merge targets are outlined in sunny yellow, move targets in sky blue, safe attacks in mint, and attacks that will take return damage in coral. Tap the selected die again to deselect it.
 - **Inspect:** Tap any enemy or die for a concise tooltip — enemy stats/gimmick or that die's cumulative unlocks. Only one tooltip stays open at a time.
-- **Attack timing:** Player-initiated attacks get **+1 attack (initiative)**. If the target enemy's countdown is 2+, the **safe window** applies and it deals no return damage during your attack. If its countdown is 1 (its chip is pulsing), it returns its full attack even if the hit kills it; if it survives, it still acts in the enemy phase. Enemy-initiated attacks have no safe window and no initiative: the die always counters at full attack.
+- **Attack timing:** A player attack deals the die's level (no +1 initiative bonus). If the target enemy's countdown is 2+, the **safe window** applies and it deals no return damage. If its countdown is 1 (pulsing), it only counterattacks when your die stands inside its locked attack path, diagonal target, or firing lane; attacking from outside that direction lets you sidestep its attack and strike safely. A due enemy that survives still acts in the enemy phase. Enemy-initiated attacks have no safe window.
 - **Stats and damage:** A die's level is its attack and maximum HP. Damage dims pips (or shortens the HP bar on level 7+ dice) but never lowers its attack. An enemy's sword badge is its attack; the small bar above the badge is its HP. Wounded enemies still hit at their full attack. Merging a die repairs it to full HP.
-- **Clash resolution:** Attack damage is subtracted from the defender's HP, and the defender's attack is subtracted from the attacker's HP in return. If the enemy dies and the attacking die survives, a melee die advances into the enemy's cell. A piercing die advances to the chosen target cell if that enemy dies and the die survives; otherwise it stays put. Equal dice still merge normally.
+- **Clash resolution:** Attack damage is subtracted from the defender's HP, and the defender's attack is subtracted from the attacker's HP in return. A non-lethal hit leaves the attacking die in place with a quick tackle/bump animation. If the enemy dies and the attacking die survives, a melee die advances into the enemy's cell. A piercing die advances to the chosen target cell if that enemy dies and the die survives; otherwise it stays put. Equal dice still merge normally.
+- **Turn order:** Your action animates and settles for a beat before the enemy phase resolves and animates. If you move into an enemy's planned destination, your move lands first and the enemy then acts against the updated board.
 - **Clock:** Every completed action (merge, move, attack, placement, or wait) increments the turn counter and fills the rack one step. Enemy counters tick down each turn; at 0 the enemy acts. Multi-turn enemies start staggered, so their first moves don't all land together.
-- **Win / lose:** Clear all five waves to win. If the Core's HP reaches 0, the run ends. An end card shows results and **Play again** starts a fresh run.
+- **Win / lose:** Endless runs continue until the Core's HP reaches 0. The end card shows waves cleared, turns, Core HP, and biggest die; **Play again** starts a fresh seeded run. (The dev enemy lab still ends in a lab-clear result.)
 - **Debug mode:** The topbar bug button toggles a sandbox mode. Clearing all enemies does not advance waves or trigger victory, and a spawn menu appears above the controls: pick any enemy type, then tap an empty board cell to place it. **Clear enemies** wipes the field. The panel's **🛡 Can't lose** toggle is persistent (saved in `localStorage` across reloads and new runs): while on in debug mode, the Core floors at 1 HP instead of being defeated; turn it off to allow defeat. Toggling, spawning, clearing, and changing Can't lose do not advance the turn or the rack.
 
 ### Dice tier upgrades
@@ -69,20 +70,33 @@ Fixed, cumulative unlocks by die level (see [src/game/upgrades.ts](./src/game/up
 - **Gunner shots:** A gunner aims along a cardinal lane at the first die or the Core (ignoring other enemies) and deals its attack with no counterattack. If no lane has a target, it moves toward the Core instead. A die standing in the lane blocks the shot from reaching the Core.
 - **Launcher projectiles:** A launcher fires a projectile into the next cell in its lane. Projectiles advance one cell per enemy phase, never turn, and are removed on the first die, Core, or wall they touch. A die must block them; the projectile deals its stored damage to that die (armor applies) and dies on contact. Projectiles also block placement.
 - **Fire:** A torch leaves fire in the cell it leaves behind. Fire lasts 2 turns and hurts a die that **enters** the cell for 1 damage (armor applies). Hazards never hurt enemies.
-- **Poison:** When a Toxic dies, it creates poison cells on the death cell and its four orthogonal neighbors (clipped to the board). Poison lasts 2 turns and hurts dice standing in it for 1 damage at the end of each enemy phase. Poison clouds include the cell a melee die advances into, so killing a Toxic up close can expose that die to the cloud.
+- **Poison:** When a Toxic dies, it creates poison cells on the death cell and its four orthogonal neighbors (clipped to the board). Poison lasts 4 turns and hurts dice standing in it for 1 damage at the end of each enemy phase. Poison clouds include the cell a melee die advances into, so killing a Toxic up close can expose that die to the cloud.
 - **Hazard cleanup:** Hazards and projectiles remain on the board after they are created, show a small remaining-turns chip, and are cleared when a wave is beaten. You cannot deploy onto a hazard or projectile.
 
 **Locked plans:** Each enemy locks its next plan when it spawns and again immediately after it acts: a path (up to two cells for a Dasher), a diagonal target, or a shot/launch direction. Arrows, rays, lanes, and the turn-resolution preview read that stored plan, so moving or merging dice does not reroll it. A committed Striker keeps its locked diagonal target even if the die moves away — it waits rather than re-aiming until it lands that strike; a committed gunner still fires down its locked lane, hitting whatever is first there when it acts. Any space an enemy intends to attack — melee destination, diagonal target, or the first die/Core in a gunner or launcher lane — is highlighted with pulsing red danger stripes.
 
-### Battlefield and waves
+### Endless waves
 
-- **Wave 1 (3×5):** 3 Grunts; Core at bottom-center; the bottom two rows minus the Core are the 5-cell place zone.
-- **Wave 2 (5×6):** 4 Grunts + 2 Runners. Clearing Wave 1 grows the arena to 5×6 (a column on each side, one row on top) and expands the place zone to 9 cells.
-- **Wave 3 (7×8):** 2 Grunts + 1 Dasher + 1 Striker + 2 Runners + 1 Brute. Clearing Wave 2 grows the arena to 7×8 (a column on each side, two rows on top) and expands the place zone to 13 cells.
-- **Wave 4 (7×8):** 2 Grunts + 1 Runner + 1 Dasher + 1 Gunner + 1 Launcher.
-- **Wave 5 (7×8):** 2 Runners + 1 Brute + 1 Gunner + 1 Torch + 1 Toxic.
+Waves are deterministic for a run seed. Early waves introduce one enemy type at a time; every third wave is a boss wave with an elite crowned leader, and later waves are seeded randomized compositions with periodic twists.
 
-Existing dice and the Core keep their relative positions through expansion; hazards and projectiles are cleared when a wave ends. During expansion, the old board and tokens zoom out into their new framing, then new outer cells pop in with a slight stagger before the next wave's enemies appear. Enemy spawns live in [src/game/waves.ts](./src/game/waves.ts); a test enforces that every spawn is an edge cell outside the place zone and unique.
+| Wave | Arena | Introduction / spike |
+| --- | --- | --- |
+| 1 | 3×5 (tiny) | Grunts only; Core at bottom-center; bottom two rows minus Core are the place zone |
+| 2 | 5×6 (small) | Introduce Runner; clearing Wave 1 grows the arena and place zone |
+| 3 | 7×8 (large) | **Boss:** elite Brute with support; clearing Wave 2 grows the arena and place zone |
+| 4 | 7×8 | Introduce Dasher |
+| 5 | 7×8 | Introduce Striker |
+| 6 | 7×8 | **Boss:** elite Gunner with support |
+| 7 | 7×8 | Introduce Launcher |
+| 8 | 7×8 | Introduce Torch |
+| 9 | 7×8 | **Boss:** elite Toxic with support |
+| 10+ | 7×8 | Seeded randomized waves, all enemy types, boss every third wave, twists every couple of non-boss waves |
+
+- **Boss waves:** every third wave is a difficulty spike with one elite leader (crowned, extra HP/attack, shown as **👑 Boss** in its tooltip) plus support.
+- **Twists:** later even non-boss waves bias the composition toward a signaled flavor: Ranged lanes, Swarm rush, Hazardous ground, or Heavy column.
+- **Fairness:** generated waves place unique spawns on edge cells outside the place zone, leave at least two edge cells free, cap simultaneous enemies, keep spawns far enough from the Core for an opening action, and stay within a threat budget. See [src/game/waveDirector.ts](./src/game/waveDirector.ts); tests validate generated waves across many seeds and verify introduction order, boss cadence, and twist cadence.
+
+Existing dice and the Core keep their relative positions through expansion; hazards and projectiles are cleared when a wave ends. During expansion, the old board and tokens zoom out into their new framing, then new outer cells pop in with a slight stagger before the next wave's enemies appear.
 
 ### Enemy lab (dev only)
 
@@ -101,16 +115,16 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts) and [src/game/up
 | Core HP | 10 |
 | Enemy path cost through a die | 4 (empty cell = 1) |
 | Place zone rows | bottom 2 |
-| Player attack initiative bonus | +1 (`COMBAT_TUNING.initiativeBonus`) |
-| Safe window | on (`COMBAT_TUNING.safeWindow`: non-due enemies deal no return damage) |
+| Safe window | on (`COMBAT_TUNING.safeWindow`: return damage only when the enemy is due and its locked attack targets the attacking die) |
+| Player initiative bonus | none |
 | Pierce length | 3 cells |
 | Stride distance | 2 cells |
-| Fire / poison duration | 2 turns each |
+| Fire / poison duration | 2 turns / 4 turns |
 | Fire / poison damage | 1 each |
 | Launcher projectile speed | 1 cell per enemy phase |
 | Die unlock thresholds | Jump 2, Diagonal 3, Pierce 4, Armor 1 at 6, Stride 8 |
 
-`npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts) and the deterministic scripted bots in [src/game/simulation.ts](./src/game/simulation.ts). The harness drives full runs through the real reducer and supports two policies: `active` (merges, intercepts firing lanes, attacks safe targets, places rack dice, and chases enemies) and `bunker` (places and merges only, never attacks or chases). The tests assert that active play clears all five waves across most seeds, that safe-window attacks plus initiative outperform turning both off, and that a passive bunker cannot clear while active play does.
+`npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts), [src/game/waveDirector.test.ts](./src/game/waveDirector.test.ts), and the deterministic scripted bots in [src/game/simulation.ts](./src/game/simulation.ts). The harness drives seeded endless runs through the real reducer and supports two policies: `active` (merges, intercepts firing lanes, attacks safe targets, places rack dice, and chases enemies) and `bunker` (places and merges only, never attacks or chases). Tests assert that active play reliably clears the intro wave sequence across a seed sweep, that a passive bunker falls early, that the active policy can continue into the endless tail, and that generated waves satisfy the fairness invariants.
 
 Re-run the harness after changing constants, waves, enemy stats, rack pacing, or tier thresholds.
 
@@ -124,13 +138,14 @@ Re-run the harness after changing constants, waves, enemy stats, rack pacing, or
   - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra for Core routes, multi-goal hunter fields, and locked enemy plan generation (move paths, diagonal strikes, gunner/launcher lanes).
   - [merging.ts](./src/game/merging.ts) — row/column swipe-merge validation and nearest-target lookup.
   - [movement.ts](./src/game/movement.ts) — one-step moves, earned jump/stride targets, projectile blocking, and valid move targets.
-  - [combat.ts](./src/game/combat.ts) — pure attack previews (safe window, initiative, diagonal gate, pierce rays, armor), incoming damage, line targets, and attack-target statuses.
+  - [combat.ts](./src/game/combat.ts) — pure attack previews (directional safe window, diagonal gate, pierce rays, armor), incoming damage, line targets, and attack-target statuses.
   - [upgrades.ts](./src/game/upgrades.ts) — fixed cumulative die-level abilities.
   - [supply.ts](./src/game/supply.ts) — rack readiness and availability, placement validity, empty place-zone cells.
   - [selectors.ts](./src/game/selectors.ts) — derived UI info, including exact next-enemy-phase plans and previews.
-  - [waves.ts](./src/game/waves.ts) — five wave definitions plus the dev enemy lab presets.
+  - [waveDirector.ts](./src/game/waveDirector.ts) — seeded intro/endless wave generation, boss waves, twists, and fairness validation.
+  - [waves.ts](./src/game/waves.ts) — dev enemy lab presets.
   - [simulation.ts](./src/game/simulation.ts) — deterministic bot policies and run metrics for balance checks.
-- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, hazards, pulsing red danger highlights on enemy attack targets, projectiles and lanes, dice with hp-dimmed pips / numbered HP bars, enemy attack badges + hp bars, Core, plan arrows/rays, countdown chips, selection outlines, ghosts, short-lived gunner shot beams/impacts, particles, and longer-lasting damage floaters. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, updated help, restart confirm, and end modal. [rackUi.ts](./src/view/rackUi.ts) owns the three rack slots, fill progress display, tap selection, and drag-to-board ghost. [input.ts](./src/view/input.ts) handles drag/swipe (including diagonal swipes), tap-to-select exact targets, empty-cell placement taps, enemy/die inspection taps, and debug spawn taps. [debugPanel.ts](./src/view/debugPanel.ts) owns the debug spawn menu (enemy picker, selection state, persistent Can't lose toggle, Clear enemies button). [tooltip.ts](./src/view/tooltip.ts) renders the single compact tooltip overlay (enemy stats/gimmick or die cumulative unlocks) and dismisses it on outside taps or actions. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds (including shot, launch, block, and hazard cues) with a mute toggle.
+- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, hazards, pulsing red danger highlights on enemy attack targets, projectiles and lanes, dice with hp-dimmed pips / numbered HP bars, enemy attack badges + hp bars, Core, plan arrows/rays, countdown chips, selection outlines, ghosts, short-lived gunner shot beams/impacts, particles, and longer-lasting damage floaters. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, updated help, restart confirm, and end modal. [rackUi.ts](./src/view/rackUi.ts) owns the three rack slots, fill progress display, and tap/drag interaction. The renderer draws the lifted placement die and hovered-cell highlight. [input.ts](./src/view/input.ts) handles drag/swipe (including diagonal swipes), tap-to-select exact targets, empty-cell placement taps, enemy/die inspection taps, and debug spawn taps. [debugPanel.ts](./src/view/debugPanel.ts) owns the debug spawn menu (enemy picker, selection state, persistent Can't lose toggle, Clear enemies button). [tooltip.ts](./src/view/tooltip.ts) renders the single compact tooltip overlay (enemy stats/gimmick or die cumulative unlocks) and dismisses it on outside taps or actions. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds (including shot, launch, block, and hazard cues) with a mute toggle.
 - **Events & playback:** reducers return a flat event list (`rackSlotFilled`, `diePlaced`, `diceMerged`, `dieMoved`, `battle`, `pierce`, `enemyShot`, `projectileLaunched`, `projectileMoved`, `projectileHit`, `hazardCreated`, `hazardTriggered`, `hazardExpired`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
 - **Accessibility & motion:** real `<button>` controls with focus styles and labels; `prefers-reduced-motion` shortens CSS transitions and makes canvas motion/ghosts/particles instant.
 
@@ -150,7 +165,8 @@ src/
 
 - **Roguelite upgrades:** tier unlocks are centralized in [upgrades.ts](./src/game/upgrades.ts). Replacing the fixed thresholds with a per-run unlock table and presenting choices from `waveCleared` events would add roguelite build variety without touching movement/combat callers.
 - **Full-board 2048 swipe:** add a `slide(direction)` action and board-shift resolver alongside `swipeMerge` / `moveDie`; input already produces a direction intent, and collision/wave/render event flow can stay the same.
-- **More enemies and hazards:** extend `EnemyKind`, `ENEMY_STATS`, `planEnemyIntent`, and `waves.ts`. Plan previews, execution, and the renderer's per-kind looks localize most additions.
+- **More enemies and hazards:** extend `EnemyKind`, `ENEMY_STATS`, `planEnemyIntent`, and the wave director's intro/unlock pools. Plan previews, execution, and the renderer's per-kind looks localize most additions.
+- **Hand-designed puzzle mode (planned later):** add a puzzle setup path separate from the endless wave director; author zero-damage puzzles and validate each with a deterministic solver test before considering generated puzzles.
 - **More growth / stages:** expansion is already a grid-preset transform triggered by wave data; wave-clear events are a natural hook for rewards, upgrades, or additional stages.
 
 ## Credits

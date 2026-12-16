@@ -2,7 +2,6 @@ import { BALANCE } from '../game/balance';
 import { getRackAvailability } from '../game/supply';
 import type { GameState } from '../game/types';
 import { TIER_UNLOCKS } from '../game/upgrades';
-import { WAVES } from '../game/waves';
 
 export interface HudCallbacks {
   onWait: () => void;
@@ -124,7 +123,7 @@ export class Hud {
     const hpPercent = state.core.maxHp > 0 ? Math.max(0, state.core.hp / state.core.maxHp) * 100 : 0;
     this.hpFill.style.width = `${hpPercent}%`;
     this.hpValue.textContent = String(state.core.hp);
-    this.waveValue.textContent = `${state.waveIndex + 1} / ${WAVES.length}`;
+    this.waveValue.textContent = String(state.waveIndex + 1);
     this.actionsValue.textContent = `${state.actionsTaken} ${state.actionsTaken === 1 ? 'turn' : 'turns'}`;
 
     const playing = state.phase === 'playing';
@@ -225,19 +224,19 @@ export class Hud {
     const list = makeEl('ol', 'rules-list');
     const tierText = TIER_UNLOCKS.map((unlock) => `${unlock.level}+: ${unlock.name}`).join(' · ');
     list.append(
-      ruleItem('Rack:', 'the rack holds up to three ready dice. Drag a die from a rack slot onto a highlighted mint deploy cell to place it, or tap the slot to select it and then tap a mint cell. Placed dice take a turn. Empty slots fill one at a time, left to right, taking 3 turns each; a slot shows only progress until its new die is ready.'),
+      ruleItem('Rack:', 'the rack holds up to three ready dice. Drag a die from a rack slot onto a highlighted mint deploy cell to place it, or tap the slot to select it and then tap a mint cell. Placed dice take a turn. Empty slots fill one at a time, taking 3 turns each; the empty slot closest to finishing fills next. A slot shows only progress until its new die is ready.'),
       ruleItem('Swipe:', 'swipe a die toward an equal die in the same row or column to merge (the destination doubles and repairs to full HP), one cell into an empty cell to move, or into an enemy to attack. Level 2+ dice can jump over an adjacent die or the Core; level 8+ dice can stride two cells through an empty path. Longer-reach dice let you drag farther to hover a further cell.'),
       ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or cumulative unlocks for dice.'),
       ruleItem('Tap to target:', 'tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range; mint attack rings mean the enemy deals no return damage.'),
       ruleItem('Stats:', 'a die\'s level is both its attack and maximum HP. Damage dims its pips but never lowers its attack. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),
-      ruleItem('Attack timing:', 'attacking an enemy whose counter is 2+ is safe: it is not acting this turn, so it deals no return damage. Attacking a pulsing-1 enemy lets it counterattack at full attack; if it survives it still acts this turn. Player-initiated attacks get +1 attack.'),
+      ruleItem('Attack timing:', 'attacking an enemy whose counter is 2+ is safe: it is not acting this turn, so it deals no return damage. Attacking a pulsing-1 enemy is safe if your die stands outside its marked attack path or lane; if your die is in that direction, it counterattacks at full attack and still acts this turn if it survives.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters and rack fill progress tick down each turn; at 0 the enemy acts. Multi-turn enemies start with staggered counters, so some act sooner than others. Arrows, rays, lanes, and red danger tiles preview what happens after your next turn.'),
       ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers attack diagonally. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated.'),
-      ruleItem('Hazards:', 'fire hurts a die that enters it; poison hurts dice standing in it at the end of the enemy phase. Hazards last a couple of turns, never hurt enemies, and clear when a wave ends.'),
+      ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Dice tiers:', `fixed, cumulative unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),
-      ruleItem('Goal:', `clear all ${WAVES.length} waves. The board grows before Wave 2 and again before Wave 3. Merge or place dice to build strength while the rack refills over turns.`),
+      ruleItem('Goal:', 'survive the endless waves. New enemy types appear one at a time early on; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 2 and again before Wave 3. Merge or place dice to build strength while the rack refills over turns.'),
     );
     this.showModal({
       title: 'How to play',
@@ -261,16 +260,20 @@ export class Hud {
 
   showEnd(state: GameState, onPlayAgain: () => void): void {
     const victory = state.phase === 'victory';
-    const title = victory ? 'Core saved!' : 'Core cracked';
+    const title = victory ? (state.labMode ? 'Lab cleared!' : 'Core saved!') : 'Core cracked';
     const message = victory
-      ? `You held off all ${WAVES.length} waves with ${state.core.hp} HP to spare.`
-      : `You fell on Wave ${state.waveIndex + 1} of ${WAVES.length}.`;
+      ? state.labMode
+        ? 'You cleared the lab.'
+        : `You survived ${state.waveIndex + 1} waves with ${state.core.hp} HP left.`
+      : `You fell on Wave ${state.waveIndex + 1} after clearing ${state.waveIndex} ${
+          state.waveIndex === 1 ? 'wave' : 'waves'
+        }.`;
 
     const stats = makeEl('div', 'result-stats');
-    const wavesCleared = victory ? WAVES.length : state.waveIndex;
+    const wavesCleared = victory ? state.waveIndex + 1 : state.waveIndex;
     const biggestDie = state.dice.reduce((max, die) => Math.max(max, die.level), 0);
     stats.append(
-      statBox('Waves cleared', `${wavesCleared} / ${WAVES.length}`),
+      statBox('Waves cleared', String(wavesCleared)),
       statBox('Turns taken', String(state.actionsTaken)),
       statBox('Core HP', `${state.core.hp} / ${state.core.maxHp}`),
       statBox('Biggest die', biggestDie > 0 ? String(biggestDie) : '—'),

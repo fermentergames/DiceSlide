@@ -35,7 +35,8 @@ import type {
   ReducerResult,
   WaveDef,
 } from './types';
-import { getFinalWaveIndex, getLabWave, getWave } from './waves';
+import { getWaveForRun } from './waveDirector';
+import { getLabWave } from './waves';
 
 function unchanged(state: GameState): ReducerResult {
   return { state, events: [], changed: false };
@@ -188,20 +189,28 @@ function applyFireOnEnter(state: GameState, die: PlayerDie, events: GameEvent[])
 }
 
 function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
-  events.push({ type: 'waveSpawned', waveIndex: state.waveIndex });
+  events.push({
+    type: 'waveSpawned',
+    waveIndex: state.waveIndex,
+    label: wave.label,
+    isBoss: wave.isBoss === true,
+    twist: wave.twist ?? null,
+  });
   const spawned: Enemy[] = [];
   wave.spawns.forEach((spawn, index) => {
     const stats = ENEMY_STATS[spawn.kind];
+    const hp = stats.hp + (spawn.hpBonus ?? 0);
     const enemy: Enemy = {
       id: state.nextId,
       kind: spawn.kind,
       pos: { ...spawn.pos },
-      hp: stats.hp,
-      maxHp: stats.hp,
-      attack: stats.attack,
+      hp,
+      maxHp: hp,
+      attack: stats.attack + (spawn.attackBonus ?? 0),
       speed: stats.speed,
       countdown: initialEnemyCountdown(stats.speed, index),
       intent: null,
+      elite: spawn.elite === true,
     };
     state.nextId += 1;
     state.enemies.push(enemy);
@@ -220,7 +229,12 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   }
 }
 
-function createStateForWave(seed: number, waveIndex: number, wave: WaveDef): GameState {
+function createStateForWave(
+  seed: number,
+  waveIndex: number,
+  wave: WaveDef,
+  labMode = false,
+): GameState {
   const normalizedSeed = seed >>> 0;
   const grid = { ...GRID_PRESETS[wave.grid] };
   const corePos = getCorePos(grid);
@@ -253,17 +267,18 @@ function createStateForWave(seed: number, waveIndex: number, wave: WaveDef): Gam
     phase: 'playing',
     debugMode: false,
     cantLose: true,
+    labMode,
   };
   spawnWave(state, wave, []);
   return state;
 }
 
 export function createInitialState(seed: number = BALANCE.startingSeed): GameState {
-  return createStateForWave(seed, 0, getWave(0));
+  return createStateForWave(seed, 0, getWaveForRun(seed, 0));
 }
 
 export function createLabState(kind: EnemyKind, seed: number = BALANCE.startingSeed): GameState {
-  return createStateForWave(seed, getFinalWaveIndex(), getLabWave(kind));
+  return createStateForWave(seed, 0, getLabWave(kind), true);
 }
 
 function applyPlayerAttack(
@@ -822,15 +837,15 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
   state.hazards = [];
   state.projectiles = [];
 
-  const nextIndex = clearedIndex + 1;
-  if (nextIndex > getFinalWaveIndex()) {
+  if (state.labMode) {
     state.phase = 'victory';
     events.push({ type: 'victory' });
     return;
   }
 
-  const clearedWave = getWave(clearedIndex);
-  const nextWave = getWave(nextIndex);
+  const nextIndex = clearedIndex + 1;
+  const clearedWave = getWaveForRun(state.seed, clearedIndex);
+  const nextWave = getWaveForRun(state.seed, nextIndex);
   state.waveIndex = nextIndex;
 
   if (clearedWave.expandAfterClear) {
@@ -934,7 +949,18 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
 }
 
 function advanceRack(state: GameState, events: GameEvent[]): void {
-  const slotIndex = state.rack.findIndex((slot) => slot.die === null);
+  let slotIndex = -1;
+  let bestFill = -1;
+  for (let index = 0; index < state.rack.length; index += 1) {
+    const candidate = state.rack[index];
+    if (!candidate || candidate.die !== null) {
+      continue;
+    }
+    if (candidate.fillTurns > bestFill) {
+      slotIndex = index;
+      bestFill = candidate.fillTurns;
+    }
+  }
   if (slotIndex < 0) {
     return;
   }

@@ -13,8 +13,8 @@ import {
   dispatchPlayerAction,
   resolveEnemyPhase,
 } from './game/rules';
+import { isValidPlacementCell } from './game/supply';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
-import { WAVES } from './game/waves';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import { DebugPanel } from './view/debugPanel';
 import { Hud } from './view/hud';
@@ -88,8 +88,8 @@ function animationLockMs(events: GameEvent[]): number {
   return 160;
 }
 
-/** Pause after the player action lands so any enemy response reads as a separate beat. */
-const TURN_BEAT_MS = 80;
+/** Pause after the player action finishes animating so the enemy response reads as a separate beat. */
+const PLAYER_SETTLE_MS = 180;
 
 const canvas = getEl<HTMLCanvasElement>('board');
 const renderer = new BoardRenderer(canvas);
@@ -160,7 +160,19 @@ function updateUi(uiBusy: boolean): void {
 function clearRackSelection(): void {
   selectedRackSlot = null;
   rackUi?.setSelected(null);
+  renderer.setPlacementDrag(null);
   renderer.setDeployPreview(false);
+}
+
+function updateRackDragVisual(slot: number, clientX: number, clientY: number): void {
+  const value = state.rack[slot]?.die;
+  if (value === null || value === undefined) {
+    renderer.setPlacementDrag(null);
+    return;
+  }
+  const pos = renderer.posFromClient(clientX, clientY, state);
+  const valid = pos !== null && isValidPlacementCell(state, pos);
+  renderer.setPlacementDrag({ value, clientX, clientY, hoveredCell: pos, valid });
 }
 
 function syncDebugUi(enabled: boolean): void {
@@ -264,14 +276,14 @@ function handleEvents(events: GameEvent[]): void {
   }
 
   if (waveSpawned) {
-    const wave = WAVES[waveSpawned.waveIndex];
-    const label = wave?.label ?? `Wave ${waveSpawned.waveIndex + 1}`;
+    const label = waveSpawned.label ?? `Wave ${waveSpawned.waveIndex + 1}`;
+    const boss = waveSpawned.isBoss === true;
     if (expanded) {
       sfx.play('expand');
       hud.showBanner(`Board grows! ${label}`, 'expand');
     } else {
       sfx.play('wave');
-      hud.showBanner(label, 'wave');
+      hud.showBanner(label, boss ? 'danger' : 'wave');
     }
   } else if (expanded) {
     sfx.play('expand');
@@ -321,23 +333,13 @@ function applyResult(prev: GameState, result: ReducerResult, skipLock = false): 
 }
 
 /**
- * Plays a turn in two stages when both sides have visible events: the player's
- * movement/action first, then the enemy phase after a short beat.
+ * Plays a turn in two hard stages: the player's action finishes and settles,
+ * then the enemy phase resolves and animates from the post-player state.
  */
-function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: ReducerResult): void {
+function applyTurn(prev: GameState, playerResult: ReducerResult): void {
   input?.clearSelection();
   clearRackSelection();
   tooltip.hide();
-  const playerVisible = playerResult.events.length > 0;
-  const enemyVisible = enemyResult.events.length > 0;
-  if (!playerVisible || !enemyVisible) {
-    applyResult(prev, {
-      state: enemyResult.state,
-      events: [...playerResult.events, ...enemyResult.events],
-      changed: true,
-    });
-    return;
-  }
 
   busyToken += 1;
   const token = busyToken;
@@ -352,18 +354,24 @@ function applyTurn(prev: GameState, playerResult: ReducerResult, enemyResult: Re
   handleEvents(playerResult.events);
   updateUi(true);
 
-  const beatMs = animationLockMs(playerResult.events) + TURN_BEAT_MS;
+  const settleMs = animationLockMs(playerResult.events) + PLAYER_SETTLE_MS;
   busyTimer = setTimeout(() => {
     if (token !== busyToken) {
       return;
     }
     const prevStage = state;
+    const enemyResult = resolveEnemyPhase(state);
     state = enemyResult.state;
     renderer.sync(prevStage, state, enemyResult.events, performance.now());
     handleEvents(enemyResult.events);
     updateUi(true);
-    busyTimer = setTimeout(() => finishBusy(token), animationLockMs(enemyResult.events));
-  }, beatMs);
+    const enemyLockMs = animationLockMs(enemyResult.events);
+    if (enemyLockMs <= 0) {
+      finishBusy(token);
+    } else {
+      busyTimer = setTimeout(() => finishBusy(token), enemyLockMs);
+    }
+  }, settleMs);
 }
 
 function isDebugAction(action: GameAction): boolean {
@@ -388,7 +396,7 @@ function dispatchAction(action: GameAction): void {
     applyResult(prev, result, isDebugAction(action));
     return;
   }
-  applyTurn(prev, result, resolveEnemyPhase(result.state));
+  applyTurn(prev, result);
 }
 
 function handleSwipe(from: Pos, to: Pos): void {
@@ -498,14 +506,25 @@ rackUi = new RackUi({
     sfx.unlock();
     renderer.setDeployPreview(true);
   },
+  onDragMove: (slot, clientX, clientY) => {
+    updateRackDragVisual(slot, clientX, clientY);
+  },
   onDrop: (slot, clientX, clientY) => {
     const pos = renderer.posFromClient(clientX, clientY, state);
-    if (!busy && state.phase === 'playing' && pos) {
+    renderer.setPlacementDrag(null);
+    if (
+      !busy &&
+      state.phase === 'playing' &&
+      pos &&
+      isValidPlacementCell(state, pos) &&
+      state.rack[slot]?.die != null
+    ) {
       dispatchAction({ type: 'placeRackDie', slot, pos });
     }
     renderer.setDeployPreview(selectedRackSlot !== null);
   },
   onDragCancel: () => {
+    renderer.setPlacementDrag(null);
     renderer.setDeployPreview(selectedRackSlot !== null);
   },
 });

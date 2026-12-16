@@ -871,6 +871,18 @@ button:focus-visible {
   box-shadow: 0 0 0 3px var(--mint), var(--shadow);
 }
 
+.rack-slot.is-dragging {
+  border-style: dashed;
+  border-color: rgba(36, 50, 74, 0.45);
+  background: var(--card);
+  box-shadow: none;
+  cursor: grabbing;
+}
+
+.rack-slot.is-dragging .rack-die-face {
+  opacity: 0;
+}
+
 .rack-slot.is-empty {
   border-style: dashed;
   border-color: rgba(36, 50, 74, 0.45);
@@ -903,6 +915,10 @@ button:focus-visible {
   height: 8px;
 }
 
+.rack-die-face {
+  transition: opacity 100ms ease, transform 100ms ease;
+}
+
 .rack-fill-dots {
   display: flex;
   gap: 5px;
@@ -926,24 +942,4 @@ button:focus-visible {
   font-size: 0.62rem;
   font-weight: 600;
   line-height: 1;
-}
-
-.rack-drag-ghost {
-  position: fixed;
-  z-index: 45;
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-  filter: drop-shadow(0 4px 0 rgba(36, 50, 74, 0.2));
-}
-
-.rack-drag-ghost .rack-die-face {
-  width: 46px;
-  height: 46px;
-  border-width: 2.8px;
-  border-radius: 14px;
-}
-
-.rack-drag-ghost .die-pip {
-  width: 10px;
-  height: 10px;
 }

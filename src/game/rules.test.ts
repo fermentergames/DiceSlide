@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALANCE, COMBAT_TUNING, ENEMY_STATS, GRID_PRESETS } from './balance';
-import { getIncomingDamage, previewPlayerAttack } from './combat';
+import { enemyIntentThreatensPos, getIncomingDamage, previewPlayerAttack } from './combat';
 import { getCorePos, isDeployCell } from './grid';
 import { canMoveDie, findMoveTargetInDirection } from './movement';
 import { planEnemyIntent } from './pathing';
@@ -14,7 +14,8 @@ import {
 import { getEnemyIntents } from './selectors';
 import type { Enemy, EnemyKind, GameState, GridPresetName, PlayerDie, Pos } from './types';
 import { getDieAbilities } from './upgrades';
-import { LAB_WAVES, WAVES } from './waves';
+import { INTRO_WAVE_COUNT, getWaveForRun, validateWave } from './waveDirector';
+import { LAB_WAVES } from './waves';
 
 function makeDie(id: number, pos: Pos, level = 1, hp = level): PlayerDie {
   return { id, pos, level, hp };
@@ -69,7 +70,6 @@ function dummyEnemy(pos: Pos = { c: 0, r: 0 }): Enemy {
 
 beforeEach(() => {
   COMBAT_TUNING.safeWindow = true;
-  COMBAT_TUNING.initiativeBonus = 1;
 });
 
 describe('setup and rolls', () => {
@@ -89,8 +89,11 @@ describe('setup and rolls', () => {
     expect(createInitialState(2)).toEqual(state);
   });
 
-  it('keeps every wave and lab spawn on an edge outside the deploy zone and unique', () => {
-    const allWaves = [...WAVES, ...Object.values(LAB_WAVES)];
+  it('keeps every generated wave and lab spawn on an edge outside the deploy zone and unique', () => {
+    const generated = [2, 7, 41].flatMap((seed) =>
+      Array.from({ length: 30 }, (_, waveIndex) => getWaveForRun(seed, waveIndex)),
+    );
+    const allWaves = [...generated, ...Object.values(LAB_WAVES)];
     for (const wave of allWaves) {
       const grid = GRID_PRESETS[wave.grid];
       const corePos = getCorePos(grid);
@@ -174,6 +177,48 @@ describe('setup and rolls', () => {
     wait();
     expect(state.rack[2]?.die).toBeGreaterThanOrEqual(1);
     expect(state.rack[2]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
+  });
+
+  it('fills the empty slot closest to completion instead of leftmost', () => {
+    const state = makeState({
+      rack: [
+        { die: 1, fillTurns: 0 },
+        { die: null, fillTurns: 1 },
+        { die: null, fillTurns: 2 },
+      ],
+    });
+    const result = dispatchPlayerAction(state, { type: 'wait' });
+    expect(result.changed).toBe(true);
+    expect(result.state.rack[1]).toEqual({ die: null, fillTurns: 1 });
+    expect(result.state.rack[2]?.die).toBeGreaterThanOrEqual(1);
+    expect(result.state.rack[2]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
+    expect(result.state.rack[2]?.fillTurns).toBe(0);
+    expect(result.events).toContainEqual({
+      type: 'rackSlotFilled',
+      slot: 2,
+      value: result.state.rack[2]?.die,
+    });
+  });
+
+  it('preserves other slot progress when placing an earlier rack die', () => {
+    const state = makeState({
+      rack: [
+        { die: 2, fillTurns: 0 },
+        { die: null, fillTurns: 2 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'placeRackDie',
+      slot: 0,
+      pos: { c: 0, r: 4 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.rack[0]).toEqual({ die: null, fillTurns: 0 });
+    expect(result.state.rack[1]?.die).toBeGreaterThanOrEqual(1);
+    expect(result.state.rack[1]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
+    expect(result.state.rack[1]?.fillTurns).toBe(0);
+    expect(result.state.rack[2]).toEqual({ die: null, fillTurns: 0 });
   });
 
   it('rejects placement from empty rack slots and invalid placement cells', () => {
@@ -349,10 +394,10 @@ describe('combat model and timing', () => {
     const preview = previewPlayerAttack(state, { c: 2, r: 3 }, { c: 2, r: 4 });
     expect(preview).toMatchObject({
       kind: 'melee',
-      dieAttack: 4,
+      dieAttack: 3,
       returnDamage: 0,
       dieHpAfter: 1,
-      enemyHpAfter: 2,
+      enemyHpAfter: 3,
       enemyRemoved: false,
       dieAdvances: false,
       safeWindow: true,
@@ -363,19 +408,19 @@ describe('combat model and timing', () => {
       to: { c: 2, r: 4 },
     });
     expect(result.changed).toBe(true);
-    expect(result.state.dice[0]).toMatchObject({ level: 3, hp: 1 });
-    expect(result.state.enemies[0]).toMatchObject({ hp: 2, attack: 2 });
+    expect(result.state.dice[0]).toMatchObject({ level: 3, hp: 1, pos: { c: 2, r: 3 } });
+    expect(result.state.enemies[0]).toMatchObject({ hp: 3, attack: 2 });
     expect(result.events[0]).toMatchObject({
       type: 'battle',
       attacker: 'die',
-      dieAttack: 4,
+      dieAttack: 3,
       enemyAttack: 0,
       safeWindow: true,
       outcome: 'bothSurvive',
     });
   });
 
-  it('uses the safe window for non-due enemies and full return damage for due enemies', () => {
+  it('uses the safe window for non-due enemies and full return damage for due aimed enemies', () => {
     const safe = makeState({
       dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
       enemies: [
@@ -383,24 +428,30 @@ describe('combat model and timing', () => {
       ],
     });
     expect(previewPlayerAttack(safe, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
-      dieAttack: 4,
+      dieAttack: 3,
       returnDamage: 0,
       dieHpAfter: 3,
-      enemyHpAfter: 1,
+      enemyHpAfter: 2,
       safeWindow: true,
     });
 
     const risky = makeState({
       dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
       enemies: [
-        makeEnemy('grunt', 1, { c: 2, r: 4 }, { hp: 5, maxHp: 5, attack: 2, countdown: 1 }),
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
       ],
     });
     expect(previewPlayerAttack(risky, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
-      dieAttack: 4,
+      dieAttack: 3,
       returnDamage: 2,
       dieHpAfter: 1,
-      enemyHpAfter: 1,
+      enemyHpAfter: 2,
       safeWindow: false,
     });
 
@@ -410,16 +461,64 @@ describe('combat model and timing', () => {
       to: { c: 2, r: 4 },
     });
     expect(result.state.dice[0]?.hp).toBe(1);
-    expect(result.state.enemies[0]?.hp).toBe(1);
+    expect(result.state.enemies[0]?.hp).toBe(2);
   });
 
-  it('respects tuning flags: no safe window and no initiative bonus means raw values', () => {
+  it('lets a die flank a due enemy from outside its locked attack direction', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 1, r: 4 }, 3, 3)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
+      ],
+    });
+    expect(previewPlayerAttack(state, { c: 1, r: 4 }, { c: 2, r: 4 })).toMatchObject({
+      dieAttack: 3,
+      returnDamage: 0,
+      dieHpAfter: 3,
+      enemyHpAfter: 2,
+      safeWindow: true,
+    });
+  });
+
+  it('checks diagonal, shot, and launcher intent directions', () => {
+    const diagonal = makeEnemy('striker', 1, { c: 2, r: 2 }, {
+      intent: { kind: 'diagonal', target: { c: 3, r: 3 } },
+    });
+    expect(enemyIntentThreatensPos(diagonal, { c: 3, r: 3 })).toBe(true);
+    expect(enemyIntentThreatensPos(diagonal, { c: 1, r: 3 })).toBe(false);
+
+    const gunner = makeEnemy('gunner', 2, { c: 2, r: 2 }, {
+      intent: { kind: 'shoot', dir: { c: 1, r: 0 } },
+    });
+    expect(enemyIntentThreatensPos(gunner, { c: 4, r: 2 })).toBe(true);
+    expect(enemyIntentThreatensPos(gunner, { c: 0, r: 2 })).toBe(false);
+    expect(enemyIntentThreatensPos(gunner, { c: 2, r: 3 })).toBe(false);
+
+    const launcher = makeEnemy('launcher', 3, { c: 2, r: 2 }, {
+      intent: { kind: 'launch', dir: { c: 0, r: 1 } },
+    });
+    expect(enemyIntentThreatensPos(launcher, { c: 2, r: 5 })).toBe(true);
+    expect(enemyIntentThreatensPos(launcher, { c: 3, r: 3 })).toBe(false);
+  });
+
+  it('respects the safe-window tuning flag', () => {
     COMBAT_TUNING.safeWindow = false;
-    COMBAT_TUNING.initiativeBonus = 0;
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
       enemies: [
-        makeEnemy('grunt', 1, { c: 2, r: 4 }, { hp: 5, maxHp: 5, attack: 2, countdown: 2 }),
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 2,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
       ],
     });
     expect(previewPlayerAttack(state, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
@@ -430,7 +529,6 @@ describe('combat model and timing', () => {
       safeWindow: false,
     });
     COMBAT_TUNING.safeWindow = true;
-    COMBAT_TUNING.initiativeBonus = 1;
   });
 
   it('unlocks diagonal attacks at level 3 and reduces incoming damage with armor 1', () => {
@@ -452,13 +550,19 @@ describe('combat model and timing', () => {
     const armorState = makeState({
       dice: [armored],
       enemies: [
-        makeEnemy('grunt', 1, { c: 2, r: 4 }, { hp: 20, maxHp: 20, attack: 2, countdown: 1 }),
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 20,
+          maxHp: 20,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
       ],
     });
     expect(getIncomingDamage(armored, 2)).toBe(1);
     expect(previewPlayerAttack(armorState, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
       kind: 'pierce',
-      dieAttack: 7,
+      dieAttack: 6,
       totalReturnDamage: 1,
       dieHpAfter: 5,
     });
@@ -510,7 +614,7 @@ describe('combat model and timing', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice[0]?.pos).toEqual({ c: 0, r: 2 });
     expect(result.state.enemies.find((enemy) => enemy.id === 1)).toBeUndefined();
-    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(15);
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(16);
     expect(result.events[0]).toMatchObject({ type: 'pierce', dieTo: null });
   });
 });
@@ -775,9 +879,69 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
       true,
     );
   });
+
+  it('ages fire for 2 turns and poison for 4 turns', () => {
+    const makeAged = (kind: 'fire' | 'poison', duration: number): GameState =>
+      makeState({
+        hazards: [
+          {
+            id: 90,
+            kind,
+            pos: { c: 0, r: 4 },
+            turnsLeft: duration,
+            damage: 1,
+            createdAtAction: 0,
+          },
+        ],
+        enemies: [makeEnemy('grunt', 1, { c: 4, r: 0 }, { countdown: 99 })],
+      });
+    let fire = makeAged('fire', BALANCE.fireDuration);
+    fire = dispatch(fire, { type: 'wait' }).state;
+    expect(fire.hazards[0]?.turnsLeft).toBe(1);
+    fire = dispatch(fire, { type: 'wait' }).state;
+    expect(fire.hazards).toHaveLength(0);
+
+    let poison = makeAged('poison', BALANCE.poisonDuration);
+    for (let turn = 1; turn <= BALANCE.poisonDuration; turn += 1) {
+      poison = dispatch(poison, { type: 'wait' }).state;
+      if (turn < BALANCE.poisonDuration) {
+        expect(poison.hazards[0]?.turnsLeft).toBe(BALANCE.poisonDuration - turn);
+      }
+    }
+    expect(poison.hazards).toHaveLength(0);
+  });
+
+  it('lets a player move into an enemy planned destination before the enemy attacks', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 1, r: 4 }, 3, 3)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const result = dispatch(state, {
+      type: 'moveDie',
+      from: { c: 1, r: 4 },
+      to: { c: 2, r: 4 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice[0]).toMatchObject({ pos: { c: 2, r: 4 }, hp: 1 });
+    expect(result.state.enemies[0]).toMatchObject({ pos: { c: 2, r: 3 }, hp: 2 });
+    const moveIndex = result.events.findIndex((event) => event.type === 'dieMoved');
+    const battleIndex = result.events.findIndex(
+      (event) => event.type === 'battle' && event.attacker === 'enemy',
+    );
+    expect(moveIndex).toBeGreaterThanOrEqual(0);
+    expect(battleIndex).toBeGreaterThan(moveIndex);
+  });
 });
 
-describe('waves, expansion, and victory', () => {
+describe('waves, expansion, and endless progression', () => {
   it('expands from 3x5 to 5x6 after clearing Wave 1 and shifts friendly pieces', () => {
     const initial = createInitialState(2);
     const die = makeDie(1, { c: 0, r: 3 }, 3, 3);
@@ -791,14 +955,14 @@ describe('waves, expansion, and victory', () => {
     expect(resolved.state.core.pos).toEqual({ c: 2, r: 5 });
     expect(resolved.state.dice[0]?.pos).toEqual({ c: 1, r: 4 });
     expect(resolved.state.waveIndex).toBe(1);
-    expect(resolved.state.enemies).toHaveLength(WAVES[1]?.spawns.length ?? 0);
+    expect(resolved.state.enemies).toHaveLength(getWaveForRun(2, 1).spawns.length);
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
-  it('clears hazards and projectiles between waves and wins after the final wave', () => {
+  it('clears hazards and projectiles between waves and continues endlessly', () => {
     const state = makeState(
       {
-        waveIndex: WAVES.length - 1,
+        waveIndex: INTRO_WAVE_COUNT + 3,
         enemies: [],
         hazards: [
           { id: 60, kind: 'fire', pos: { c: 0, r: 4 }, turnsLeft: 2, damage: 1, createdAtAction: 0 },
@@ -808,10 +972,14 @@ describe('waves, expansion, and victory', () => {
       'large',
     );
     const resolved = resolveEnemyPhase(state);
-    expect(resolved.state.phase).toBe('victory');
+    expect(resolved.state.phase).toBe('playing');
+    expect(resolved.state.waveIndex).toBe(INTRO_WAVE_COUNT + 4);
     expect(resolved.state.hazards).toEqual([]);
     expect(resolved.state.projectiles).toEqual([]);
-    expect(resolved.events.some((event) => event.type === 'victory')).toBe(true);
+    expect(resolved.events.some((event) => event.type === 'victory')).toBe(false);
+    expect(resolved.events.some((event) => event.type === 'waveCleared')).toBe(true);
+    expect(resolved.state.enemies.length).toBeGreaterThan(0);
+    expect(validateWave(getWaveForRun(state.seed, INTRO_WAVE_COUNT + 4)).ok).toBe(true);
   });
 
   it('triggers wave advance after the last enemy is killed by a player attack', () => {

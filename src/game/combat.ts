@@ -75,8 +75,43 @@ export function isEnemyDueThisTurn(enemy: Pick<Enemy, 'countdown'>): boolean {
   return enemy.countdown <= 1;
 }
 
+/** Whether the enemy's locked plan aims at this cell (move path, diagonal target, or firing lane). */
+export function enemyIntentThreatensPos(
+  enemy: Pick<Enemy, 'pos' | 'intent'>,
+  pos: Pos,
+): boolean {
+  const plan = enemy.intent;
+  if (!plan) {
+    return false;
+  }
+  switch (plan.kind) {
+    case 'move':
+      return plan.path.some((cell) => isSamePos(cell, pos));
+    case 'diagonal':
+      return isSamePos(plan.target, pos);
+    case 'shoot':
+    case 'launch': {
+      const dc = Math.sign(plan.dir.c);
+      const dr = Math.sign(plan.dir.r);
+      const deltaC = pos.c - enemy.pos.c;
+      const deltaR = pos.r - enemy.pos.r;
+      if (dc !== 0 && dr === 0) {
+        return deltaR === 0 && deltaC * dc > 0;
+      }
+      if (dr !== 0 && dc === 0) {
+        return deltaC === 0 && deltaR * dr > 0;
+      }
+      return false;
+    }
+  }
+}
+
+function isDirectionallySafe(enemy: Enemy, die: PlayerDie): boolean {
+  return !isEnemyDueThisTurn(enemy) || !enemyIntentThreatensPos(enemy, die.pos);
+}
+
 function enemyReturnDamage(enemy: Enemy, die: PlayerDie): number {
-  if (COMBAT_TUNING.safeWindow && !isEnemyDueThisTurn(enemy)) {
+  if (COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die)) {
     return 0;
   }
   return getIncomingDamage(die, enemy.attack);
@@ -119,7 +154,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
     return null;
   }
   const abilities = getDieAbilities(die.level);
-  const dieAttack = die.level + COMBAT_TUNING.initiativeBonus;
+  const dieAttack = die.level;
 
   if (abilities.pierce) {
     const dir = pierceDirection(from, to);
@@ -194,7 +229,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
     dieAttack,
     returnDamage,
     dieHpAfter,
-    safeWindow: COMBAT_TUNING.safeWindow && !isEnemyDueThisTurn(enemy),
+    safeWindow: COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die),
     enemyRemoved,
     dieRemoved: dieHpAfter <= 0,
     dieAdvances: enemyRemoved && dieHpAfter > 0,

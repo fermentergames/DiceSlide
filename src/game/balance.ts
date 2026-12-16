@@ -3,7 +3,7 @@ import type { EnemyBehavior, EnemyKind, GridPresetName, GridSize } from './types
 export const BALANCE = {
   /** Number of visible dice rack slots. */
   rackSlots: 3,
-  /** Completed turns needed for each empty slot to produce a die, one slot at a time. */
+  /** Completed turns needed for an empty slot to produce a die; the closest slot fills first. */
   rackFillTurns: 3,
   /** Ready dice available in the rack when a run starts. */
   initialRackDice: 1,
@@ -19,20 +19,17 @@ export const BALANCE = {
   strideDistance: 2,
   fireDuration: 2,
   fireDamage: 1,
-  poisonDuration: 2,
+  poisonDuration: 4,
   poisonDamage: 1,
 } as const;
 
 export interface CombatTuning {
-  /** Attacking an enemy that is not due this turn suppresses its return damage. */
+  /** Return damage only applies when the enemy is due and its locked attack targets the attacking die. */
   safeWindow: boolean;
-  /** Extra effective attack on a player-initiated attack. */
-  initiativeBonus: number;
 }
 
 export const COMBAT_TUNING: CombatTuning = {
   safeWindow: true,
-  initiativeBonus: 1,
 };
 
 export interface EnemyStats {

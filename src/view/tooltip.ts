@@ -50,7 +50,7 @@ export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
   return {
     titleIcon: info.icon,
     title: ENEMY_STATS[enemy.kind].name,
-    badge: null,
+    badge: enemy.elite ? '👑 Boss' : null,
     stats: [
       { icon: '⚔', text: String(enemy.attack), label: `Attack ${enemy.attack}` },
       {
