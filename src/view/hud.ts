@@ -236,7 +236,7 @@ export class Hud {
       ruleItem('Dice tiers:', `fixed, cumulative unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),
-      ruleItem('Goal:', 'survive the endless waves. New enemy types appear one at a time early on; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 2 and again before Wave 3. Merge or place dice to build strength while the rack refills over turns.'),
+      ruleItem('Goal:', 'survive the endless waves. New enemy types unlock gradually; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 5 and again before Wave 9. Merge or place dice to build strength while the rack refills over turns.'),
     );
     this.showModal({
       title: 'How to play',

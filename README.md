@@ -4,7 +4,7 @@ A friendly, portrait-first dice merging grid defense prototype: **2048-style mer
 
 **Play in the browser:** https://fermentergames.github.io/DiceSlide/
 
-Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is both its attack and maximum HP; enemies have separate attack and HP; and attacking an enemy from outside its locked attack direction keeps your die safe. Survive an endless seeded roguelite run of monsters, gunners, projectiles, fire, and poison — new enemy types arrive one at a time, every third wave is a boss spike, and later waves add randomized twists. The arena grows before Wave 2 and again before Wave 3.
+Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is both its attack and maximum HP; enemies have separate attack and HP; and attacking an enemy from outside its locked attack direction keeps your die safe. Survive an endless seeded roguelite run of monsters, gunners, projectiles, fire, and poison — new enemy types unlock gradually, every third wave is a boss spike, and later waves add randomized twists. The arena grows before Wave 5 and again before Wave 9.
 
 Pushes to `main` automatically test, build, and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](./.github/workflows/deploy.yml).
 
@@ -28,7 +28,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ## How to play
 
-- **Dice rack:** Three rack slots fill with dice (levels 1–3) over time. Each completed action advances the empty slot closest to completion one step toward its 3-turn fill (leftmost on ties), so existing progress is preserved. Empty slots show only their fill progress — never the future die value. When a slot is ready, **drag its die onto a highlighted mint cell** to place it at full HP, or tap the slot and then tap a mint cell. The dragged die lifts from the rack and follows the pointer; the hovered cell is highlighted before release. Placing completes your turn and empties that slot, which restarts filling. You cannot place on dice, enemies, hazards, or projectiles.
+- **Dice rack:** Each run starts with two ready dice and one empty slot. Three rack slots fill with dice (levels 1–3) over time. Each completed action advances the empty slot closest to completion one step toward its 3-turn fill (leftmost on ties), so existing progress is preserved. Empty slots show only their fill progress — never the future die value. When a slot is ready, **drag its die onto a highlighted mint cell** to place it at full HP, or tap the slot and then tap a mint cell. The dragged die lifts from the rack and follows the pointer; the hovered cell is highlighted before release. Placing completes your turn and empties that slot, which restarts filling. You cannot place on dice, enemies, hazards, or projectiles.
 - **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination rises by 1 level and repairs to full HP, so two wounded 2s make a healthy 3, and two 3s make a 4). Swipe one cell into an empty cell to **move**, over an adjacent die or the Core into the empty cell beyond to **jump** (level 2+), or two cells through a clear path to **stride** (level 8+). Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. A valid merge in a direction takes priority over a move or attack in that direction.
 - **Tap to target:** Tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range. Merge targets are outlined in sunny yellow, move targets in sky blue, safe attacks in mint, and attacks that will take return damage in coral. Tap the selected die again to deselect it.
 - **Inspect:** Tap any enemy or die for a concise tooltip — enemy stats/gimmick or that die's cumulative unlocks. Only one tooltip stays open at a time.
@@ -77,20 +77,14 @@ Fixed, cumulative unlocks by die level (see [src/game/upgrades.ts](./src/game/up
 
 ### Endless waves
 
-Waves are deterministic for a run seed. Early waves introduce one enemy type at a time; every third wave is a boss wave with an elite crowned leader, and later waves are seeded randomized compositions with periodic twists.
+Waves are deterministic for a run seed. The intro is stretched out so complexity arrives gradually: new enemy types unlock roughly every couple of waves, every third wave is a boss wave with an elite crowned leader, and generated waves from Wave 19 onward are seeded randomized compositions with periodic twists.
 
-| Wave | Arena | Introduction / spike |
+| Waves | Arena | Introduction / spike |
 | --- | --- | --- |
-| 1 | 3×5 (tiny) | Grunts only; Core at bottom-center; bottom two rows minus Core are the place zone |
-| 2 | 5×6 (small) | Introduce Runner; clearing Wave 1 grows the arena and place zone |
-| 3 | 7×8 (large) | **Boss:** elite Brute with support; clearing Wave 2 grows the arena and place zone |
-| 4 | 7×8 | Introduce Dasher |
-| 5 | 7×8 | Introduce Striker |
-| 6 | 7×8 | **Boss:** elite Gunner with support |
-| 7 | 7×8 | Introduce Launcher |
-| 8 | 7×8 | Introduce Torch |
-| 9 | 7×8 | **Boss:** elite Toxic with support |
-| 10+ | 7×8 | Seeded randomized waves, all enemy types, boss every third wave, twists every couple of non-boss waves |
+| 1–4 | 3×5 (tiny) | Grunts only through Wave 3 (Wave 3 is a Boss elite Grunt); Wave 4 introduces Runner. Clearing Wave 4 grows the arena to 5×6 |
+| 5–8 | 5×6 (small) | Wave 6 is a Boss elite Brute; Wave 8 introduces Dasher. Clearing Wave 8 grows the arena to 7×8 |
+| 9–18 | 7×8 (large) | Gradual unlocks: Wave 9 Boss elite Dasher, Wave 10 Striker, Wave 12 Boss elite Gunner, Wave 14 Launcher, Wave 16 Torch, Wave 18 Boss elite Toxic; support waves between add no new kinds |
+| 19+ | 7×8 | Seeded randomized waves, all enemy types, boss every third wave, twists every couple of non-boss waves |
 
 - **Boss waves:** every third wave is a difficulty spike with one elite leader (crowned, extra HP/attack, shown as **👑 Boss** in its tooltip) plus support.
 - **Twists:** later even non-boss waves bias the composition toward a signaled flavor: Ranged lanes, Swarm rush, Hazardous ground, or Heavy column.
@@ -110,7 +104,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts) and [src/game/up
 | --- | --- |
 | Rack slots | 3 |
 | Rack fill time per slot | 3 completed actions |
-| Starting ready dice | 1 |
+| Starting ready dice | 2 (third rack slot starts empty) |
 | Die roll values | 1, 2, 3 |
 | Core HP | 10 |
 | Enemy path cost through a die | 4 (empty cell = 1) |

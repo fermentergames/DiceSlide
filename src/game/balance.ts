@@ -6,7 +6,7 @@ export const BALANCE = {
   /** Completed turns needed for an empty slot to produce a die; the closest slot fills first. */
   rackFillTurns: 3,
   /** Ready dice available in the rack when a run starts. */
-  initialRackDice: 1,
+  initialRackDice: 2,
   coreHp: 10,
   /** Dice only roll values 1, 2, or 3. */
   dieSides: 3,

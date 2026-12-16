@@ -85,20 +85,42 @@ interface IntroSpec {
 const INTRO_SPECS: readonly IntroSpec[] = [
   {
     grid: 'tiny',
-    expandAfterClear: true,
+    expandAfterClear: false,
     isBoss: false,
     counts: { grunt: 3 },
     unlocked: ['grunt'],
   },
   {
-    grid: 'small',
+    grid: 'tiny',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { grunt: 4 },
+    unlocked: ['grunt'],
+  },
+  {
+    grid: 'tiny',
+    expandAfterClear: false,
+    isBoss: true,
+    leader: { kind: 'grunt', hpBonus: 1, attackBonus: 0 },
+    counts: { grunt: 2 },
+    unlocked: ['grunt'],
+  },
+  {
+    grid: 'tiny',
     expandAfterClear: true,
+    isBoss: false,
+    counts: { grunt: 2, runner: 2 },
+    unlocked: ['grunt', 'runner'],
+  },
+  {
+    grid: 'small',
+    expandAfterClear: false,
     isBoss: false,
     counts: { grunt: 3, runner: 2 },
     unlocked: ['grunt', 'runner'],
   },
   {
-    grid: 'large',
+    grid: 'small',
     expandAfterClear: false,
     isBoss: true,
     leader: { kind: 'brute', hpBonus: 0, attackBonus: 0 },
@@ -106,17 +128,39 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     unlocked: ['grunt', 'runner', 'brute'],
   },
   {
-    grid: 'large',
+    grid: 'small',
     expandAfterClear: false,
     isBoss: false,
-    counts: { dasher: 2, grunt: 2, runner: 1 },
+    counts: { grunt: 2, runner: 2, brute: 1 },
+    unlocked: ['grunt', 'runner', 'brute'],
+  },
+  {
+    grid: 'small',
+    expandAfterClear: true,
+    isBoss: false,
+    counts: { grunt: 1, runner: 2, dasher: 2 },
+    unlocked: ['grunt', 'runner', 'brute', 'dasher'],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: true,
+    leader: { kind: 'dasher', hpBonus: 2, attackBonus: 1 },
+    counts: { grunt: 2, runner: 2 },
     unlocked: ['grunt', 'runner', 'brute', 'dasher'],
   },
   {
     grid: 'large',
     expandAfterClear: false,
     isBoss: false,
-    counts: { striker: 2, grunt: 2, runner: 1, dasher: 1 },
+    counts: { striker: 2, grunt: 2, runner: 1 },
+    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker'],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { striker: 1, grunt: 2, runner: 2, dasher: 1 },
     unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker'],
   },
   {
@@ -131,14 +175,45 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: false,
+    counts: { grunt: 2, runner: 2, dasher: 1, striker: 1 },
+    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner'],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
     counts: { launcher: 2, grunt: 2, runner: 1, dasher: 1 },
     unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner', 'launcher'],
   },
   {
     grid: 'large',
     expandAfterClear: false,
+    isBoss: true,
+    leader: { kind: 'brute', hpBonus: 2, attackBonus: 0 },
+    counts: { grunt: 2, runner: 2, launcher: 1 },
+    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner', 'launcher'],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
     isBoss: false,
-    counts: { torch: 2, grunt: 2, striker: 1, runner: 1 },
+    counts: { torch: 2, grunt: 2, runner: 1, launcher: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { torch: 1, striker: 1, gunner: 1, runner: 2, grunt: 1 },
     unlocked: [
       'grunt',
       'runner',
@@ -303,6 +378,7 @@ function makeEndlessWave(seed: number, waveIndex: number): WaveDef {
   const rng = makeWaveRng(seed, waveIndex);
   const waveNumber = waveIndex + 1;
   const grid: GridPresetName = 'large';
+  const endlessOffset = Math.max(0, waveNumber - (INTRO_SPECS.length + 1));
   const isBoss = waveNumber % 3 === 0;
   const twist = !isBoss && waveNumber % 2 === 0 ? rng.pick(WAVE_TWISTS) : null;
   const defs: WaveSpawnDef[] = [];
@@ -311,7 +387,7 @@ function makeEndlessWave(seed: number, waveIndex: number): WaveDef {
 
   if (isBoss) {
     leaderKind = rng.pick(LEADER_KINDS);
-    const bossTier = Math.max(0, Math.floor(waveNumber / 3) - 3);
+    const bossTier = Math.floor(endlessOffset / 6);
     defs.push({
       kind: leaderKind,
       pos: { c: 0, r: 0 },
@@ -326,9 +402,9 @@ function makeEndlessWave(seed: number, waveIndex: number): WaveDef {
   const targetCount = Math.min(
     12,
     edgeCap,
-    isBoss ? 4 + Math.floor((waveNumber - 10) / 3) : 5 + Math.floor((waveNumber - 10) / 2),
+    isBoss ? 4 + Math.floor(endlessOffset / 4) : 5 + Math.floor(endlessOffset / 3),
   );
-  let remainingBudget = 7 + Math.floor((waveNumber - 10) * 0.55);
+  let remainingBudget = 7 + Math.floor(endlessOffset * 0.4);
   const supportTarget = Math.max(0, targetCount - defs.length);
   for (let i = 0; i < supportTarget; i += 1) {
     const kind = pickWeightedKind(rng, counts, twist, remainingBudget);

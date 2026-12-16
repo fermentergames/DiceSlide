@@ -7,13 +7,13 @@ describe('endless wave director', () => {
     expect(getWaveForRun(1234, 4)).toEqual(getWaveForRun(1234, 4));
   });
 
-  it('introduces exactly one new enemy kind at a time through the intro waves', () => {
+  it('introduces at most one new enemy kind at a time and unlocks all nine by the end of the intro', () => {
     const seen = new Set<string>();
     for (let waveIndex = 0; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
       const wave = getWaveForRun(2, waveIndex);
       const kinds = new Set(wave.spawns.map((spawn) => spawn.kind));
       const newKinds = [...kinds].filter((kind) => !seen.has(kind));
-      expect(newKinds).toHaveLength(1);
+      expect(newKinds.length).toBeLessThanOrEqual(1);
       for (const kind of kinds) {
         seen.add(kind);
       }
@@ -31,10 +31,12 @@ describe('endless wave director', () => {
   });
 
   it('adds periodic twists to later non-boss waves', () => {
-    const twistWaves = [9, 13, 15, 19].map((waveIndex) => getWaveForRun(11, waveIndex));
+    const twistWaves = [INTRO_WAVE_COUNT + 1, INTRO_WAVE_COUNT + 3, INTRO_WAVE_COUNT + 7].map(
+      (waveIndex) => getWaveForRun(11, waveIndex),
+    );
     expect(twistWaves.every((wave) => wave.twist !== null)).toBe(true);
-    expect(getWaveForRun(11, 10).twist).toBeNull();
-    expect(getWaveForRun(11, 12).twist).toBeNull();
+    expect(getWaveForRun(11, INTRO_WAVE_COUNT).twist).toBeNull();
+    expect(getWaveForRun(11, INTRO_WAVE_COUNT + 2).twist).toBeNull();
   });
 
   it('keeps every generated wave valid and within fairness caps', () => {

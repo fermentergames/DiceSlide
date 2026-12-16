@@ -110,12 +110,14 @@ describe('setup and rolls', () => {
     }
   });
 
-  it('starts with one ready rack die and two empty slots', () => {
+  it('starts with two ready rack dice and one empty slot', () => {
     const state = createInitialState(2);
     expect(state.rack).toHaveLength(BALANCE.rackSlots);
-    expect(state.rack[0]?.die).toBeGreaterThanOrEqual(1);
-    expect(state.rack[0]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
-    expect(state.rack[1]).toEqual({ die: null, fillTurns: 0 });
+    for (const index of [0, 1]) {
+      expect(state.rack[index]?.die).toBeGreaterThanOrEqual(1);
+      expect(state.rack[index]?.die).toBeLessThanOrEqual(BALANCE.dieSides);
+      expect(state.rack[index]?.fillTurns).toBe(0);
+    }
     expect(state.rack[2]).toEqual({ die: null, fillTurns: 0 });
   });
 
@@ -952,20 +954,37 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
 });
 
 describe('waves, expansion, and endless progression', () => {
-  it('expands from 3x5 to 5x6 after clearing Wave 1 and shifts friendly pieces', () => {
-    const initial = createInitialState(2);
-    const die = makeDie(1, { c: 0, r: 3 }, 3, 3);
-    const state: GameState = {
-      ...initial,
-      dice: [die],
-      enemies: [],
-    };
+  it('keeps the tiny arena through Wave 4 then expands to 5x6 and shifts friendly pieces', () => {
+    const state = makeState(
+      {
+        waveIndex: 3,
+        dice: [makeDie(1, { c: 0, r: 3 }, 3, 3)],
+        enemies: [],
+      },
+      'tiny',
+    );
     const resolved = resolveEnemyPhase(state);
     expect(resolved.state.grid).toEqual(GRID_PRESETS.small);
     expect(resolved.state.core.pos).toEqual({ c: 2, r: 5 });
     expect(resolved.state.dice[0]?.pos).toEqual({ c: 1, r: 4 });
-    expect(resolved.state.waveIndex).toBe(1);
-    expect(resolved.state.enemies).toHaveLength(getWaveForRun(2, 1).spawns.length);
+    expect(resolved.state.waveIndex).toBe(4);
+    expect(resolved.state.enemies).toHaveLength(getWaveForRun(state.seed, 4).spawns.length);
+    expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
+  });
+
+  it('keeps the small arena through Wave 8 then expands to 7x8', () => {
+    const state = makeState(
+      {
+        waveIndex: 7,
+        dice: [makeDie(1, { c: 0, r: 3 }, 3, 3)],
+        enemies: [],
+      },
+      'small',
+    );
+    const resolved = resolveEnemyPhase(state);
+    expect(resolved.state.grid).toEqual(GRID_PRESETS.large);
+    expect(resolved.state.waveIndex).toBe(8);
+    expect(resolved.state.enemies).toHaveLength(getWaveForRun(state.seed, 8).spawns.length);
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
@@ -1006,8 +1025,10 @@ describe('waves, expansion, and endless progression', () => {
     });
     expect(result.changed).toBe(true);
     expect(result.state.phase).toBe('playing');
-    expect(result.state.grid).toEqual(GRID_PRESETS.small);
+    expect(result.state.grid).toEqual(GRID_PRESETS.tiny);
     expect(result.state.waveIndex).toBe(1);
+    expect(result.state.enemies).toHaveLength(getWaveForRun(2, 1).spawns.length);
+    expect(result.events.some((event) => event.type === 'arenaExpanded')).toBe(false);
     expect(result.events.some((event) => event.type === 'waveCleared')).toBe(true);
   });
 });
