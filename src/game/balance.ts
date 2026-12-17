@@ -21,6 +21,9 @@ export const BALANCE = {
   fireDamage: 1,
   poisonDuration: 4,
   poisonDamage: 1,
+  bombFuse: 3,
+  bombDamage: 2,
+  bombRadius: 2,
 } as const;
 
 export interface CombatTuning {
@@ -49,6 +52,14 @@ export interface EnemyStats {
   leavesFire: boolean;
   /** Creates a poison hazard in a Manhattan radius around its death cell; 0 for none. */
   deathPoisonRadius: number;
+  /** Moves and attacks only along diagonal steps. */
+  diagonalMovement: boolean;
+  /** Fuse length of a bomb dropped on death; 0 for none. */
+  deathBombFuse: number;
+  /** Damage of a bomb dropped on death. */
+  deathBombDamage: number;
+  /** Enemy kind spawned in free orthogonal neighbors on death; null for none. */
+  deathSpawnKind: EnemyKind | null;
 }
 
 export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
@@ -63,6 +74,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: false,
     deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   runner: {
     name: 'Runner',
@@ -75,6 +90,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: false,
     deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   brute: {
     name: 'Brute',
@@ -87,6 +106,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: false,
     deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   dasher: {
     name: 'Dasher',
@@ -99,6 +122,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: false,
     deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   striker: {
     name: 'Striker',
@@ -111,6 +138,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: false,
     deathPoisonRadius: 0,
+    diagonalMovement: true,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   gunner: {
     name: 'Gunner',
@@ -123,6 +154,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: false,
     deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   launcher: {
     name: 'Launcher',
@@ -135,6 +170,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 1,
     leavesFire: false,
     deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   torch: {
     name: 'Torch',
@@ -147,6 +186,10 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: true,
     deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
   toxic: {
     name: 'Toxic',
@@ -159,6 +202,90 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     projectileSpeed: 0,
     leavesFire: false,
     deathPoisonRadius: 1,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
+  },
+  bombDropper: {
+    name: 'Bomb Dropper',
+    speed: 2,
+    hp: 3,
+    attack: 2,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'walker',
+    projectileSpeed: 0,
+    leavesFire: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: BALANCE.bombFuse,
+    deathBombDamage: BALANCE.bombDamage,
+    deathSpawnKind: null,
+  },
+  flameThrower: {
+    name: 'Flame Thrower',
+    speed: 3,
+    hp: 3,
+    attack: 2,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'flamer',
+    projectileSpeed: 0,
+    leavesFire: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
+  },
+  trident: {
+    name: 'Trident',
+    speed: 2,
+    hp: 3,
+    attack: 2,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'trident',
+    projectileSpeed: 0,
+    leavesFire: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
+  },
+  cross: {
+    name: 'Cross',
+    speed: 2,
+    hp: 3,
+    attack: 2,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'cross',
+    projectileSpeed: 0,
+    leavesFire: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
+  },
+  mother: {
+    name: 'Mother',
+    speed: 3,
+    hp: 5,
+    attack: 3,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'walker',
+    projectileSpeed: 0,
+    leavesFire: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: 'runner',
   },
 };
 

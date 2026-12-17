@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { getWaveForRun, INTRO_WAVE_COUNT, validateWave } from './waveDirector';
+import { ENEMY_STATS, GRID_PRESETS } from './balance';
+import { getCorePos, keyOf } from './grid';
+import { getEdgeSpawnCells, getWaveForRun, INTRO_WAVE_COUNT, validateWave } from './waveDirector';
 
 describe('endless wave director', () => {
   it('is deterministic for a run seed and wave index', () => {
@@ -7,7 +9,7 @@ describe('endless wave director', () => {
     expect(getWaveForRun(1234, 4)).toEqual(getWaveForRun(1234, 4));
   });
 
-  it('introduces at most one new enemy kind at a time and unlocks all nine by the end of the intro', () => {
+  it('introduces at most one new enemy kind at a time and unlocks all fourteen by the end of the intro', () => {
     const seen = new Set<string>();
     for (let waveIndex = 0; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
       const wave = getWaveForRun(2, waveIndex);
@@ -18,7 +20,7 @@ describe('endless wave director', () => {
         seen.add(kind);
       }
     }
-    expect(seen.size).toBe(9);
+    expect(seen.size).toBe(14);
   });
 
   it('marks every third wave as a boss wave, including the intro and endless tails', () => {
@@ -31,12 +33,56 @@ describe('endless wave director', () => {
   });
 
   it('adds periodic twists to later non-boss waves', () => {
-    const twistWaves = [INTRO_WAVE_COUNT + 1, INTRO_WAVE_COUNT + 3, INTRO_WAVE_COUNT + 7].map(
+    const twistWaves = [INTRO_WAVE_COUNT, INTRO_WAVE_COUNT + 4, INTRO_WAVE_COUNT + 6].map(
       (waveIndex) => getWaveForRun(11, waveIndex),
     );
     expect(twistWaves.every((wave) => wave.twist !== null)).toBe(true);
-    expect(getWaveForRun(11, INTRO_WAVE_COUNT).twist).toBeNull();
+    expect(getWaveForRun(11, INTRO_WAVE_COUNT + 1).twist).toBeNull();
     expect(getWaveForRun(11, INTRO_WAVE_COUNT + 2).twist).toBeNull();
+  });
+
+  it('places diagonal walkers on Core-parity cells and rejects mismatched spawns', () => {
+    for (let seed = 0; seed < 12; seed += 1) {
+      for (let waveIndex = 0; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
+        const wave = getWaveForRun(seed, waveIndex);
+        const core = getCorePos(GRID_PRESETS[wave.grid]);
+        for (const spawn of wave.spawns) {
+          if (!ENEMY_STATS[spawn.kind].diagonalMovement) {
+            continue;
+          }
+          expect((spawn.pos.c + spawn.pos.r) % 2).toBe((core.c + core.r) % 2);
+        }
+      }
+    }
+
+    const grid = 'large' as const;
+    const core = getCorePos(GRID_PRESETS[grid]);
+    const wrong = getEdgeSpawnCells(grid).find(
+      (cell) => (cell.c + cell.r) % 2 !== (core.c + core.r) % 2,
+    );
+    expect(wrong).toBeDefined();
+    if (!wrong) {
+      return;
+    }
+    const validCell = getEdgeSpawnCells(grid).find(
+      (cell) =>
+        keyOf(cell) !== keyOf(wrong) &&
+        (cell.c + cell.r) % 2 === (core.c + core.r) % 2,
+    );
+    expect(validCell).toBeDefined();
+    if (!validCell) {
+      return;
+    }
+    const check = validateWave({
+      label: 'parity check',
+      grid,
+      expandAfterClear: false,
+      spawns: [
+        { kind: 'striker', pos: { ...validCell } },
+        { kind: 'striker', pos: { ...wrong } },
+      ],
+    });
+    expect(check.ok).toBe(false);
   });
 
   it('keeps every generated wave valid and within fairness caps', () => {

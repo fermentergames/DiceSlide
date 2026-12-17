@@ -2,7 +2,7 @@ import { getValidMergeTargets } from './merging';
 import { planEnemyIntent } from './pathing';
 import { simulateNextEnemyPhase } from './rules';
 import { getEmptyDeployCells } from './supply';
-import type { EnemyIntentPlan, GameState, Pos } from './types';
+import type { EnemyIntentPlan, EnemyMultiHitResult, GameState, Pos } from './types';
 
 export type EnemyPreview =
   | { kind: 'move'; to: Pos; path: Pos[] }
@@ -24,6 +24,23 @@ export type EnemyPreview =
       targetPos: Pos | null;
       dieId: number | null;
       dieHpAfter: number | null;
+    }
+  | {
+      kind: 'flame';
+      dir: Pos;
+      target: 'die' | 'core' | 'wall';
+      targetPos: Pos | null;
+      dieId: number | null;
+      dieHpAfter: number | null;
+      fireCells: Pos[];
+    }
+  | {
+      kind: 'trident' | 'cross';
+      dir: Pos | null;
+      cells: Pos[];
+      enemyHpAfter: number;
+      enemyRemoved: boolean;
+      hits: EnemyMultiHitResult[];
     }
   | { kind: 'launch'; dir: Pos; spawnPos: Pos }
   | { kind: 'wait' };
@@ -72,6 +89,27 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
           dieHpAfter: event.dieHpAfter,
         });
         break;
+      case 'enemyFlame':
+        previews.set(event.enemyId, {
+          kind: 'flame',
+          dir: event.dir,
+          target: event.target,
+          targetPos: event.targetPos,
+          dieId: event.dieId,
+          dieHpAfter: event.dieHpAfter,
+          fireCells: event.fireCells,
+        });
+        break;
+      case 'enemyMultiAttack':
+        previews.set(event.enemyId, {
+          kind: event.attackKind,
+          dir: event.dir,
+          cells: event.cells,
+          enemyHpAfter: event.enemyHpAfter,
+          enemyRemoved: event.enemyRemoved,
+          hits: event.hits,
+        });
+        break;
       case 'projectileLaunched':
         previews.set(event.enemyId, {
           kind: 'launch',
@@ -87,7 +125,13 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
           break;
         }
         const existing = previews.get(event.enemyId);
-        if (existing?.kind !== 'shoot' && existing?.kind !== 'launch') {
+        if (
+          existing?.kind !== 'shoot' &&
+          existing?.kind !== 'launch' &&
+          existing?.kind !== 'flame' &&
+          existing?.kind !== 'trident' &&
+          existing?.kind !== 'cross'
+        ) {
           previews.set(event.enemyId, { kind: 'core', coreDamage: event.amount });
         }
         break;
@@ -120,6 +164,11 @@ export function getEnemyIntentTarget(state: GameState, intent: EnemyIntent): Pos
         return state.core.pos;
       case 'shoot':
         return intent.preview.targetPos;
+      case 'flame':
+        return intent.preview.targetPos ?? intent.preview.fireCells[0] ?? null;
+      case 'trident':
+      case 'cross':
+        return intent.preview.cells[0] ?? null;
       case 'launch':
         return intent.preview.spawnPos;
       case 'wait':
@@ -137,6 +186,9 @@ export function getEnemyIntentTarget(state: GameState, intent: EnemyIntent): Pos
       return plan.target;
     case 'shoot':
     case 'launch':
+    case 'flame':
+    case 'trident':
+    case 'cross':
       return null;
   }
 }

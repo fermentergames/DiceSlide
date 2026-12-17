@@ -97,6 +97,20 @@ describe('pathfinding', () => {
     expect(nextStep(state, { c: 2, r: 4 })).toEqual({ c: 2, r: 5 });
   });
 
+  it('treats wall and void terrain as impassable and can cut off the Core', () => {
+    const state = makeState({
+      terrain: [
+        { pos: { c: 0, r: 4 }, kind: 'wall' },
+        { pos: { c: 1, r: 4 }, kind: 'wall' },
+        { pos: { c: 2, r: 4 }, kind: 'void' },
+        { pos: { c: 3, r: 4 }, kind: 'wall' },
+        { pos: { c: 4, r: 4 }, kind: 'wall' },
+      ],
+    });
+    expect(distanceToCore(state, { c: 2, r: 3 })).toBe(Number.POSITIVE_INFINITY);
+    expect(nextStep(state, { c: 2, r: 3 })).toBeNull();
+  });
+
   it('works on the tiny 3x5 starting grid', () => {
     const grid = { ...GRID_PRESETS.tiny };
     const core = getCorePos(grid);
@@ -175,20 +189,42 @@ describe('enemy plans', () => {
   });
 
   it('picks a diagonal strike only for a beatable diagonal die', () => {
-    const striker = makeEnemy(1, { c: 1, r: 1 }, 'striker');
+    const striker = makeEnemy(1, { c: 1, r: 2 }, 'striker');
     const weakState = makeState({
-      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
+      dice: [makeDie(1, { c: 2, r: 3 }, 1, 1)],
       enemies: [striker],
     });
     const weakPlan = planEnemyIntent(weakState, striker);
-    expect(weakPlan).toEqual({ kind: 'diagonal', target: { c: 2, r: 2 } });
+    expect(weakPlan).toEqual({ kind: 'diagonal', target: { c: 2, r: 3 } });
 
     const strongState = makeState({
-      dice: [makeDie(1, { c: 2, r: 2 }, 5, 5)],
+      dice: [makeDie(1, { c: 2, r: 3 }, 5, 5)],
       enemies: [striker],
     });
     const strongPlan = planEnemyIntent(strongState, striker);
     expect(strongPlan?.kind).toBe('move');
+  });
+
+  it('walks diagonally and bypasses adjacent units at the corner', () => {
+    const state = makeState({
+      enemies: [
+        makeEnemy(1, { c: 0, r: 3 }, 'striker'),
+        makeEnemy(2, { c: 1, r: 3 }, 'grunt'),
+        makeEnemy(3, { c: 0, r: 4 }, 'grunt'),
+      ],
+    });
+    const striker = state.enemies[0]!;
+    expect(chooseEnemyStep(state, striker)).toEqual({ c: 1, r: 4 });
+  });
+
+  it('blocks diagonal corner-cutting through terrain', () => {
+    const state = makeState({
+      enemies: [makeEnemy(1, { c: 0, r: 3 }, 'striker')],
+      terrain: [{ pos: { c: 1, r: 3 }, kind: 'wall' }],
+    });
+    const striker = state.enemies[0]!;
+    const step = chooseEnemyStep(state, striker);
+    expect(step).not.toEqual({ c: 1, r: 4 });
   });
 
   it('gunners and launchers aim down the Core lane even through other enemies', () => {

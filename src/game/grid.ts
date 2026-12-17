@@ -1,5 +1,5 @@
 import { BALANCE } from './balance';
-import type { Enemy, GameState, GridSize, PlayerDie, Pos } from './types';
+import type { Enemy, GameState, GridSize, PlayerDie, Pos, TerrainTile } from './types';
 
 export const NEIGHBOR_ORDER: readonly Pos[] = [
   { c: 0, r: 1 },
@@ -49,6 +49,89 @@ export function rayCells(grid: GridSize, from: Pos, dir: Pos, maxSteps = Infinit
     result.push(pos);
   }
   return result;
+}
+
+/** Cells along a ray until the first wall (walls are not included). */
+export function rayCellsUntilWall(
+  grid: GridSize,
+  terrain: readonly TerrainTile[],
+  from: Pos,
+  dir: Pos,
+  maxSteps = Infinity,
+): Pos[] {
+  const cells: Pos[] = [];
+  for (const cell of rayCells(grid, from, dir, maxSteps)) {
+    if (isWallAt(terrain, cell)) {
+      break;
+    }
+    cells.push(cell);
+  }
+  return cells;
+}
+
+export function findTerrainAt(
+  terrain: readonly TerrainTile[],
+  pos: Pos,
+): TerrainTile | undefined {
+  return terrain.find((tile) => isSamePos(tile.pos, pos));
+}
+
+export function isTerrainBlocked(terrain: readonly TerrainTile[], pos: Pos): boolean {
+  return findTerrainAt(terrain, pos) !== undefined;
+}
+
+export function isWallAt(terrain: readonly TerrainTile[], pos: Pos): boolean {
+  return findTerrainAt(terrain, pos)?.kind === 'wall';
+}
+
+export function isVoidAt(terrain: readonly TerrainTile[], pos: Pos): boolean {
+  return findTerrainAt(terrain, pos)?.kind === 'void';
+}
+
+export function isBombHazardAt(state: Pick<GameState, 'hazards'>, pos: Pos): boolean {
+  return state.hazards.some((hazard) => hazard.kind === 'bomb' && isSamePos(hazard.pos, pos));
+}
+
+/** Terrain corners block diagonal movement; units in those corners do not. */
+export function isDiagonalStepBlockedByTerrain(
+  terrain: readonly TerrainTile[],
+  from: Pos,
+  to: Pos,
+): boolean {
+  return (
+    isTerrainBlocked(terrain, { c: to.c, r: from.r }) ||
+    isTerrainBlocked(terrain, { c: from.c, r: to.r })
+  );
+}
+
+/** The three cells in front of a Trident: directly ahead plus the two forward diagonals. */
+export function getTridentCells(pos: Pos, dir: Pos): Pos[] {
+  const ahead = addPos(pos, dir);
+  const perp = { c: -dir.r, r: dir.c };
+  return [ahead, addPos(ahead, perp), addPos(ahead, { c: -perp.c, r: -perp.r })];
+}
+
+export function getCrossCells(pos: Pos): Pos[] {
+  return NEIGHBOR_ORDER.map((delta) => addPos(pos, delta));
+}
+
+/** Orthogonal cross blast cells, stopping each arm at a wall. */
+export function getBombBlastCells(
+  grid: GridSize,
+  terrain: readonly TerrainTile[],
+  center: Pos,
+): Pos[] {
+  const cells: Pos[] = [{ ...center }];
+  for (const dir of NEIGHBOR_ORDER) {
+    for (let step = 1; step <= BALANCE.bombRadius; step += 1) {
+      const cell = { c: center.c + dir.c * step, r: center.r + dir.r * step };
+      if (!isInBounds(grid, cell) || isWallAt(terrain, cell)) {
+        break;
+      }
+      cells.push(cell);
+    }
+  }
+  return cells;
 }
 
 export function getCellsInManhattanRadius(grid: GridSize, center: Pos, radius: number): Pos[] {
@@ -134,6 +217,9 @@ export function expandArena(state: GameState, newGrid: GridSize): { dc: number; 
   }
   for (const hazard of state.hazards) {
     hazard.pos = addPos(hazard.pos, { c: dc, r: dr });
+  }
+  for (const tile of state.terrain) {
+    tile.pos = addPos(tile.pos, { c: dc, r: dr });
   }
   return { dc, dr };
 }

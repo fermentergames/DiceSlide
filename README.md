@@ -66,11 +66,16 @@ Fixed, cumulative unlocks by die level (see [src/game/upgrades.ts](./src/game/up
 | Runner | 1 | 1 | 1 | Core-focused | Blue egg |
 | Brute | 3 | 6 | 6 | Slow hunter of dice it can kill and survive countering | Purple square with ears |
 | Dasher | 2 | 2 | 2 | Moves up to 2 path cells in one action; stops at blockers, dice, or the Core | Yellow teardrop |
-| Striker | 2 | 3 | 2 | Locks a diagonal strike on a die it can kill; otherwise paths toward the Core | Pink diamond |
+| Striker | 2 | 3 | 2 | Diagonal walker: moves and attacks only diagonally; can bypass adjacent units | Pink diamond |
 | Gunner | 3 | 2 | 2 | Fires a line shot at the first die or the Core in its cardinal lane; other enemies do not block the shot | Teal square with barrel |
 | Launcher | 3 | 3 | 2 | Launches a straight projectile down its lane; enemies do not block it | Orange round cannon |
 | Torch | 2 | 3 | 2 | Leaves a fire hazard in every cell it vacates | Red blob with flame |
 | Toxic | 2 | 3 | 2 | Leaves a poison hazard in a radius-1 cloud around its death cell | Green bubbling blob |
+| Bomb Dropper | 2 | 3 | 2 | On death leaves a timed bomb that explodes in a radius-2 cross after 3 turns | Orange bomb carrier with a fuse |
+| Flame Thrower | 3 | 3 | 2 | Shoots the first die/Core in its lane, then ignites every passable cell along that lane for 2 turns | Red-orange square with a flame nozzle |
+| Trident | 2 | 3 | 2 | Attacks the front row: the cell ahead plus the two forward diagonals | Blue circle with a trident mark |
+| Cross | 2 | 3 | 2 | Attacks all four orthogonal adjacent cells at once | Violet circle with a cross mark |
+| Mother | 3 | 5 | 3 | On death spawns a Runner in each free orthogonal neighbor | Purple blob with baby spots |
 
 - **Hunters:** Grunt and Brute target the nearest die they **strictly beat** — their attack (after the die's armor) is at least the die's HP, and the die's counterattack would not kill them. If no such die exists, they fall back to the Core route. Runners ignore prey.
 - **Gunner shots:** A gunner aims along a cardinal lane at the first die or the Core (ignoring other enemies) and deals its attack with no counterattack. If no lane has a target, it moves toward the Core instead. A die standing in the lane blocks the shot from reaching the Core.
@@ -78,19 +83,26 @@ Fixed, cumulative unlocks by die level (see [src/game/upgrades.ts](./src/game/up
 - **Fire:** A torch leaves fire in the cell it leaves behind. Fire lasts 2 turns and hurts a die that **enters** the cell for 1 damage (armor applies). Hazards never hurt enemies.
 - **Poison:** When a Toxic dies, it creates poison cells on the death cell and its four orthogonal neighbors (clipped to the board). Poison lasts 4 turns and hurts dice standing in it for 1 damage at the end of each enemy phase. Poison clouds include the cell a melee die advances into, so killing a Toxic up close can expose that die to the cloud.
 - **Hazard cleanup:** Hazards and projectiles remain on the board after they are created, show a small remaining-turns chip, and are cleared when a wave is beaten. You cannot deploy onto a hazard or projectile.
+- **Bombs:** A Bomb Dropper's death places a bomb hazard on its death cell. The bomb has a 3-turn fuse, blocks movement and placement, and visually marks its radius-2 orthogonal cross with red diagonal danger stripes. When the fuse runs out, every die and the Core in the cross takes 2 damage (die armor applies); walls stop blast arms, while void does not.
+- **Flame Thrower:** Uses the Gunner lane shot to hit the first die or Core, then creates 2-turn fire hazards on every passable cell in the lane (void cells are skipped, walls stop the lane).
+- **Trident and Cross:** Multi-target attacks resolve all listed cells simultaneously. Each die hit takes the enemy's attack and returns its level once; the Core can be hit; the attacker stays in place. Trident hits the cell directly ahead plus the two forward diagonals in its chosen cardinal facing; Cross hits all four orthogonal neighbors.
+- **Mother:** On death, spawns a Runner in each free orthogonal neighbor (not Core, dice, enemies, terrain, hazards, or projectiles). Newborns start with a full countdown and planned intent, so they do not act immediately.
+- **Diagonal walker:** Strikers step only along diagonal edges, one step per action. Diagonal steps bypass adjacent units (units do not block the corners), but terrain cannot be cut across, and diagonal walkers are placed only on edge cells with matching checkerboard parity to the Core so they can reach it.
+- **Terrain:** Void tiles block dice/enemy movement, placement, jumps/landings, and Mother spawns, but projectiles, line shots, flame, pierce, and bomb blasts pass over them. Walls additionally block projectiles, line shots, flame ignition, pierce, and bomb blast arms.
 
-**Locked plans:** Each enemy locks its next plan when it spawns and again immediately after it acts: a path (up to two cells for a Dasher), a diagonal target, or a shot/launch direction. Arrows, rays, lanes, and the turn-resolution preview read that stored plan, so moving or merging dice does not reroll it. A committed Striker keeps its locked diagonal target even if the die moves away — it waits rather than re-aiming until it lands that strike; a committed gunner still fires down its locked lane, hitting whatever is first there when it acts. Any space an enemy intends to attack — melee destination, diagonal target, or the first die/Core in a gunner or launcher lane — is highlighted with pulsing red danger stripes.
+**Locked plans:** Each enemy locks its next plan when it spawns and again immediately after it acts: a path (up to two cells for a Dasher), a diagonal target, a shot/launch/flame direction, a trident facing, or a cross attack. Arrows, rays, lanes, and the turn-resolution preview read that stored plan, so moving or merging dice does not reroll it. A committed Striker keeps its locked diagonal target even if the die moves away — it waits rather than re-aiming until it lands that strike; a committed gunner still fires down its locked lane, hitting whatever is first there when it acts. Any space an enemy intends to attack — melee destination, diagonal target, trident front row, cross neighbors, flame lane, or the first die/Core in a gunner or launcher lane — is highlighted with pulsing red danger stripes.
 
 ### Endless waves
 
-Waves are deterministic for a run seed. The intro is stretched out so complexity arrives gradually: new enemy types unlock roughly every couple of waves, every third wave is a boss wave with an elite crowned leader, and generated waves from Wave 19 onward are seeded randomized compositions with periodic twists.
+Waves are deterministic for a run seed. The intro is stretched out so complexity arrives gradually: new enemy types unlock roughly every couple of waves, every third wave is a boss wave with an elite crowned leader, and generated waves from Wave 28 onward are seeded randomized compositions with periodic twists.
 
 | Waves | Arena | Introduction / spike |
 | --- | --- | --- |
 | 1–4 | 3×5 (tiny) | Grunts only through Wave 3 (Wave 3 is a Boss elite Grunt); Wave 4 introduces Runner. Clearing Wave 4 grows the arena to 5×6 |
 | 5–8 | 5×6 (small) | Wave 6 is a Boss elite Brute; Wave 8 introduces Dasher. Clearing Wave 8 grows the arena to 7×8 |
-| 9–18 | 7×8 (large) | Gradual unlocks: Wave 9 Boss elite Dasher, Wave 10 Striker, Wave 12 Boss elite Gunner, Wave 14 Launcher, Wave 16 Torch, Wave 18 Boss elite Toxic; support waves between add no new kinds |
-| 19+ | 7×8 | Seeded randomized waves, all enemy types, boss every third wave, twists every couple of non-boss waves |
+| 9–18 | 7×8 (large) | Wave 9 Boss elite Dasher, Wave 10 Striker, Wave 12 Boss elite Gunner, Wave 14 Launcher, Wave 16 Torch, Wave 18 Boss elite Toxic |
+| 19–27 | 7×8 (large) | Wave 19 Bomb Dropper, Wave 21 Boss elite Trident, Wave 22 Flame Thrower, Wave 24 Boss elite Cross, Wave 25 Mother, Wave 27 Boss elite Mother |
+| 28+ | 7×8 (large) | Seeded randomized waves, all enemy types, boss every third wave, twists every couple of non-boss waves |
 
 - **Boss waves:** every third wave is a difficulty spike with one elite leader (crowned, extra HP/attack, shown as **👑 Boss** in its tooltip) plus support.
 - **Twists:** later even non-boss waves bias the composition toward a signaled flavor: Ranged lanes, Swarm rush, Hazardous ground, or Heavy column.
@@ -100,7 +112,7 @@ Existing dice and the Core keep their relative positions through expansion; haza
 
 ### Enemy lab (dev only)
 
-In `npm run dev`, open `http://localhost:5173/?lab=gunner` (or `grunt`, `runner`, `brute`, `dasher`, `striker`, `launcher`, `torch`, `toxic`) to start on the 7×8 arena with three of that enemy. Clearing the lab counts as a run victory. Lab mode is disabled in production builds.
+In `npm run dev`, open `http://localhost:5173/?lab=gunner` (or `grunt`, `runner`, `brute`, `dasher`, `striker`, `launcher`, `torch`, `toxic`, `bombDropper`, `flameThrower`, `trident`, `cross`, `mother`) to start on the 7×8 arena with three of that enemy. Clearing the lab counts as a run victory. Lab mode is disabled in production builds.
 
 ## Tuning
 
@@ -121,6 +133,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts) and [src/game/up
 | Stride distance | 2 cells |
 | Fire / poison duration | 2 turns / 4 turns |
 | Fire / poison damage | 1 each |
+| Bomb fuse / damage / radius | 3 turns / 2 damage / 2-cell orthogonal cross |
 | Launcher projectile speed | 1 cell per enemy phase |
 | Die unlock thresholds | Jump 2, Diagonal 3, Pierce 4, Armor 1 at 6, Stride 8 |
 
@@ -134,8 +147,8 @@ Re-run the harness after changing constants, waves, enemy stats, rack pacing, or
 - **Rules core:** a pure reducer `dispatch(state, action) -> { state, events, changed }` in [src/game/rules.ts](./src/game/rules.ts). Player-stage actions are also exposed through `dispatchPlayerAction` so the view can show movement/attacks before resolving the enemy phase. Seeded RNG ([rng.ts](./src/game/rng.ts)) makes rack die rolls, tests, and replays deterministic.
 - **Modules:**
   - [types.ts](./src/game/types.ts) — states, actions, enemy/projectile/hazard shapes, plans, and the full event union.
-  - [grid.ts](./src/game/grid.ts) — geometry, place-zone cells, Core placement, rays, Manhattan clouds, expansion transform.
-  - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra for Core routes, multi-goal hunter fields, and locked enemy plan generation (move paths, diagonal strikes, gunner/launcher lanes).
+  - [grid.ts](./src/game/grid.ts) — geometry, place-zone cells, Core placement, rays, wall-aware rays, terrain/void/wall helpers, bomb blast shape, trident/cross shapes, Manhattan clouds, expansion transform.
+  - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra for Core routes (orthogonal and diagonal-only), terrain/bomb blocking, multi-goal hunter fields, and locked enemy plan generation (move paths, diagonal strikes, gunner/launcher/flame lanes, trident facings, cross attacks).
   - [merging.ts](./src/game/merging.ts) — row/column swipe-merge validation and nearest-target lookup.
   - [movement.ts](./src/game/movement.ts) — one-step moves, earned jump/stride targets, projectile blocking, and valid move targets.
   - [combat.ts](./src/game/combat.ts) — pure attack previews (directional safe window, diagonal gate, pierce rays, armor), incoming damage, line targets, and attack-target statuses.
@@ -146,8 +159,8 @@ Re-run the harness after changing constants, waves, enemy stats, rack pacing, or
   - [waves.ts](./src/game/waves.ts) — dev enemy lab presets.
   - [puzzles.ts](./src/game/puzzles.ts) — fixed puzzle states, custom boards/Core positions, deterministic candidate generation, curated catalog, and the bounded Core-safe solver/validator (die deaths allowed).
   - [simulation.ts](./src/game/simulation.ts) — deterministic bot policies and run metrics for balance checks.
-- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, hazards, pulsing red danger highlights on enemy attack targets, projectiles and lanes, dice with hp-dimmed pips / numbered HP bars, enemy attack badges + hp bars, Core, plan arrows/rays, countdown chips, selection outlines, ghosts, short-lived gunner shot beams/impacts, particles, and longer-lasting damage floaters. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, updated help, restart confirm, and end modal. [rackUi.ts](./src/view/rackUi.ts) owns the three rack slots, fill progress display, and tap/drag interaction. The renderer draws the lifted placement die and hovered-cell highlight. [input.ts](./src/view/input.ts) handles drag/swipe (including diagonal swipes), tap-to-select exact targets, empty-cell placement taps, enemy/die inspection taps, and debug spawn taps. [debugPanel.ts](./src/view/debugPanel.ts) owns the debug spawn menu (enemy picker, selection state, persistent Can't lose toggle, Clear enemies button). [tooltip.ts](./src/view/tooltip.ts) renders the single compact tooltip overlay (enemy stats/gimmick or die cumulative unlocks) and dismisses it on outside taps or actions. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds (including shot, launch, block, and hazard cues) with a mute toggle.
-- **Events & playback:** reducers return a flat event list (`rackSlotFilled`, `diePlaced`, `diceMerged`, `dieMoved`, `battle`, `pierce`, `enemyShot`, `projectileLaunched`, `projectileMoved`, `projectileHit`, `hazardCreated`, `hazardTriggered`, `hazardExpired`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
+- **View:** [boardRenderer.ts](./src/view/boardRenderer.ts) draws cells, hazards, pulsing red danger highlights on enemy attack targets, projectiles and lanes, dice with hp-dimmed pips / numbered HP bars, enemy attack badges + hp bars, Core, plan arrows/rays, countdown chips, selection outlines, ghosts, short-lived gunner shot beams/impacts, particles, and longer-lasting damage floaters. [hud.ts](./src/view/hud.ts) owns the DOM HUD, banners, updated help, restart confirm for endless runs, and end modal. [rackUi.ts](./src/view/rackUi.ts) owns the three rack slots, fill progress display, and tap/drag interaction. The renderer draws the lifted placement die and hovered-cell highlight. [input.ts](./src/view/input.ts) handles drag/swipe (including diagonal swipes), tap-to-select exact targets, empty-cell placement taps, enemy/die inspection taps, and debug spawn taps. [debugPanel.ts](./src/view/debugPanel.ts) owns the debug spawn menu (enemy picker, selection state, persistent Can't lose toggle, Clear enemies button). [tooltip.ts](./src/view/tooltip.ts) renders the single compact tooltip overlay (enemy stats/gimmick or die cumulative unlocks) and dismisses it on outside taps or actions. [sfx.ts](./src/audio/sfx.ts) synthesizes small WebAudio sounds (including shot, launch, block, and hazard cues) with a mute toggle.
+- **Events & playback:** reducers return a flat event list (`rackSlotFilled`, `diePlaced`, `diceMerged`, `dieMoved`, `battle`, `pierce`, `enemyShot`, `enemyFlame`, `enemyMultiAttack`, `bombExploded`, `projectileLaunched`, `projectileMoved`, `projectileHit`, `hazardCreated`, `hazardTriggered`, `hazardExpired`, `coreDamaged`, `arenaExpanded`, `victory`, etc.). The controller locks input briefly while events animate, then unlocks (or shows the end card).
 - **Accessibility & motion:** real `<button>` controls with focus styles and labels; `prefers-reduced-motion` shortens CSS transitions and makes canvas motion/ghosts/particles instant.
 
 ## Project layout

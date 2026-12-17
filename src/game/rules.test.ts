@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALANCE, COMBAT_TUNING, ENEMY_STATS, GRID_PRESETS } from './balance';
-import { enemyIntentThreatensPos, getIncomingDamage, previewPlayerAttack } from './combat';
-import { getCorePos, isDeployCell } from './grid';
+import {
+  enemyIntentThreatensPos,
+  findLineTarget,
+  getIncomingDamage,
+  previewPlayerAttack,
+} from './combat';
+import { expandArena, getBombBlastCells, getCorePos, isDeployCell } from './grid';
 import { canMoveDie, findMoveTargetInDirection } from './movement';
 import { planEnemyIntent } from './pathing';
 import {
@@ -12,6 +17,7 @@ import {
   runEnemyPhase,
 } from './rules';
 import { getEnemyIntents } from './selectors';
+import { isValidPlacementCell } from './supply';
 import type { Enemy, EnemyKind, GameState, GridPresetName, PlayerDie, Pos } from './types';
 import { getDieAbilities } from './upgrades';
 import { INTRO_WAVE_COUNT, getWaveForRun, validateWave } from './waveDirector';
@@ -950,6 +956,370 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     );
     expect(moveIndex).toBeGreaterThanOrEqual(0);
     expect(battleIndex).toBeGreaterThan(moveIndex);
+  });
+});
+
+describe('terrain and new enemy types', () => {
+  it('blocks placement and movement on terrain and shifts terrain when the arena grows', () => {
+    const state = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 4 }, 1)],
+        terrain: [
+          { pos: { c: 1, r: 4 }, kind: 'wall' },
+          { pos: { c: 0, r: 5 }, kind: 'void' },
+        ],
+      },
+      'small',
+    );
+    expect(canMoveDie(state, { c: 0, r: 4 }, { c: 1, r: 4 })).toBe(false);
+    expect(isValidPlacementCell(state, { c: 1, r: 4 })).toBe(false);
+    expect(isValidPlacementCell(state, { c: 0, r: 5 })).toBe(false);
+
+    const clone = structuredClone(state);
+    const { dc, dr } = expandArena(clone, GRID_PRESETS.large);
+    expect(clone.terrain).toContainEqual({
+      pos: { c: 1 + dc, r: 4 + dr },
+      kind: 'wall',
+    });
+    expect(clone.terrain).toContainEqual({
+      pos: { c: 0 + dc, r: 5 + dr },
+      kind: 'void',
+    });
+  });
+
+  it('blocks pierce lines with walls while void lets them pass', () => {
+    const wallState = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+        enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { countdown: 2 })],
+        terrain: [{ pos: { c: 1, r: 2 }, kind: 'wall' }],
+      },
+      'small',
+    );
+    expect(previewPlayerAttack(wallState, { c: 0, r: 2 }, { c: 2, r: 2 })).toBeNull();
+
+    const voidState = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+        enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { countdown: 2 })],
+        terrain: [{ pos: { c: 1, r: 2 }, kind: 'void' }],
+      },
+      'small',
+    );
+    expect(previewPlayerAttack(voidState, { c: 0, r: 2 }, { c: 2, r: 2 })).toMatchObject({
+      kind: 'pierce',
+    });
+  });
+
+  it('lets launcher projectiles fly over void but stops them at walls', () => {
+    const wallState = makeState(
+      {
+        enemies: [dummyEnemy()],
+        terrain: [{ pos: { c: 3, r: 2 }, kind: 'wall' }],
+        projectiles: [
+          { id: 40, pos: { c: 3, r: 0 }, dir: { c: 0, r: 1 }, damage: 2, speed: 2 },
+        ],
+      },
+      'large',
+    );
+    const wallEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(wallState, wallEvents);
+    expect(wallState.projectiles).toEqual([]);
+    expect(wallEvents.find((event) => event.type === 'projectileHit')).toMatchObject({
+      target: 'wall',
+      pos: { c: 3, r: 2 },
+    });
+
+    const voidState = makeState(
+      {
+        enemies: [dummyEnemy()],
+        terrain: [{ pos: { c: 3, r: 2 }, kind: 'void' }],
+        projectiles: [
+          { id: 41, pos: { c: 3, r: 0 }, dir: { c: 0, r: 1 }, damage: 2, speed: 3 },
+        ],
+      },
+      'large',
+    );
+    const voidEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(voidState, voidEvents);
+    expect(voidState.projectiles[0]?.pos).toEqual({ c: 3, r: 3 });
+    expect(voidEvents.some((event) => event.type === 'projectileMoved')).toBe(true);
+  });
+
+  it('stops gunner lanes at walls and lets them cross void', () => {
+    const core = getCorePos(GRID_PRESETS.large);
+    const open = makeState(
+      {
+        grid: { ...GRID_PRESETS.large },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+        enemies: [makeEnemy('gunner', 1, { c: 3, r: 1 }, { countdown: 2 })],
+        terrain: [{ pos: { c: 3, r: 2 }, kind: 'void' }],
+      },
+      'large',
+    );
+    expect(findLineTarget(open, { c: 3, r: 1 }, { c: 0, r: 1 })?.target).toBe('core');
+
+    const walled = makeState(
+      {
+        grid: { ...GRID_PRESETS.large },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+        enemies: [makeEnemy('gunner', 1, { c: 3, r: 1 }, { countdown: 2 })],
+        terrain: [{ pos: { c: 3, r: 2 }, kind: 'wall' }],
+      },
+      'large',
+    );
+    expect(findLineTarget(walled, { c: 3, r: 1 }, { c: 0, r: 1 })).toBeNull();
+  });
+
+  it('leaves a timed bomb when a Bomb Dropper dies, and the blast hits a radius-2 cross', () => {
+    const state = makeState(
+      {
+        dice: [makeDie(1, { c: 2, r: 3 }, 4, 4)],
+        enemies: [
+          makeEnemy('bombDropper', 1, { c: 2, r: 4 }, { hp: 1, maxHp: 3, countdown: 2 }),
+          dummyEnemy(),
+        ],
+      },
+      'small',
+    );
+    const struck = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 4 },
+    });
+    expect(struck.changed).toBe(true);
+    expect(struck.state.hazards.find((hazard) => hazard.kind === 'bomb')).toMatchObject({
+      pos: { c: 2, r: 4 },
+      turnsLeft: BALANCE.bombFuse,
+      damage: BALANCE.bombDamage,
+    });
+
+    const armed = makeState(
+      {
+        dice: [
+          makeDie(1, { c: 2, r: 4 }, 5, 5),
+          makeDie(2, { c: 3, r: 4 }, 1, 1),
+        ],
+        enemies: [dummyEnemy()],
+        hazards: [
+          {
+            id: 20,
+            kind: 'bomb',
+            pos: { c: 2, r: 4 },
+            turnsLeft: 1,
+            damage: BALANCE.bombDamage,
+            createdAtAction: 0,
+          },
+        ],
+      },
+      'small',
+    );
+    const boom = dispatch(armed, { type: 'wait' });
+    expect(boom.state.hazards).toEqual([]);
+    expect(boom.state.dice.find((die) => die.id === 1)?.hp).toBe(3);
+    expect(boom.state.dice.find((die) => die.id === 2)).toBeUndefined();
+    expect(boom.state.core.hp).toBe(BALANCE.coreHp - BALANCE.bombDamage);
+    const boomEvent = boom.events.find((event) => event.type === 'bombExploded');
+    expect(boomEvent).toMatchObject({ pos: { c: 2, r: 4 }, damage: BALANCE.bombDamage });
+    if (boomEvent?.type === 'bombExploded') {
+      expect(boomEvent.hits).toHaveLength(3);
+    }
+
+    const walled = makeState(
+      {
+        terrain: [{ pos: { c: 3, r: 4 }, kind: 'wall' }],
+      },
+      'small',
+    );
+    const blast = getBombBlastCells(walled.grid, walled.terrain, { c: 2, r: 4 });
+    expect(blast).not.toContainEqual({ c: 3, r: 4 });
+    expect(blast).not.toContainEqual({ c: 4, r: 4 });
+
+    const blockedMove = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 4 }, 1)],
+        hazards: [
+          {
+            id: 21,
+            kind: 'bomb',
+            pos: { c: 1, r: 4 },
+            turnsLeft: 2,
+            damage: BALANCE.bombDamage,
+            createdAtAction: 0,
+          },
+        ],
+      },
+      'small',
+    );
+    expect(canMoveDie(blockedMove, { c: 0, r: 4 }, { c: 1, r: 4 })).toBe(false);
+  });
+
+  it('flame throwers shoot the first target and set their whole lane on fire for two turns', () => {
+    const state = makeState(
+      {
+        enemies: [makeEnemy('flameThrower', 1, { c: 3, r: 0 }, { countdown: 1 })],
+        dice: [makeDie(1, { c: 3, r: 3 }, 5, 5)],
+      },
+      'large',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice[0]?.hp).toBe(3);
+    const flame = events.find((event) => event.type === 'enemyFlame');
+    expect(flame).toMatchObject({
+      target: 'die',
+      targetPos: { c: 3, r: 3 },
+      damage: ENEMY_STATS.flameThrower.attack,
+    });
+    if (flame?.type === 'enemyFlame') {
+      expect(flame.fireCells).toContainEqual({ c: 3, r: 1 });
+      expect(flame.fireCells).toContainEqual({ c: 3, r: 5 });
+    }
+    const fires = state.hazards.filter((hazard) => hazard.kind === 'fire');
+    expect(fires.some((hazard) => hazard.pos.c === 3 && hazard.pos.r === 1)).toBe(true);
+    expect(fires.every((hazard) => hazard.turnsLeft === BALANCE.fireDuration)).toBe(true);
+
+    const walled = makeState(
+      {
+        enemies: [makeEnemy('flameThrower', 1, { c: 3, r: 0 }, { countdown: 1 })],
+        dice: [makeDie(1, { c: 3, r: 1 }, 5, 5)],
+        terrain: [{ pos: { c: 3, r: 3 }, kind: 'wall' }],
+      },
+      'large',
+    );
+    const wallEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(walled, wallEvents);
+    const wallFlame = wallEvents.find((event) => event.type === 'enemyFlame');
+    expect(wallFlame).toMatchObject({ target: 'die', targetPos: { c: 3, r: 1 } });
+    if (wallFlame?.type === 'enemyFlame') {
+      expect(wallFlame.fireCells).toEqual([
+        { c: 3, r: 1 },
+        { c: 3, r: 2 },
+      ]);
+    }
+  });
+
+  it('trident hits all three front-row cells at once and takes return damage once per die', () => {
+    const state = makeState(
+      {
+        enemies: [makeEnemy('trident', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, countdown: 1 })],
+        dice: [
+          makeDie(1, { c: 2, r: 4 }, 2, 2),
+          makeDie(2, { c: 1, r: 4 }, 1, 1),
+          makeDie(3, { c: 3, r: 4 }, 1, 1),
+        ],
+      },
+      'large',
+    );
+    const trident = state.enemies[0]!;
+    expect(planEnemyIntent(state, trident)).toEqual({
+      kind: 'trident',
+      dir: { c: 0, r: 1 },
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice).toEqual([]);
+    expect(state.enemies[0]).toMatchObject({ hp: 6, pos: { c: 2, r: 3 } });
+    const multi = events.find((event) => event.type === 'enemyMultiAttack');
+    expect(multi).toMatchObject({ attackKind: 'trident', enemyRemoved: false, enemyHpAfter: 6 });
+    if (multi?.type === 'enemyMultiAttack') {
+      expect(multi.hits).toHaveLength(3);
+    }
+  });
+
+  it('cross hits all four orthogonal neighbors at once', () => {
+    const state = makeState(
+      {
+        enemies: [makeEnemy('cross', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, countdown: 1 })],
+        dice: [
+          makeDie(1, { c: 2, r: 2 }, 1, 1),
+          makeDie(2, { c: 1, r: 3 }, 1, 1),
+          makeDie(3, { c: 3, r: 3 }, 1, 1),
+          makeDie(4, { c: 2, r: 4 }, 1, 1),
+        ],
+      },
+      'large',
+    );
+    const cross = state.enemies[0]!;
+    expect(planEnemyIntent(state, cross)).toEqual({ kind: 'cross' });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice).toEqual([]);
+    expect(state.enemies[0]?.hp).toBe(6);
+    const multi = events.find((event) => event.type === 'enemyMultiAttack');
+    expect(multi).toMatchObject({ attackKind: 'cross', enemyRemoved: false });
+    if (multi?.type === 'enemyMultiAttack') {
+      expect(multi.hits).toHaveLength(4);
+    }
+  });
+
+  it('mother spawns runners in free orthogonal neighbors only', () => {
+    const state = makeState(
+      {
+        dice: [makeDie(1, { c: 2, r: 3 }, 2, 2)],
+        enemies: [
+          makeEnemy('mother', 1, { c: 2, r: 4 }, { hp: 1, maxHp: 5, attack: 3, countdown: 2 }),
+          dummyEnemy(),
+        ],
+        terrain: [{ pos: { c: 1, r: 4 }, kind: 'wall' }],
+      },
+      'small',
+    );
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 4 },
+    });
+    expect(result.changed).toBe(true);
+    const runners = result.state.enemies.filter((enemy) => enemy.kind === 'runner');
+    expect(runners.map((enemy) => enemy.pos)).toEqual(
+      expect.arrayContaining([
+        { c: 2, r: 3 },
+        { c: 3, r: 4 },
+      ]),
+    );
+    expect(runners).toHaveLength(2);
+    expect(runners.every((enemy) => enemy.countdown === ENEMY_STATS.runner.speed)).toBe(true);
+    expect(runners.every((enemy) => enemy.intent !== null)).toBe(true);
+    expect(result.events.filter((event) => event.type === 'enemySpawned')).toHaveLength(2);
+  });
+
+  it('converted Striker walks diagonally instead of orthogonally', () => {
+    const state = makeState(
+      {
+        enemies: [makeEnemy('striker', 1, { c: 0, r: 3 }, { countdown: 1 })],
+      },
+      'small',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies[0]?.pos).toEqual({ c: 1, r: 4 });
+    expect(events.find((event) => event.type === 'enemyMoved')).toMatchObject({
+      from: { c: 0, r: 3 },
+      to: { c: 1, r: 4 },
+      path: [{ c: 1, r: 4 }],
+    });
+  });
+
+  it('checks trident, cross, and flame intent threats', () => {
+    const trident = makeEnemy('trident', 1, { c: 2, r: 2 }, {
+      intent: { kind: 'trident', dir: { c: 0, r: 1 } },
+    });
+    expect(enemyIntentThreatensPos(trident, { c: 2, r: 3 })).toBe(true);
+    expect(enemyIntentThreatensPos(trident, { c: 1, r: 3 })).toBe(true);
+    expect(enemyIntentThreatensPos(trident, { c: 3, r: 3 })).toBe(true);
+    expect(enemyIntentThreatensPos(trident, { c: 2, r: 2 })).toBe(false);
+
+    const cross = makeEnemy('cross', 2, { c: 2, r: 2 }, { intent: { kind: 'cross' } });
+    expect(enemyIntentThreatensPos(cross, { c: 2, r: 3 })).toBe(true);
+    expect(enemyIntentThreatensPos(cross, { c: 1, r: 2 })).toBe(true);
+    expect(enemyIntentThreatensPos(cross, { c: 3, r: 3 })).toBe(false);
+
+    const flame = makeEnemy('flameThrower', 3, { c: 2, r: 2 }, {
+      intent: { kind: 'flame', dir: { c: 1, r: 0 } },
+    });
+    expect(enemyIntentThreatensPos(flame, { c: 4, r: 2 })).toBe(true);
+    expect(enemyIntentThreatensPos(flame, { c: 2, r: 3 })).toBe(false);
   });
 });
 

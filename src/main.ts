@@ -51,7 +51,10 @@ function animationLockMs(events: GameEvent[]): number {
         event.type === 'coreDamaged' ||
         event.type === 'battle' ||
         event.type === 'pierce' ||
-        event.type === 'enemyShot',
+        event.type === 'enemyShot' ||
+        event.type === 'enemyFlame' ||
+        event.type === 'enemyMultiAttack' ||
+        event.type === 'bombExploded',
     )
   ) {
     return 480;
@@ -290,10 +293,17 @@ function handleEvents(events: GameEvent[]): void {
         break;
       case 'battle':
       case 'pierce':
+      case 'enemyMultiAttack':
         sfx.play('hit');
         break;
       case 'enemyShot':
         sfx.play('shoot');
+        break;
+      case 'enemyFlame':
+        sfx.play('flame');
+        break;
+      case 'bombExploded':
+        sfx.play('explode');
         break;
       case 'projectileLaunched':
         sfx.play('launch');
@@ -663,6 +673,10 @@ getEl<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
   tooltip.hide();
   sfx.unlock();
   sfx.play('ui');
+  if (state.puzzleId !== null) {
+    startNewRun();
+    return;
+  }
   hud.showRestartConfirm(() => startNewRun());
 });
 

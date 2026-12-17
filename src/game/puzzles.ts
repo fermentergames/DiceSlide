@@ -104,6 +104,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     enemies,
     projectiles: [],
     hazards: [],
+    terrain: (def.terrain ?? []).map((tile) => ({ kind: tile.kind, pos: { ...tile.pos } })),
     rack,
     actionsTaken: 0,
     waveIndex: 0,
@@ -155,6 +156,7 @@ function puzzleStateKey(state: GameState): string {
     enemies: state.enemies,
     projectiles: state.projectiles,
     hazards: state.hazards,
+    terrain: state.terrain,
     rack: state.rack,
     phase: state.phase,
     actionsTaken: state.hazards.length > 0 ? state.actionsTaken : 0,
@@ -331,6 +333,13 @@ function eventsKillDie(events: readonly GameEvent[]): boolean {
       case 'enemyShot':
       case 'projectileHit':
         return event.target === 'die' && event.dieHpAfter !== null && event.dieHpAfter <= 0;
+      case 'enemyFlame':
+        return event.target === 'die' && event.dieHpAfter !== null && event.dieHpAfter <= 0;
+      case 'enemyMultiAttack':
+      case 'bombExploded':
+        return event.hits.some(
+          (hit) => hit.target === 'die' && hit.dieHpAfter !== null && hit.dieHpAfter <= 0,
+        );
       case 'hazardTriggered':
         return event.dieHpAfter <= 0;
       default:
@@ -857,7 +866,14 @@ export function generatePuzzleCandidate(
         break;
       }
       const kind = pick(rng, cfg.enemyKinds);
+      const coreParity = (corePos.c + corePos.r) % 2;
+      const parityAvailable = ENEMY_STATS[kind].diagonalMovement
+        ? available.filter((cell) => (cell.c + cell.r) % 2 === coreParity)
+        : available;
       const preferred = available.filter((cell) => {
+        if (ENEMY_STATS[kind].diagonalMovement && (cell.c + cell.r) % 2 !== coreParity) {
+          return false;
+        }
         const distance = manhattan(cell, corePos);
         if (kind === 'gunner') {
           return cell.c === corePos.c || cell.r === corePos.r;
@@ -867,7 +883,14 @@ export function generatePuzzleCandidate(
         }
         return distance >= 1 && distance <= 3;
       });
-      const pos = pick(rng, preferred.length > 0 ? preferred : available);
+      const pos = pick(
+        rng,
+        preferred.length > 0
+          ? preferred
+          : parityAvailable.length > 0
+            ? parityAvailable
+            : available,
+      );
       used.add(keyOf(pos));
       enemies.push({
         kind,
@@ -957,10 +980,10 @@ interface CuratedCatalogEntry {
 const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
   { seed: 434, difficulty: 'easy', title: 'Puzzle 1 · Merge Lesson', note: 'Merge required' },
   { seed: 475, difficulty: 'easy', title: 'Puzzle 2 · Sidestep', note: 'Movement required' },
-  { seed: 339, difficulty: 'medium', title: 'Puzzle 3 · Twin Twos', note: 'Merge and move' },
+  { seed: 1470, difficulty: 'medium', title: 'Puzzle 3 · Step Up', note: 'Merge and move' },
   { seed: 611, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
-  { seed: 549, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
-  { seed: 2070, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Two gunners, three dice' },
+  { seed: 763, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
+  { seed: 4618, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Two gunners, three dice' },
   {
     difficulty: 'medium',
     title: 'Puzzle 7 · Leapfrog',
@@ -999,7 +1022,7 @@ const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
       rack: [null, null, null],
     },
   },
-  { seed: 868, difficulty: 'medium', title: 'Puzzle 9 · Heart Hop', note: 'Jump over the Core' },
+  { seed: 699, difficulty: 'medium', title: 'Puzzle 9 · Heart Hop', note: 'Jump over the Core' },
   {
     difficulty: 'medium',
     title: 'Puzzle 10 · Chain Reaction',
@@ -1017,6 +1040,47 @@ const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
         { kind: 'brute', pos: { c: 2, r: 3 }, countdown: 4 },
         { kind: 'brute', pos: { c: 3, r: 3 }, countdown: 4 },
       ],
+      rack: [null, null, null],
+    },
+  },
+  {
+    difficulty: 'medium',
+    title: 'Puzzle 11 · Void Gap',
+    note: 'Void blocks movement',
+    puzzle: {
+      grid: { cols: 3, rows: 4 },
+      corePos: { c: 2, r: 0 },
+      coreHp: 1,
+      dice: [
+        { pos: { c: 0, r: 3 }, level: 2 },
+        { pos: { c: 1, r: 3 }, level: 2 },
+      ],
+      enemies: [
+        { kind: 'grunt', pos: { c: 0, r: 0 }, countdown: 2 },
+        { kind: 'grunt', pos: { c: 2, r: 1 }, countdown: 2 },
+        { kind: 'grunt', pos: { c: 1, r: 2 }, countdown: 1 },
+      ],
+      terrain: [{ pos: { c: 0, r: 1 }, kind: 'void' }],
+      rack: [null, null, null],
+    },
+  },
+  {
+    difficulty: 'medium',
+    title: 'Puzzle 12 · Wall Cover',
+    note: 'Wall blocks movement and lines',
+    puzzle: {
+      grid: { cols: 3, rows: 4 },
+      corePos: { c: 1, r: 2 },
+      coreHp: 1,
+      dice: [
+        { pos: { c: 0, r: 0 }, level: 2 },
+        { pos: { c: 1, r: 1 }, level: 2 },
+      ],
+      enemies: [
+        { kind: 'grunt', pos: { c: 0, r: 3 }, countdown: 1 },
+        { kind: 'grunt', pos: { c: 2, r: 0 }, countdown: 1 },
+      ],
+      terrain: [{ pos: { c: 1, r: 0 }, kind: 'wall' }],
       rack: [null, null, null],
     },
   },

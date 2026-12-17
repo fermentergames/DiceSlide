@@ -1,4 +1,11 @@
-import { findDieAt, findEnemyAt, getDeployCells, isDeployCell, isSamePos } from './grid';
+import {
+  findDieAt,
+  findEnemyAt,
+  getDeployCells,
+  isDeployCell,
+  isSamePos,
+  isTerrainBlocked,
+} from './grid';
 import type { GameState, Pos } from './types';
 
 export type RackAvailabilityReason = 'notPlaying' | 'noDice' | 'zoneFull';
@@ -18,6 +25,7 @@ export function getEmptyDeployCells(state: GameState): Pos[] {
     (pos) =>
       !findDieAt(state.dice, pos) &&
       !findEnemyAt(state.enemies, pos) &&
+      !isTerrainBlocked(state.terrain, pos) &&
       !state.projectiles.some((projectile) => isSamePos(projectile.pos, pos)) &&
       !state.hazards.some((hazard) => isSamePos(hazard.pos, pos)),
   );
@@ -56,6 +64,7 @@ export function isValidPlacementCell(state: GameState, pos: Pos): boolean {
   return (
     !findDieAt(state.dice, pos) &&
     !findEnemyAt(state.enemies, pos) &&
+    !isTerrainBlocked(state.terrain, pos) &&
     !state.projectiles.some((projectile) => isSamePos(projectile.pos, pos)) &&
     !state.hazards.some((hazard) => isSamePos(hazard.pos, pos))
   );

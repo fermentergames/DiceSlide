@@ -243,6 +243,191 @@ const INTRO_SPECS: readonly IntroSpec[] = [
       'toxic',
     ],
   },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { bombDropper: 2, grunt: 1, runner: 1, dasher: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { bombDropper: 1, torch: 1, launcher: 1, runner: 2 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: true,
+    leader: { kind: 'trident', hpBonus: 2, attackBonus: 0 },
+    counts: { grunt: 2, runner: 2 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { flameThrower: 2, grunt: 2, runner: 1, bombDropper: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { flameThrower: 1, trident: 1, gunner: 1, runner: 2 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: true,
+    leader: { kind: 'cross', hpBonus: 2, attackBonus: 0 },
+    counts: { grunt: 2, runner: 2, bombDropper: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+      'cross',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { mother: 1, runner: 2, grunt: 1, bombDropper: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+      'cross',
+      'mother',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { mother: 1, cross: 1, flameThrower: 1, runner: 2 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+      'cross',
+      'mother',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: true,
+    leader: { kind: 'mother', hpBonus: 2, attackBonus: 0 },
+    counts: { runner: 2, bombDropper: 1, trident: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+      'cross',
+      'mother',
+    ],
+  },
 ];
 
 export const INTRO_WAVE_COUNT = INTRO_SPECS.length;
@@ -254,10 +439,14 @@ interface WaveTwist {
 }
 
 const WAVE_TWISTS: readonly WaveTwist[] = [
-  { id: 'ranged', label: 'Ranged lanes', bias: { gunner: 3, launcher: 3 } },
-  { id: 'swarm', label: 'Swarm rush', bias: { runner: 4, dasher: 2 } },
-  { id: 'hazards', label: 'Hazardous ground', bias: { torch: 3, toxic: 3 } },
-  { id: 'heavy', label: 'Heavy column', bias: { brute: 3, grunt: 2 } },
+  { id: 'ranged', label: 'Ranged lanes', bias: { gunner: 3, launcher: 3, flameThrower: 2 } },
+  { id: 'swarm', label: 'Swarm rush', bias: { runner: 4, dasher: 2, mother: 1 } },
+  {
+    id: 'hazards',
+    label: 'Hazardous ground',
+    bias: { torch: 3, toxic: 3, bombDropper: 3, flameThrower: 2 },
+  },
+  { id: 'heavy', label: 'Heavy column', bias: { brute: 3, grunt: 2, cross: 2, trident: 2 } },
 ];
 
 const ENEMY_KINDS: readonly EnemyKind[] = [
@@ -270,6 +459,11 @@ const ENEMY_KINDS: readonly EnemyKind[] = [
   'launcher',
   'torch',
   'toxic',
+  'bombDropper',
+  'flameThrower',
+  'trident',
+  'cross',
+  'mother',
 ];
 
 const ENEMY_COST: Record<EnemyKind, number> = {
@@ -282,6 +476,11 @@ const ENEMY_COST: Record<EnemyKind, number> = {
   launcher: 2,
   torch: 2,
   toxic: 2,
+  bombDropper: 2,
+  flameThrower: 3,
+  trident: 2,
+  cross: 2,
+  mother: 3,
 };
 
 const LEADER_KINDS: readonly EnemyKind[] = [
@@ -292,6 +491,11 @@ const LEADER_KINDS: readonly EnemyKind[] = [
   'toxic',
   'striker',
   'dasher',
+  'bombDropper',
+  'flameThrower',
+  'trident',
+  'cross',
+  'mother',
 ];
 
 function assignPositions(
@@ -300,12 +504,27 @@ function assignPositions(
   rng: WaveRng,
 ): WaveSpawnDef[] {
   const candidates = rng.shuffle([...getEdgeSpawnCells(grid)]);
+  const core = getCorePos(GRID_PRESETS[grid]);
+  const coreParity = (core.c + core.r) % 2;
   const maxSpawns = Math.max(1, candidates.length - 2);
   const kept = defs.slice(0, maxSpawns);
-  return kept.map((def, index) => ({
-    ...def,
-    pos: { ...(candidates[index] ?? { c: 0, r: 0 }) },
-  }));
+  const used = new Set<string>();
+  const assigned: WaveSpawnDef[] = [];
+  for (const def of kept) {
+    const needsParity = ENEMY_STATS[def.kind].diagonalMovement;
+    let chosen = candidates.find(
+      (cell) =>
+        !used.has(keyOf(cell)) &&
+        (!needsParity || (cell.c + cell.r) % 2 === coreParity),
+    );
+    chosen ??= candidates.find((cell) => !used.has(keyOf(cell)));
+    if (!chosen) {
+      break;
+    }
+    used.add(keyOf(chosen));
+    assigned.push({ ...def, pos: { ...chosen } });
+  }
+  return assigned;
 }
 
 function makeIntroWave(seed: number, waveIndex: number, spec: IntroSpec): WaveDef {
@@ -456,6 +675,12 @@ export function validateWave(wave: WaveDef): WaveValidation {
     }
     if (manhattan(spawn.pos, core) < 3) {
       return { ok: false, reason: 'spawn too close to Core for an opening action' };
+    }
+    if (
+      ENEMY_STATS[spawn.kind].diagonalMovement &&
+      (spawn.pos.c + spawn.pos.r) % 2 !== (core.c + core.r) % 2
+    ) {
+      return { ok: false, reason: 'diagonal walker spawn cannot reach the Core' };
     }
     seen.add(keyOf(spawn.pos));
   }

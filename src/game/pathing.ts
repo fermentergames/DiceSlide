@@ -4,9 +4,14 @@ import {
   addPos,
   findDieAt,
   findEnemyAt,
+  getCrossCells,
   getNeighbors,
+  getTridentCells,
+  isBombHazardAt,
   isInBounds,
   isSamePos,
+  isTerrainBlocked,
+  isWallAt,
   keyOf,
   manhattan,
   NEIGHBOR_ORDER,
@@ -14,6 +19,8 @@ import {
 import type { Enemy, EnemyIntentPlan, GameState, PlayerDie, Pos } from './types';
 
 export type DistanceField = Map<string, number>;
+
+type StepMode = 'orthogonal' | 'diagonal';
 
 const DIAGONAL_OFFSETS: readonly Pos[] = [
   { c: -1, r: -1 },
@@ -31,7 +38,39 @@ function stepCost(state: GameState, pos: Pos): number {
   return findDieAt(state.dice, pos) ? BALANCE.diceStepCost : 1;
 }
 
-function buildDistanceField(state: GameState, goals: readonly Pos[]): DistanceField {
+function blockedForStep(state: GameState, pos: Pos): boolean {
+  return isTerrainBlocked(state.terrain, pos) || isBombHazardAt(state, pos);
+}
+
+/** Diagonal steps can pass adjacent units, but still cannot cut across terrain corners. */
+function canStepDiagonal(state: GameState, from: Pos, to: Pos): boolean {
+  if (blockedForStep(state, to)) {
+    return false;
+  }
+  const cornerA = { c: to.c, r: from.r };
+  const cornerB = { c: from.c, r: to.r };
+  return !isTerrainBlocked(state.terrain, cornerA) && !isTerrainBlocked(state.terrain, cornerB);
+}
+
+function stepNeighbors(state: GameState, pos: Pos, mode: StepMode): Pos[] {
+  if (mode === 'orthogonal') {
+    return getNeighbors(state.grid, pos);
+  }
+  const result: Pos[] = [];
+  for (const delta of DIAGONAL_OFFSETS) {
+    const next = addPos(pos, delta);
+    if (isInBounds(state.grid, next)) {
+      result.push(next);
+    }
+  }
+  return result;
+}
+
+function buildDistanceField(
+  state: GameState,
+  goals: readonly Pos[],
+  mode: StepMode = 'orthogonal',
+): DistanceField {
   const dist: DistanceField = new Map();
   for (let r = 0; r < state.grid.rows; r += 1) {
     for (let c = 0; c < state.grid.cols; c += 1) {
@@ -60,9 +99,12 @@ function buildDistanceField(state: GameState, goals: readonly Pos[]): DistanceFi
     const v = parseKey(currentKey);
     const costToEnterV = stepCost(state, v);
 
-    for (const u of getNeighbors(state.grid, v)) {
+    for (const u of stepNeighbors(state, v, mode)) {
       const uKey = keyOf(u);
-      if (visited.has(uKey)) {
+      if (visited.has(uKey) || blockedForStep(state, u)) {
+        continue;
+      }
+      if (mode === 'diagonal' && !canStepDiagonal(state, u, v)) {
         continue;
       }
       const candidate = currentDist + costToEnterV;
@@ -76,8 +118,11 @@ function buildDistanceField(state: GameState, goals: readonly Pos[]): DistanceFi
 }
 
 /** Shortest weighted distance from every cell to the Core. Dice cells cost extra. */
-export function computeDistanceField(state: GameState): DistanceField {
-  return buildDistanceField(state, [state.core.pos]);
+export function computeDistanceField(
+  state: GameState,
+  mode: StepMode = 'orthogonal',
+): DistanceField {
+  return buildDistanceField(state, [state.core.pos], mode);
 }
 
 export function distanceToCore(state: GameState, pos: Pos, field?: DistanceField): number {
@@ -90,14 +135,19 @@ function nextStepToward(
   from: Pos,
   field: DistanceField,
   preferredTargets: readonly Pos[],
+  mode: StepMode = 'orthogonal',
 ): Pos | null {
   let best: Pos | null = null;
   let bestTotal = Number.POSITIVE_INFINITY;
   let bestDistance = Number.POSITIVE_INFINITY;
+  const deltas = mode === 'diagonal' ? DIAGONAL_OFFSETS : NEIGHBOR_ORDER;
 
-  for (const delta of NEIGHBOR_ORDER) {
+  for (const delta of deltas) {
     const neighbor = addPos(from, delta);
-    if (!isInBounds(state.grid, neighbor)) {
+    if (!isInBounds(state.grid, neighbor) || blockedForStep(state, neighbor)) {
+      continue;
+    }
+    if (mode === 'diagonal' && !canStepDiagonal(state, from, neighbor)) {
       continue;
     }
     const total = stepCost(state, neighbor) + (field.get(keyOf(neighbor)) ?? Number.POSITIVE_INFINITY);
@@ -131,18 +181,23 @@ export function nextStep(state: GameState, from: Pos, field?: DistanceField): Po
  * they would strictly beat; otherwise (or for non-hunters) they head for the Core.
  */
 export function chooseEnemyStep(state: GameState, enemy: Enemy, from: Pos = enemy.pos): Pos | null {
-  if (ENEMY_STATS[enemy.kind].huntsDice) {
+  const stats = ENEMY_STATS[enemy.kind];
+  const mode: StepMode = stats.diagonalMovement ? 'diagonal' : 'orthogonal';
+  if (stats.huntsDice) {
     const prey = state.dice.filter((die) => canEnemyBeatDie(enemy, die));
     if (prey.length > 0) {
       const goals = prey.map((die) => die.pos);
-      const field = buildDistanceField(state, goals);
-      const step = nextStepToward(state, from, field, goals);
+      const field = buildDistanceField(state, goals, mode);
+      const step = nextStepToward(state, from, field, goals, mode);
       if (step) {
         return step;
       }
     }
   }
-  return nextStep(state, from);
+  if (isSamePos(from, state.core.pos)) {
+    return null;
+  }
+  return nextStepToward(state, from, computeDistanceField(state, mode), [state.core.pos], mode);
 }
 
 function chooseDiagonalPrey(state: GameState, enemy: Enemy): Pos | null {
@@ -180,6 +235,47 @@ function chooseRangedDirection(state: GameState, enemy: Enemy): Pos | null {
     }
   }
   return bestDir;
+}
+
+function chooseTridentDirection(state: GameState, enemy: Enemy): Pos | null {
+  let bestDir: Pos | null = null;
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const dir of NEIGHBOR_ORDER) {
+    const cells = getTridentCells(enemy.pos, dir).filter(
+      (cell) => isInBounds(state.grid, cell) && !isWallAt(state.terrain, cell),
+    );
+    let hasTarget = false;
+    let score = 0;
+    for (const cell of cells) {
+      if (isSamePos(cell, state.core.pos)) {
+        hasTarget = true;
+        score += 2000;
+        continue;
+      }
+      const die = findDieAt(state.dice, cell);
+      if (die) {
+        hasTarget = true;
+        score += 100 - die.hp;
+      }
+    }
+    if (hasTarget && score > bestScore) {
+      bestScore = score;
+      bestDir = dir;
+    }
+  }
+  return bestDir;
+}
+
+function hasCrossTarget(state: GameState, enemy: Enemy): boolean {
+  for (const cell of getCrossCells(enemy.pos)) {
+    if (!isInBounds(state.grid, cell) || isWallAt(state.terrain, cell)) {
+      continue;
+    }
+    if (isSamePos(cell, state.core.pos) || findDieAt(state.dice, cell)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function planEnemyMove(state: GameState, enemy: Enemy, maxSteps: number): EnemyIntentPlan | null {
@@ -224,6 +320,26 @@ export function planEnemyIntent(state: GameState, enemy: Enemy): EnemyIntentPlan
       const dir = chooseRangedDirection(state, enemy);
       if (dir) {
         return { kind: 'launch', dir };
+      }
+      break;
+    }
+    case 'flamer': {
+      const dir = chooseRangedDirection(state, enemy);
+      if (dir) {
+        return { kind: 'flame', dir };
+      }
+      break;
+    }
+    case 'trident': {
+      const dir = chooseTridentDirection(state, enemy);
+      if (dir) {
+        return { kind: 'trident', dir };
+      }
+      break;
+    }
+    case 'cross': {
+      if (hasCrossTarget(state, enemy)) {
+        return { kind: 'cross' };
       }
       break;
     }

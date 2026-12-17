@@ -1,4 +1,19 @@
-import { addPos, findDieAt, getExpansionShift, isDeployCell, isSamePos, keyOf, rayCells } from '../game/grid';
+import {
+  addPos,
+  findDieAt,
+  findTerrainAt,
+  getBombBlastCells,
+  getCrossCells,
+  getExpansionShift,
+  getTridentCells,
+  isDeployCell,
+  isInBounds,
+  isSamePos,
+  isVoidAt,
+  isWallAt,
+  keyOf,
+  rayCellsUntilWall,
+} from '../game/grid';
 import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { getEmptyDeployCells } from '../game/supply';
 import type {
@@ -8,6 +23,7 @@ import type {
   GameState,
   GridSize,
   Pos,
+  TerrainKind,
 } from '../game/types';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
 import {
@@ -45,6 +61,11 @@ const IDLE_ANIM: Record<EnemyKind | 'core' | 'die', IdleConfig> = {
   launcher: { period: 2200, amount: 0.045, lift: 0.022 },
   torch: { period: 850, amount: 0.065, lift: 0.045 },
   toxic: { period: 1800, amount: 0.05, lift: 0.03 },
+  bombDropper: { period: 1700, amount: 0.05, lift: 0.03 },
+  flameThrower: { period: 1000, amount: 0.05, lift: 0.04 },
+  trident: { period: 1600, amount: 0.045, lift: 0.028 },
+  cross: { period: 1400, amount: 0.055, lift: 0.035 },
+  mother: { period: 2400, amount: 0.04, lift: 0.022 },
 };
 
 function idlePhaseOffset(seed: number, period: number): number {
@@ -84,7 +105,10 @@ function isAttackIntent(
       intent.preview.kind === 'battle' ||
       intent.preview.kind === 'core' ||
       intent.preview.kind === 'launch' ||
-      (intent.preview.kind === 'shoot' && intent.preview.target !== 'wall')
+      intent.preview.kind === 'trident' ||
+      intent.preview.kind === 'cross' ||
+      ((intent.preview.kind === 'shoot' || intent.preview.kind === 'flame') &&
+        intent.preview.target !== 'wall')
     );
   }
   if (isSamePos(target, state.core.pos)) {
@@ -620,7 +644,7 @@ export class BoardRenderer {
         }
         case 'enemyShot': {
           const from = cellCenter(event.enemyPos, layout);
-          const ray = rayCells(next.grid, event.enemyPos, event.dir);
+          const ray = rayCellsUntilWall(next.grid, next.terrain, event.enemyPos, event.dir);
           const targetCell = event.targetPos ?? ray[ray.length - 1] ?? event.enemyPos;
           const to = cellCenter(targetCell, layout);
           this.shots.push({
@@ -642,6 +666,59 @@ export class BoardRenderer {
             }
           } else {
             this.spawnParticles(to, layout.slot, 4, [COLORS.coral, COLORS.sunny, COLORS.card], now);
+          }
+          break;
+        }
+        case 'enemyFlame': {
+          const from = cellCenter(event.enemyPos, layout);
+          const ray = rayCellsUntilWall(next.grid, next.terrain, event.enemyPos, event.dir);
+          const targetCell = event.targetPos ?? ray[ray.length - 1] ?? event.enemyPos;
+          const to = cellCenter(targetCell, layout);
+          this.shots.push({
+            from,
+            to,
+            start: now,
+            duration: 460,
+            width: Math.max(12, layout.slot * 0.28),
+          });
+          this.spawnParticles(from, layout.slot, 5, [COLORS.fire, COLORS.sunny, COLORS.card], now);
+          for (const cell of event.fireCells) {
+            this.spawnParticles(cellCenter(cell, layout), layout.slot, 3, [
+              COLORS.fire,
+              COLORS.sunny,
+              COLORS.card,
+            ], now);
+          }
+          if (event.target === 'die' && event.targetPos && event.damage > 0) {
+            addFloater(event.targetPos, `-${event.damage}`, COLORS.inkSoft, 0.28, 0.04);
+          }
+          break;
+        }
+        case 'enemyMultiAttack': {
+          for (const hit of event.hits) {
+            this.spawnParticles(cellCenter(hit.pos, layout), layout.slot, 7, [
+              COLORS.coral,
+              COLORS.sunny,
+              COLORS.card,
+            ], now);
+            if (hit.target === 'die' && hit.damage > 0) {
+              addFloater(hit.pos, `-${hit.damage}`, COLORS.inkSoft, 0.28, 0.04);
+            }
+          }
+          break;
+        }
+        case 'bombExploded': {
+          for (const cell of event.cells) {
+            this.spawnParticles(cellCenter(cell, layout), layout.slot, 8, [
+              COLORS.bomb,
+              COLORS.sunny,
+              COLORS.card,
+            ], now);
+          }
+          for (const hit of event.hits) {
+            if (hit.target === 'die' && hit.damage > 0) {
+              addFloater(hit.pos, `-${hit.damage}`, COLORS.inkSoft, 0.28, 0.04);
+            }
           }
           break;
         }
@@ -768,6 +845,7 @@ export class BoardRenderer {
     const intents = this.getIntents(state);
 
     this.drawCells(ctx, state, layout, now);
+    this.drawBombDanger(ctx, state, layout, now);
     this.drawHazards(ctx, state, layout, now);
     this.drawIntents(ctx, state, layout, intents, now);
     this.drawCore(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
@@ -822,6 +900,7 @@ export class BoardRenderer {
     deploy: boolean,
     highlighted: boolean,
     pulse: number,
+    terrain: TerrainKind | null = null,
     alpha = 1,
   ): void {
     const radius = Math.max(6, size * 0.22);
@@ -833,7 +912,52 @@ export class BoardRenderer {
     ctx.fillStyle = highlighted ? COLORS.mintSoft : deploy ? COLORS.deploy : COLORS.cell;
     ctx.fill();
 
-    if (highlighted) {
+    if (terrain === 'void') {
+      const inset = size * 0.09;
+      roundedRectPath(ctx, x + inset, y + inset, size - inset * 2, size - inset * 2, radius * 0.62);
+      ctx.fillStyle = COLORS.void;
+      ctx.fill();
+      ctx.strokeStyle = COLORS.voidDark;
+      ctx.lineWidth = Math.max(1.5, size * 0.035);
+      ctx.setLineDash([Math.max(3, size * 0.08), Math.max(2, size * 0.06)]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = COLORS.board;
+      ctx.globalAlpha *= 0.5;
+      ctx.beginPath();
+      ctx.arc(x + size * 0.36, y + size * 0.62, size * 0.055, 0, Math.PI * 2);
+      ctx.arc(x + size * 0.62, y + size * 0.4, size * 0.04, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha < 1 ? alpha : 1;
+    } else if (terrain === 'wall') {
+      const inset = size * 0.06;
+      const wallRadius = Math.max(4, radius * 0.72);
+      roundedRectPath(ctx, x + inset, y + inset, size - inset * 2, size - inset * 2, wallRadius);
+      ctx.fillStyle = COLORS.wall;
+      ctx.fill();
+      ctx.save();
+      roundedRectPath(ctx, x + inset, y + inset, size - inset * 2, size - inset * 2, wallRadius);
+      ctx.clip();
+      ctx.strokeStyle = COLORS.wallDark;
+      ctx.lineWidth = Math.max(1.3, size * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(x + inset, y + size * 0.5);
+      ctx.lineTo(x + size - inset, y + size * 0.5);
+      ctx.moveTo(x + size * 0.5, y + inset);
+      ctx.lineTo(x + size * 0.5, y + size * 0.5);
+      ctx.moveTo(x + size * 0.3, y + size * 0.5);
+      ctx.lineTo(x + size * 0.3, y + size - inset);
+      ctx.moveTo(x + size * 0.7, y + size * 0.5);
+      ctx.lineTo(x + size * 0.7, y + size - inset);
+      ctx.stroke();
+      ctx.restore();
+      roundedRectPath(ctx, x + inset, y + inset, size - inset * 2, size - inset * 2, wallRadius);
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.8, size * 0.04);
+      ctx.stroke();
+    }
+
+    if (highlighted && terrain === null) {
       ctx.save();
       ctx.globalAlpha = (alpha < 1 ? alpha : 1) * (0.75 + 0.25 * pulse);
       roundedRectPath(ctx, x + 2.5, y + 2.5, size - 5, size - 5, Math.max(4, radius - 2));
@@ -883,7 +1007,16 @@ export class BoardRenderer {
             const size = lerp(oldBox.size, targetBox.size, zoomEase);
             const deploy = isDeployCell(state.grid, state.core.pos, targetPos);
             const highlighted = emptyCells !== null && emptyCells.has(keyOf(targetPos));
-            this.paintCell(ctx, x, y, size, deploy, highlighted, pulse);
+            this.paintCell(
+              ctx,
+              x,
+              y,
+              size,
+              deploy,
+              highlighted,
+              pulse,
+              findTerrainAt(state.terrain, targetPos)?.kind ?? null,
+            );
           }
         }
         return;
@@ -904,8 +1037,9 @@ export class BoardRenderer {
           const highlighted = emptyCells !== null && emptyCells.has(keyOf(pos));
           const box = tileBox(pos, layout);
           const isOld = c >= colMin && c <= colMax && r >= rowMin && r <= rowMax;
+          const terrain = findTerrainAt(state.terrain, pos)?.kind ?? null;
           if (isOld) {
-            this.paintCell(ctx, box.x, box.y, box.size, deploy, highlighted, pulse);
+            this.paintCell(ctx, box.x, box.y, box.size, deploy, highlighted, pulse, terrain);
             continue;
           }
 
@@ -928,6 +1062,7 @@ export class BoardRenderer {
             deploy,
             highlighted,
             pulse,
+            terrain,
             Math.min(1, p * 2),
           );
         }
@@ -941,7 +1076,34 @@ export class BoardRenderer {
         const deploy = isDeployCell(state.grid, state.core.pos, pos);
         const highlighted = emptyCells !== null && emptyCells.has(keyOf(pos));
         const box = tileBox(pos, layout);
-        this.paintCell(ctx, box.x, box.y, box.size, deploy, highlighted, pulse);
+        this.paintCell(
+          ctx,
+          box.x,
+          box.y,
+          box.size,
+          deploy,
+          highlighted,
+          pulse,
+          findTerrainAt(state.terrain, pos)?.kind ?? null,
+        );
+      }
+    }
+  }
+
+  private drawBombDanger(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    for (const hazard of state.hazards) {
+      if (hazard.kind !== 'bomb') {
+        continue;
+      }
+      const cells = getBombBlastCells(state.grid, state.terrain, hazard.pos);
+      const urgent = hazard.turnsLeft <= 1;
+      for (const cell of cells) {
+        this.drawDangerCell(ctx, cell, layout, now, urgent);
       }
     }
   }
@@ -959,8 +1121,14 @@ export class BoardRenderer {
       const radius = Math.max(6, size * 0.22);
       const cx = box.x + size / 2;
       const cy = box.y + size / 2;
-      const color = hazard.kind === 'fire' ? COLORS.fire : COLORS.poison;
-      const soft = hazard.kind === 'fire' ? COLORS.fireSoft : COLORS.poisonSoft;
+      const color =
+        hazard.kind === 'fire' ? COLORS.fire : hazard.kind === 'poison' ? COLORS.poison : COLORS.bomb;
+      const soft =
+        hazard.kind === 'fire'
+          ? COLORS.fireSoft
+          : hazard.kind === 'poison'
+            ? COLORS.poisonSoft
+            : COLORS.bombSoft;
       if (hazard.kind === 'fire') {
         ctx.save();
         ctx.globalAlpha = 0.32 * pulse;
@@ -1002,7 +1170,7 @@ export class BoardRenderer {
         ctx.quadraticCurveTo(cx - size * 0.11, cy + size * 0.02, cx, cy - size * 0.13);
         ctx.closePath();
         ctx.fill();
-      } else {
+      } else if (hazard.kind === 'poison') {
         ctx.fillStyle = COLORS.poison;
         ctx.lineWidth = Math.max(1.1, size * 0.028);
         const bubbles: ReadonlyArray<readonly [number, number, number]> = [
@@ -1016,6 +1184,22 @@ export class BoardRenderer {
           ctx.fill();
           ctx.stroke();
         }
+      } else {
+        ctx.fillStyle = COLORS.bombBody;
+        ctx.lineWidth = Math.max(1.4, size * 0.032);
+        ctx.beginPath();
+        ctx.arc(cx, cy + size * 0.04, size * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx + size * 0.1, cy - size * 0.16);
+        ctx.quadraticCurveTo(cx + size * 0.19, cy - size * 0.29, cx + size * 0.08, cy - size * 0.36);
+        ctx.stroke();
+        ctx.fillStyle = COLORS.sunny;
+        ctx.beginPath();
+        ctx.arc(cx + size * 0.08, cy - size * 0.37, size * 0.06, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
       ctx.restore();
 
@@ -1045,7 +1229,7 @@ export class BoardRenderer {
     now: number,
   ): void {
     for (const projectile of state.projectiles) {
-      const cells = rayCells(state.grid, projectile.pos, projectile.dir);
+      const cells = rayCellsUntilWall(state.grid, state.terrain, projectile.pos, projectile.dir);
       const last = cells[cells.length - 1] ?? projectile.pos;
       const a = cellCenter(projectile.pos, layout);
       const b = cellCenter(last, layout);
@@ -1083,14 +1267,21 @@ export class BoardRenderer {
             target = plan.target;
             break;
           case 'shoot':
-          case 'launch': {
-            const ray = rayCells(state.grid, enemy.pos, plan.dir);
+          case 'launch':
+          case 'flame': {
+            const ray = rayCellsUntilWall(state.grid, state.terrain, enemy.pos, plan.dir);
             target = ray[ray.length - 1] ?? null;
             if (plan.kind === 'launch' && ray[0]) {
               spawnMarker = ray[0];
             }
             break;
           }
+          case 'trident':
+            target = addPos(enemy.pos, plan.dir);
+            break;
+          case 'cross':
+            target = null;
+            break;
           default:
             break;
         }
@@ -1122,6 +1313,22 @@ export class BoardRenderer {
                 target = intent.preview.targetPos;
               }
               break;
+            case 'flame':
+              color = COLORS.coralDark;
+              alpha = 0.96;
+              widthFactor = 0.1;
+              if (intent.preview.targetPos) {
+                target = intent.preview.targetPos;
+              } else if (intent.preview.fireCells.length > 0) {
+                target = intent.preview.fireCells[intent.preview.fireCells.length - 1] ?? target;
+              }
+              break;
+            case 'trident':
+            case 'cross':
+              color = COLORS.coralDark;
+              alpha = 0.96;
+              widthFactor = 0.1;
+              break;
             case 'launch':
               color = COLORS.coralDark;
               alpha = 0.86;
@@ -1131,7 +1338,11 @@ export class BoardRenderer {
               }
               break;
             case 'wait':
-              if (plan?.kind !== 'diagonal') {
+              if (
+                plan?.kind !== 'diagonal' &&
+                plan?.kind !== 'trident' &&
+                plan?.kind !== 'cross'
+              ) {
                 target = null;
               }
               break;
@@ -1240,33 +1451,48 @@ export class BoardRenderer {
     }
   }
 
-  private enemyAttackTarget(
+  private enemyAttackTargets(
     state: GameState,
     enemyPos: Pos,
     plan: EnemyIntentPlan | null,
-  ): Pos | null {
+  ): Pos[] {
     if (!plan) {
-      return null;
+      return [];
     }
     if (plan.kind === 'diagonal') {
-      return { ...plan.target };
+      return [{ ...plan.target }];
     }
     if (plan.kind === 'move') {
       const last = plan.path[plan.path.length - 1];
       if (!last) {
-        return null;
+        return [];
       }
       if (isSamePos(last, state.core.pos) || findDieAt(state.dice, last)) {
-        return { ...last };
+        return [{ ...last }];
       }
-      return null;
+      return [];
     }
-    for (const cell of rayCells(state.grid, enemyPos, plan.dir)) {
+    if (plan.kind === 'trident') {
+      return getTridentCells(enemyPos, plan.dir).filter(
+        (cell) => isInBounds(state.grid, cell) && !isWallAt(state.terrain, cell),
+      );
+    }
+    if (plan.kind === 'cross') {
+      return getCrossCells(enemyPos).filter(
+        (cell) => isInBounds(state.grid, cell) && !isWallAt(state.terrain, cell),
+      );
+    }
+    if (plan.kind === 'flame') {
+      return rayCellsUntilWall(state.grid, state.terrain, enemyPos, plan.dir).filter(
+        (cell) => !isVoidAt(state.terrain, cell),
+      );
+    }
+    for (const cell of rayCellsUntilWall(state.grid, state.terrain, enemyPos, plan.dir)) {
       if (isSamePos(cell, state.core.pos) || findDieAt(state.dice, cell)) {
-        return { ...cell };
+        return [{ ...cell }];
       }
     }
-    return null;
+    return [];
   }
 
   private drawDangerTargets(
@@ -1286,8 +1512,7 @@ export class BoardRenderer {
           continue;
         }
       }
-      const target = this.enemyAttackTarget(state, enemy.pos, intent.plan);
-      if (target) {
+      for (const target of this.enemyAttackTargets(state, enemy.pos, intent.plan)) {
         this.drawDangerCell(ctx, target, layout, now, intent.actsNextAction);
       }
     }
@@ -1782,7 +2007,12 @@ export class BoardRenderer {
       const target = intent ? getEnemyIntentTarget(state, intent) : null;
       let gazeTarget: Pos | null = target;
       if (!gazeTarget && intent?.plan) {
-        if (intent.plan.kind === 'shoot' || intent.plan.kind === 'launch') {
+        if (
+          intent.plan.kind === 'shoot' ||
+          intent.plan.kind === 'launch' ||
+          intent.plan.kind === 'flame' ||
+          intent.plan.kind === 'trident'
+        ) {
           gazeTarget = addPos(enemy.pos, intent.plan.dir);
         } else if (intent.plan.kind === 'diagonal') {
           gazeTarget = intent.plan.target;
@@ -1856,7 +2086,19 @@ export class BoardRenderer {
     const look = ENEMY_LOOKS[kind];
     const tile = layout.slot - layout.gap;
     const sizeFactor =
-      kind === 'brute' ? 0.84 : kind === 'runner' ? 0.72 : kind === 'launcher' ? 0.8 : 0.78;
+      kind === 'brute'
+        ? 0.84
+        : kind === 'runner'
+          ? 0.72
+          : kind === 'launcher'
+            ? 0.8
+            : kind === 'mother'
+              ? 0.86
+              : kind === 'bombDropper'
+                ? 0.82
+                : kind === 'trident' || kind === 'cross'
+                  ? 0.76
+                  : 0.78;
     const baseSize = tile * sizeFactor * scale;
     const bodyCx = cx;
     const bodyCy = cy - tile * 0.035;
@@ -1965,6 +2207,110 @@ export class BoardRenderer {
       ctx.arc(bodyCx + baseSize * 0.4, bodyCy - baseSize * 0.14, baseSize * 0.065, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'bombDropper') {
+      ctx.beginPath();
+      ctx.arc(bodyCx, bodyCy + baseSize * 0.04, baseSize * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.4, stroke * 0.6);
+      ctx.beginPath();
+      ctx.moveTo(bodyCx + baseSize * 0.16, bodyCy - baseSize * 0.3);
+      ctx.quadraticCurveTo(bodyCx + baseSize * 0.32, bodyCy - baseSize * 0.5, bodyCx + baseSize * 0.12, bodyCy - baseSize * 0.58);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.sunny;
+      ctx.beginPath();
+      ctx.arc(bodyCx + baseSize * 0.12, bodyCy - baseSize * 0.6, baseSize * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'flameThrower') {
+      const half = baseSize * 0.38;
+      roundedRectPath(ctx, bodyCx - half, bodyCy - half, half * 2, half * 2, half * 0.6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.fillStyle = look.dark;
+      ctx.strokeStyle = COLORS.ink;
+      roundedRectPath(
+        ctx,
+        bodyCx + baseSize * 0.26,
+        bodyCy - baseSize * 0.11,
+        baseSize * 0.34,
+        baseSize * 0.22,
+        baseSize * 0.06,
+      );
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = COLORS.fire;
+      ctx.beginPath();
+      ctx.moveTo(bodyCx - baseSize * 0.05, bodyCy - baseSize * 0.62);
+      ctx.quadraticCurveTo(bodyCx + baseSize * 0.14, bodyCy - baseSize * 0.48, bodyCx, bodyCy - baseSize * 0.34);
+      ctx.quadraticCurveTo(bodyCx - baseSize * 0.14, bodyCy - baseSize * 0.48, bodyCx - baseSize * 0.05, bodyCy - baseSize * 0.62);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'trident') {
+      const r = baseSize * 0.42;
+      ctx.beginPath();
+      ctx.arc(bodyCx, bodyCy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = look.dark;
+      ctx.lineWidth = Math.max(1.8, stroke * 0.55);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bodyCx - r * 0.45, bodyCy - r * 0.25);
+      ctx.lineTo(bodyCx + r * 0.15, bodyCy - r * 0.25);
+      ctx.moveTo(bodyCx - r * 0.15, bodyCy);
+      ctx.moveTo(bodyCx + r * 0.15, bodyCy + r * 0.25);
+      ctx.lineTo(bodyCx - r * 0.45, bodyCy + r * 0.25);
+      ctx.moveTo(bodyCx - r * 0.15, bodyCy - r * 0.65);
+      ctx.lineTo(bodyCx - r * 0.15, bodyCy + r * 0.65);
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'cross') {
+      const r = baseSize * 0.42;
+      ctx.beginPath();
+      ctx.arc(bodyCx, bodyCy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = look.dark;
+      ctx.lineWidth = Math.max(2, stroke * 0.7);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(bodyCx, bodyCy - r * 0.62);
+      ctx.lineTo(bodyCx, bodyCy + r * 0.62);
+      ctx.moveTo(bodyCx - r * 0.62, bodyCy);
+      ctx.lineTo(bodyCx + r * 0.62, bodyCy);
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'mother') {
+      const half = baseSize * 0.44;
+      roundedRectPath(ctx, bodyCx - half, bodyCy - half, half * 2, half * 2, half * 0.7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.fillStyle = COLORS.card;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.1, stroke * 0.45);
+      const spots: ReadonlyArray<readonly [number, number]> = [
+        [-0.32, 0.22],
+        [0.3, 0.26],
+        [-0.2, -0.34],
+        [0.28, -0.3],
+      ];
+      for (const [dx, dy] of spots) {
+        ctx.beginPath();
+        ctx.arc(bodyCx + dx * baseSize, bodyCy + dy * baseSize, baseSize * 0.075, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
       ctx.restore();
     } else {
       ctx.beginPath();

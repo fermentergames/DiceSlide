@@ -20,16 +20,16 @@ import type { PuzzleDef, PuzzleDifficulty } from './types';
 const CATALOG_TEST_TIMEOUT = 120_000;
 
 describe('generated puzzle catalog', () => {
-  it('has a deterministic ten-puzzle catalog with tiered puzzles', () => {
+  it('has a deterministic twelve-puzzle catalog with tiered puzzles', () => {
     const catalog = getPuzzleCatalog();
-    expect(catalog).toHaveLength(10);
+    expect(catalog).toHaveLength(12);
     expect(getPuzzleCatalog().map((puzzle) => puzzle.id)).toEqual(catalog.map((puzzle) => puzzle.id));
     expect(generatePuzzleCandidate(7)).toEqual(generatePuzzleCandidate(7));
 
     const byDifficulty = (difficulty: PuzzleDifficulty) =>
       catalog.filter((puzzle) => puzzle.difficulty === difficulty);
     expect(byDifficulty('easy')).toHaveLength(2);
-    expect(byDifficulty('medium').length).toBeGreaterThanOrEqual(2);
+    expect(byDifficulty('medium').length).toBeGreaterThanOrEqual(4);
     expect(byDifficulty('hard').length).toBeGreaterThanOrEqual(2);
 
     for (const puzzle of catalog) {
@@ -90,16 +90,20 @@ describe('generated puzzle catalog', () => {
     CATALOG_TEST_TIMEOUT,
   );
 
-  it('requires every starting die in every winning line', () => {
-    for (const puzzle of getPuzzleCatalog()) {
-      const options = getPuzzleTierSearchOptions(puzzle.difficulty ?? 'medium');
-      const analysis = analyzePuzzle(puzzle, options);
-      expect(analysis.usesAllDice, `${puzzle.id} shortest line should use every die`).toBe(true);
-      const ignored = findIgnoredDieWin(puzzle, options);
-      expect(ignored.capped, `${puzzle.id} die-usage search should finish`).toBe(false);
-      expect(ignored.ignoredDieIndex, `${puzzle.id} should not allow skipping a die`).toBeNull();
-    }
-  });
+  it(
+    'requires every starting die in every winning line',
+    () => {
+      for (const puzzle of getPuzzleCatalog()) {
+        const options = getPuzzleTierSearchOptions(puzzle.difficulty ?? 'medium');
+        const analysis = analyzePuzzle(puzzle, options);
+        expect(analysis.usesAllDice, `${puzzle.id} shortest line should use every die`).toBe(true);
+        const ignored = findIgnoredDieWin(puzzle, options);
+        expect(ignored.capped, `${puzzle.id} die-usage search should finish`).toBe(false);
+        expect(ignored.ignoredDieIndex, `${puzzle.id} should not allow skipping a die`).toBeNull();
+      }
+    },
+    CATALOG_TEST_TIMEOUT,
+  );
 
   it('requires the mechanic promised by the puzzle theme', () => {
     const requirements: Record<string, Array<'merge' | 'move' | 'sacrifice' | 'jump' | 'longMerge' | 'coreJump'>> = {
@@ -131,6 +135,27 @@ describe('generated puzzle catalog', () => {
     const oneMerge = findWinWithinMergeLimit(puzzle!, 1, options);
     expect(oneMerge.capped).toBe(false);
     expect(oneMerge.found).toBe(false);
+  });
+
+  it('includes one void showcase puzzle and one wall showcase puzzle', () => {
+    const catalog = getPuzzleCatalog();
+    const voidPuzzle = catalog.find((puzzle) =>
+      puzzle.terrain?.some((tile) => tile.kind === 'void'),
+    );
+    const wallPuzzle = catalog.find((puzzle) =>
+      puzzle.terrain?.some((tile) => tile.kind === 'wall'),
+    );
+    expect(voidPuzzle).toBeDefined();
+    expect(wallPuzzle).toBeDefined();
+    expect(voidPuzzle?.id).not.toBe(wallPuzzle?.id);
+    if (voidPuzzle && wallPuzzle) {
+      expect(
+        createPuzzleState(voidPuzzle).terrain.some((tile) => tile.kind === 'void'),
+      ).toBe(true);
+      expect(
+        createPuzzleState(wallPuzzle).terrain.some((tile) => tile.kind === 'wall'),
+      ).toBe(true);
+    }
   });
 
   it('uses the normal enemy cast stats for every puzzle enemy', () => {

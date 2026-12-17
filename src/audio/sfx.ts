@@ -6,6 +6,8 @@ export type SfxName =
   | 'hurt'
   | 'shoot'
   | 'launch'
+  | 'flame'
+  | 'explode'
   | 'block'
   | 'hazard'
   | 'wave'
@@ -100,6 +102,14 @@ export class Sfx {
           break;
         case 'launch':
           this.tone(240, 0, 0.2, 'triangle', 0.07, 460);
+          break;
+        case 'flame':
+          this.tone(180, 0, 0.28, 'sawtooth', 0.045, 420);
+          this.tone(520, 0.02, 0.18, 'triangle', 0.035, 220);
+          break;
+        case 'explode':
+          this.tone(120, 0, 0.32, 'square', 0.06, 45);
+          this.tone(260, 0, 0.18, 'sawtooth', 0.045, 70);
           break;
         case 'block':
           this.tone(170, 0, 0.14, 'square', 0.055, 85);

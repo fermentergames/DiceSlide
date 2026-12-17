@@ -2,10 +2,11 @@ import { BALANCE, COMBAT_TUNING } from './balance';
 import {
   findDieAt,
   findEnemyAt,
+  getTridentCells,
   isAdjacent,
   isDiagonalAdjacent,
   isSamePos,
-  rayCells,
+  rayCellsUntilWall,
 } from './grid';
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
 import { getDieAbilities } from './upgrades';
@@ -89,8 +90,13 @@ export function enemyIntentThreatensPos(
       return plan.path.some((cell) => isSamePos(cell, pos));
     case 'diagonal':
       return isSamePos(plan.target, pos);
+    case 'trident':
+      return getTridentCells(enemy.pos, plan.dir).some((cell) => isSamePos(cell, pos));
+    case 'cross':
+      return isAdjacent(enemy.pos, pos);
     case 'shoot':
-    case 'launch': {
+    case 'launch':
+    case 'flame': {
       const dc = Math.sign(plan.dir.c);
       const dr = Math.sign(plan.dir.r);
       const deltaC = pos.c - enemy.pos.c;
@@ -160,7 +166,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
     const dir = pierceDirection(from, to);
     if (dir) {
       const enemies: Enemy[] = [];
-      for (const cell of rayCells(state.grid, from, dir, BALANCE.pierceLength)) {
+      for (const cell of rayCellsUntilWall(state.grid, state.terrain, from, dir, BALANCE.pierceLength)) {
         const enemy = findEnemyAt(state.enemies, cell);
         if (enemy) {
           enemies.push(enemy);
@@ -263,7 +269,7 @@ export function findAttackTargetInDirection(
     return findEnemyAt(state.enemies, target) ? target : null;
   }
   const limit = abilities.pierce ? BALANCE.pierceLength : 1;
-  for (const cell of rayCells(state.grid, from, { c: dc, r: dr }, limit)) {
+  for (const cell of rayCellsUntilWall(state.grid, state.terrain, from, { c: dc, r: dr }, limit)) {
     if (findEnemyAt(state.enemies, cell)) {
       return cell;
     }
@@ -329,7 +335,7 @@ export function findLineTarget(
   if ((dc === 0 && dr === 0) || (dc !== 0 && dr !== 0)) {
     return null;
   }
-  for (const cell of rayCells(state.grid, from, { c: dc, r: dr }, maxSteps)) {
+  for (const cell of rayCellsUntilWall(state.grid, state.terrain, from, { c: dc, r: dr }, maxSteps)) {
     if (isSamePos(cell, state.core.pos)) {
       return { pos: cell, target: 'core' };
     }

@@ -5,12 +5,22 @@ import {
   expandArena,
   findDieAt,
   findEnemyAt,
+  getBombBlastCells,
   getCellsInManhattanRadius,
   getCorePos,
+  getCrossCells,
+  getTridentCells,
   isAdjacent,
+  isBombHazardAt,
   isDiagonalAdjacent,
+  isDiagonalStepBlockedByTerrain,
   isInBounds,
   isSamePos,
+  isTerrainBlocked,
+  isVoidAt,
+  isWallAt,
+  NEIGHBOR_ORDER,
+  rayCellsUntilWall,
 } from './grid';
 import { findMergePair, getMergedLevel } from './merging';
 import { canMoveDie } from './movement';
@@ -22,6 +32,7 @@ import type {
   Enemy,
   EnemyIntentPlan,
   EnemyKind,
+  EnemyMultiHitResult,
   GameAction,
   GameEvent,
   GameState,
@@ -52,6 +63,11 @@ export function eventDamagesPlayer(event: GameEvent): boolean {
     case 'enemyShot':
     case 'projectileHit':
       return event.target !== 'wall' && event.damage > 0;
+    case 'enemyFlame':
+      return event.target !== 'wall' && event.damage > 0;
+    case 'enemyMultiAttack':
+    case 'bombExploded':
+      return event.hits.some((hit) => hit.damage > 0);
     case 'hazardTriggered':
       return event.amount > 0;
     case 'coreDamaged':
@@ -166,6 +182,66 @@ function createPoisonCloud(state: GameState, enemy: Enemy, events: GameEvent[]):
   }
   for (const pos of getCellsInManhattanRadius(state.grid, enemy.pos, radius)) {
     spawnHazard(state, 'poison', pos, BALANCE.poisonDamage, BALANCE.poisonDuration, events);
+  }
+}
+
+function handleEnemyDeathEffects(state: GameState, enemy: Enemy, events: GameEvent[]): void {
+  createPoisonCloud(state, enemy, events);
+  const stats = ENEMY_STATS[enemy.kind];
+  if (stats.deathBombFuse > 0) {
+    spawnHazard(
+      state,
+      'bomb',
+      enemy.pos,
+      stats.deathBombDamage,
+      stats.deathBombFuse,
+      events,
+    );
+  }
+  const spawnKind = stats.deathSpawnKind;
+  if (!spawnKind) {
+    return;
+  }
+  const spawned: Enemy[] = [];
+  for (const delta of NEIGHBOR_ORDER) {
+    const pos = addPos(enemy.pos, delta);
+    if (
+      !isInBounds(state.grid, pos) ||
+      isSamePos(pos, state.core.pos) ||
+      findDieAt(state.dice, pos) ||
+      findEnemyAt(state.enemies, pos) ||
+      isTerrainBlocked(state.terrain, pos) ||
+      state.projectiles.some((projectile) => isSamePos(projectile.pos, pos)) ||
+      state.hazards.some((hazard) => isSamePos(hazard.pos, pos))
+    ) {
+      continue;
+    }
+    const childStats = ENEMY_STATS[spawnKind];
+    const child: Enemy = {
+      id: state.nextId,
+      kind: spawnKind,
+      pos: { ...pos },
+      hp: childStats.hp,
+      maxHp: childStats.hp,
+      attack: childStats.attack,
+      speed: childStats.speed,
+      countdown: childStats.speed,
+      intent: null,
+    };
+    state.nextId += 1;
+    state.enemies.push(child);
+    spawned.push(child);
+    events.push({
+      type: 'enemySpawned',
+      enemyId: child.id,
+      kind: child.kind,
+      pos: { ...child.pos },
+      hp: child.hp,
+      attack: child.attack,
+    });
+  }
+  for (const child of spawned) {
+    child.intent = planEnemyIntent(state, child);
   }
 }
 
@@ -297,6 +373,7 @@ function createStateForWave(
     enemies: [],
     projectiles: [],
     hazards: [],
+    terrain: (wave.terrain ?? []).map((tile) => ({ kind: tile.kind, pos: { ...tile.pos } })),
     rack,
     actionsTaken: 0,
     waveIndex,
@@ -354,7 +431,7 @@ function applyPlayerAttack(
       if (target.enemyRemoved) {
         const removed = removeEnemyById(state, enemy.id);
         if (removed) {
-          createPoisonCloud(state, removed, events);
+          handleEnemyDeathEffects(state, removed, events);
         }
       }
     }
@@ -399,7 +476,7 @@ function applyPlayerAttack(
   if (preview.enemyRemoved) {
     const removed = removeEnemyById(state, enemy.id);
     if (removed) {
-      createPoisonCloud(state, removed, events);
+      handleEnemyDeathEffects(state, removed, events);
     }
   }
   if (preview.dieRemoved) {
@@ -468,7 +545,7 @@ function resolveEnemyAttack(
   if (enemyRemoved) {
     const removed = removeEnemyById(state, enemy.id);
     if (removed) {
-      createPoisonCloud(state, removed, events);
+      handleEnemyDeathEffects(state, removed, events);
     }
   }
 
@@ -493,6 +570,183 @@ function resolveEnemyAttack(
     safeWindow: false,
     outcome: battleOutcome(enemyRemoved, dieRemoved),
   });
+}
+
+function resolveEnemyMultiAttack(
+  state: GameState,
+  enemy: Enemy,
+  attackKind: 'trident' | 'cross',
+  dir: Pos | null,
+  cells: readonly Pos[],
+  events: GameEvent[],
+): void {
+  const enemyId = enemy.id;
+  const enemyKind = enemy.kind;
+  const enemyPos: Pos = { ...enemy.pos };
+  const enemyHpBefore = enemy.hp;
+  const hits: EnemyMultiHitResult[] = [];
+  let coreHitPos: Pos | null = null;
+  const killedDieIds: number[] = [];
+
+  for (const cell of cells) {
+    if (isSamePos(cell, state.core.pos)) {
+      const amount = enemy.attack;
+      applyCoreDamage(state, amount);
+      hits.push({
+        pos: { ...cell },
+        target: 'core',
+        dieId: null,
+        dieHpBefore: null,
+        dieHpAfter: null,
+        returnDamage: 0,
+        damage: amount,
+        coreHp: state.core.hp,
+      });
+      coreHitPos = { ...cell };
+      continue;
+    }
+    const die = findDieAt(state.dice, cell);
+    if (!die) {
+      continue;
+    }
+    const dieHpBefore = die.hp;
+    const damage = getIncomingDamage(die, enemy.attack);
+    const dieHpAfter = Math.max(0, dieHpBefore - damage);
+    die.hp = dieHpAfter;
+    hits.push({
+      pos: { ...die.pos },
+      target: 'die',
+      dieId: die.id,
+      dieHpBefore,
+      dieHpAfter,
+      returnDamage: die.level,
+      damage,
+      coreHp: null,
+    });
+    if (dieHpAfter <= 0) {
+      killedDieIds.push(die.id);
+    }
+  }
+
+  let totalReturnDamage = 0;
+  for (const hit of hits) {
+    totalReturnDamage += hit.returnDamage;
+  }
+  for (const dieId of killedDieIds) {
+    removeDieById(state, dieId);
+  }
+
+  const enemyHpAfter = Math.max(0, enemyHpBefore - totalReturnDamage);
+  enemy.hp = enemyHpAfter;
+  const enemyRemoved = enemyHpAfter <= 0;
+  if (enemyRemoved) {
+    const removed = removeEnemyById(state, enemy.id);
+    if (removed) {
+      handleEnemyDeathEffects(state, removed, events);
+    }
+  }
+
+  events.push({
+    type: 'enemyMultiAttack',
+    attackKind,
+    enemyId,
+    enemyKind,
+    enemyPos,
+    enemyHpBefore,
+    enemyHpAfter,
+    enemyRemoved,
+    dir: dir ? { ...dir } : null,
+    cells: cells.map((cell) => ({ ...cell })),
+    hits,
+  });
+
+  if (coreHitPos) {
+    events.push({
+      type: 'coreDamaged',
+      enemyId,
+      enemyPos: { ...enemyPos },
+      amount: enemy.attack,
+      hp: state.core.hp,
+    });
+    if (isCoreDefeated(state)) {
+      state.phase = 'defeat';
+      events.push({ type: 'defeat' });
+    }
+  }
+}
+
+function resolveEnemyFlame(
+  state: GameState,
+  enemy: Enemy,
+  dir: Pos,
+  events: GameEvent[],
+): void {
+  const fireCells = rayCellsUntilWall(state.grid, state.terrain, enemy.pos, dir).filter(
+    (cell) => !isVoidAt(state.terrain, cell),
+  );
+  for (const cell of fireCells) {
+    spawnHazard(state, 'fire', cell, BALANCE.fireDamage, BALANCE.fireDuration, events);
+  }
+
+  const target = findLineTarget(state, enemy.pos, dir);
+  let targetPos: Pos | null = null;
+  let targetKind: 'die' | 'core' | 'wall' = 'wall';
+  let dieId: number | null = null;
+  let dieHpBefore: number | null = null;
+  let dieHpAfter: number | null = null;
+  let damage = 0;
+  let coreHp: number | null = null;
+
+  if (target?.target === 'core') {
+    targetPos = { ...target.pos };
+    targetKind = 'core';
+    damage = enemy.attack;
+    applyCoreDamage(state, damage);
+    coreHp = state.core.hp;
+  } else if (target?.target === 'die') {
+    const die = findDieAt(state.dice, target.pos);
+    if (die) {
+      targetPos = { ...target.pos };
+      targetKind = 'die';
+      dieId = die.id;
+      dieHpBefore = die.hp;
+      damage = getIncomingDamage(die, enemy.attack);
+      die.hp = Math.max(0, die.hp - damage);
+      dieHpAfter = die.hp;
+      if (die.hp <= 0) {
+        removeDieById(state, die.id);
+      }
+    }
+  }
+
+  events.push({
+    type: 'enemyFlame',
+    enemyId: enemy.id,
+    enemyPos: { ...enemy.pos },
+    dir: { ...dir },
+    targetPos,
+    target: targetKind,
+    dieId,
+    dieHpBefore,
+    dieHpAfter,
+    damage,
+    coreHp,
+    fireCells: fireCells.map((cell) => ({ ...cell })),
+  });
+
+  if (targetKind === 'core' && targetPos) {
+    events.push({
+      type: 'coreDamaged',
+      enemyId: enemy.id,
+      enemyPos: { ...enemy.pos },
+      amount: damage,
+      hp: state.core.hp,
+    });
+    if (isCoreDefeated(state)) {
+      state.phase = 'defeat';
+      events.push({ type: 'defeat' });
+    }
+  }
 }
 
 function resolveEnemyShot(
@@ -645,11 +899,11 @@ function advanceProjectiles(state: GameState, events: GameEvent[]): void {
     for (let step = 0; step < projectile.speed; step += 1) {
       const from: Pos = { ...projectile.pos };
       const next = addPos(projectile.pos, projectile.dir);
-      if (!isInBounds(state.grid, next)) {
+      if (!isInBounds(state.grid, next) || isWallAt(state.terrain, next)) {
         events.push({
           type: 'projectileHit',
           projectileId: projectile.id,
-          pos: from,
+          pos: isInBounds(state.grid, next) ? { ...next } : from,
           target: 'wall',
           dieId: null,
           dieHpBefore: null,
@@ -703,6 +957,73 @@ function applyPoisonTicks(state: GameState, events: GameEvent[]): void {
   }
 }
 
+function explodeBomb(state: GameState, hazard: Hazard, events: GameEvent[]): void {
+  const cells = getBombBlastCells(state.grid, state.terrain, hazard.pos);
+  const hits: EnemyMultiHitResult[] = [];
+  let coreHitPos: Pos | null = null;
+
+  for (const cell of cells) {
+    if (isSamePos(cell, state.core.pos)) {
+      applyCoreDamage(state, hazard.damage);
+      hits.push({
+        pos: { ...cell },
+        target: 'core',
+        dieId: null,
+        dieHpBefore: null,
+        dieHpAfter: null,
+        returnDamage: 0,
+        damage: hazard.damage,
+        coreHp: state.core.hp,
+      });
+      coreHitPos = { ...cell };
+      continue;
+    }
+    const die = findDieAt(state.dice, cell);
+    if (!die) {
+      continue;
+    }
+    const dieHpBefore = die.hp;
+    const damage = getIncomingDamage(die, hazard.damage);
+    die.hp = Math.max(0, dieHpBefore - damage);
+    hits.push({
+      pos: { ...die.pos },
+      target: 'die',
+      dieId: die.id,
+      dieHpBefore,
+      dieHpAfter: die.hp,
+      returnDamage: 0,
+      damage,
+      coreHp: null,
+    });
+    if (die.hp <= 0) {
+      removeDieById(state, die.id);
+    }
+  }
+
+  events.push({
+    type: 'bombExploded',
+    hazardId: hazard.id,
+    pos: { ...hazard.pos },
+    cells,
+    damage: hazard.damage,
+    hits,
+  });
+
+  if (coreHitPos) {
+    events.push({
+      type: 'coreDamaged',
+      enemyId: null,
+      enemyPos: { ...coreHitPos },
+      amount: hazard.damage,
+      hp: state.core.hp,
+    });
+    if (isCoreDefeated(state)) {
+      state.phase = 'defeat';
+      events.push({ type: 'defeat' });
+    }
+  }
+}
+
 function ageHazards(state: GameState, events: GameEvent[]): void {
   const remaining: Hazard[] = [];
   for (const hazard of state.hazards) {
@@ -710,12 +1031,16 @@ function ageHazards(state: GameState, events: GameEvent[]): void {
       hazard.turnsLeft -= 1;
     }
     if (hazard.turnsLeft <= 0) {
-      events.push({
-        type: 'hazardExpired',
-        hazardId: hazard.id,
-        kind: hazard.kind,
-        pos: { ...hazard.pos },
-      });
+      if (hazard.kind === 'bomb') {
+        explodeBomb(state, hazard, events);
+      } else {
+        events.push({
+          type: 'hazardExpired',
+          hazardId: hazard.id,
+          kind: hazard.kind,
+          pos: { ...hazard.pos },
+        });
+      }
     } else {
       remaining.push(hazard);
     }
@@ -731,9 +1056,24 @@ function isEnemyPlanValid(state: GameState, enemy: Enemy, plan: EnemyIntentPlan 
     if (plan.path.length === 0) {
       return false;
     }
+    const stats = ENEMY_STATS[enemy.kind];
     let previous = enemy.pos;
     for (const cell of plan.path) {
-      if (!isInBounds(state.grid, cell) || !isAdjacent(previous, cell)) {
+      if (
+        !isInBounds(state.grid, cell) ||
+        isTerrainBlocked(state.terrain, cell) ||
+        isBombHazardAt(state, cell)
+      ) {
+        return false;
+      }
+      if (stats.diagonalMovement) {
+        if (!isDiagonalAdjacent(previous, cell)) {
+          return false;
+        }
+        if (isDiagonalStepBlockedByTerrain(state.terrain, previous, cell)) {
+          return false;
+        }
+      } else if (!isAdjacent(previous, cell)) {
         return false;
       }
       previous = cell;
@@ -742,6 +1082,19 @@ function isEnemyPlanValid(state: GameState, enemy: Enemy, plan: EnemyIntentPlan 
   }
   if (plan.kind === 'diagonal') {
     return isInBounds(state.grid, plan.target) && isDiagonalAdjacent(enemy.pos, plan.target);
+  }
+  if (plan.kind === 'cross') {
+    return true;
+  }
+  if (plan.kind === 'trident') {
+    const dc = Math.abs(plan.dir.c);
+    const dr = Math.abs(plan.dir.r);
+    if (dc + dr !== 1) {
+      return false;
+    }
+    return getTridentCells(enemy.pos, plan.dir).some(
+      (cell) => isInBounds(state.grid, cell) && !isWallAt(state.terrain, cell),
+    );
   }
   const dc = Math.abs(plan.dir.c);
   const dr = Math.abs(plan.dir.r);
@@ -782,9 +1135,17 @@ function executeEnemyMove(
   };
 
   let moved = false;
+  const diagonalMove = ENEMY_STATS[enemy.kind].diagonalMovement;
   for (const cell of path) {
     if (state.phase !== 'playing') {
       break;
+    }
+    if (isTerrainBlocked(state.terrain, cell) || isBombHazardAt(state, cell)) {
+      flushMove();
+      if (!moved) {
+        events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+      }
+      return;
     }
     if (isSamePos(cell, state.core.pos)) {
       flushMove();
@@ -798,7 +1159,7 @@ function executeEnemyMove(
     const targetDie = findDieAt(state.dice, cell);
     if (targetDie) {
       flushMove();
-      resolveEnemyAttack(state, enemy, targetDie, 'melee', events);
+      resolveEnemyAttack(state, enemy, targetDie, diagonalMove ? 'diagonal' : 'melee', events);
       return;
     }
     const blockingEnemy = findEnemyAt(state.enemies, cell);
@@ -967,6 +1328,39 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       case 'launch':
         executeEnemyLaunch(state, enemy, plan.dir, events);
         break;
+      case 'flame':
+        resolveEnemyFlame(state, enemy, plan.dir, events);
+        break;
+      case 'trident': {
+        const cells = getTridentCells(enemy.pos, plan.dir).filter(
+          (cell) => isInBounds(state.grid, cell) && !isWallAt(state.terrain, cell),
+        );
+        const hasTarget = cells.some(
+          (cell) => isSamePos(cell, state.core.pos) || findDieAt(state.dice, cell) !== undefined,
+        );
+        if (hasTarget) {
+          resolveEnemyMultiAttack(state, enemy, 'trident', plan.dir, cells, events);
+        } else {
+          events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+          keepIntent = true;
+        }
+        break;
+      }
+      case 'cross': {
+        const cells = getCrossCells(enemy.pos).filter(
+          (cell) => isInBounds(state.grid, cell) && !isWallAt(state.terrain, cell),
+        );
+        const hasTarget = cells.some(
+          (cell) => isSamePos(cell, state.core.pos) || findDieAt(state.dice, cell) !== undefined,
+        );
+        if (hasTarget) {
+          resolveEnemyMultiAttack(state, enemy, 'cross', null, cells, events);
+        } else {
+          events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+          keepIntent = true;
+        }
+        break;
+      }
       default:
         break;
     }
@@ -1210,6 +1604,7 @@ function handleDebugPlaceEnemy(state: GameState, kind: EnemyKind, pos: Pos): Red
     isSamePos(pos, state.core.pos) ||
     findDieAt(state.dice, pos) ||
     findEnemyAt(state.enemies, pos) ||
+    isTerrainBlocked(state.terrain, pos) ||
     state.projectiles.some((projectile) => isSamePos(projectile.pos, pos)) ||
     state.hazards.some((hazard) => isSamePos(hazard.pos, pos))
   ) {

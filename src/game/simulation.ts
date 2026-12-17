@@ -1,5 +1,11 @@
 import { previewPlayerAttack } from './combat';
-import { findDieAt, isDeployCell, isSamePos, manhattan, rayCells } from './grid';
+import {
+  findDieAt,
+  isDeployCell,
+  isSamePos,
+  manhattan,
+  rayCellsUntilWall,
+} from './grid';
 import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
@@ -43,6 +49,11 @@ const ENEMY_THREAT: Record<EnemyKind, number> = {
   launcher: 4,
   torch: 3,
   toxic: 3.5,
+  bombDropper: 3.5,
+  flameThrower: 4.5,
+  trident: 4,
+  cross: 4,
+  mother: 5,
 };
 
 function keyOf(pos: Pos): string {
@@ -98,7 +109,7 @@ function firstBlockInRay(
 function collectCoreThreatLines(state: GameState): Pos[][] {
   const lines: Pos[][] = [];
   for (const projectile of state.projectiles) {
-    const ray = rayCells(state.grid, projectile.pos, projectile.dir);
+    const ray = rayCellsUntilWall(state.grid, state.terrain, projectile.pos, projectile.dir);
     const blocker = firstBlockInRay(state, ray);
     if (blocker && blocker.target === 'core') {
       lines.push(ray.slice(0, blocker.index));
@@ -106,10 +117,10 @@ function collectCoreThreatLines(state: GameState): Pos[][] {
   }
   for (const enemy of state.enemies) {
     const plan = enemy.intent;
-    if (!plan || (plan.kind !== 'shoot' && plan.kind !== 'launch')) {
+    if (!plan || (plan.kind !== 'shoot' && plan.kind !== 'launch' && plan.kind !== 'flame')) {
       continue;
     }
-    const ray = rayCells(state.grid, enemy.pos, plan.dir);
+    const ray = rayCellsUntilWall(state.grid, state.terrain, enemy.pos, plan.dir);
     const blocker = firstBlockInRay(state, ray);
     if (blocker && blocker.target === 'core') {
       lines.push(ray.slice(0, blocker.index));
@@ -422,6 +433,13 @@ function countDiceLost(event: GameEvent): number {
       return event.dieRemoved ? 1 : 0;
     case 'enemyShot':
       return event.target === 'die' && event.dieHpAfter === 0 ? 1 : 0;
+    case 'enemyFlame':
+      return event.target === 'die' && event.dieHpAfter === 0 ? 1 : 0;
+    case 'enemyMultiAttack':
+    case 'bombExploded':
+      return event.hits.filter(
+        (hit) => hit.target === 'die' && hit.dieHpAfter !== null && hit.dieHpAfter <= 0,
+      ).length;
     case 'projectileHit':
       return event.target === 'die' && event.dieHpAfter === 0 ? 1 : 0;
     case 'hazardTriggered':

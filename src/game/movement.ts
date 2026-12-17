@@ -1,5 +1,15 @@
 import { BALANCE } from './balance';
-import { NEIGHBOR_ORDER, findDieAt, findEnemyAt, isAdjacent, isInBounds, isSamePos, keyOf } from './grid';
+import {
+  NEIGHBOR_ORDER,
+  findDieAt,
+  findEnemyAt,
+  isAdjacent,
+  isBombHazardAt,
+  isInBounds,
+  isSamePos,
+  isTerrainBlocked,
+  keyOf,
+} from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
 import { getDieAbilities } from './upgrades';
 
@@ -31,6 +41,8 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
     isSamePos(to, state.core.pos) ||
     findDieAt(state.dice, to) ||
     findEnemyAt(state.enemies, to) ||
+    isTerrainBlocked(state.terrain, to) ||
+    isBombHazardAt(state, to) ||
     hasProjectileAt(state, to)
   ) {
     return false;
@@ -45,6 +57,9 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   }
   const abilities = getDieAbilities(die.level);
   const mid = { c: from.c + Math.sign(dc), r: from.r + Math.sign(dr) };
+  if (isTerrainBlocked(state.terrain, mid) || isBombHazardAt(state, mid)) {
+    return false;
+  }
   if (findDieAt(state.dice, mid) || isSamePos(mid, state.core.pos)) {
     return abilities.jump;
   }

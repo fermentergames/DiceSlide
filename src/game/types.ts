@@ -27,15 +27,32 @@ export type EnemyKind =
   | 'gunner'
   | 'launcher'
   | 'torch'
-  | 'toxic';
+  | 'toxic'
+  | 'bombDropper'
+  | 'flameThrower'
+  | 'trident'
+  | 'cross'
+  | 'mother';
 
-export type EnemyBehavior = 'walker' | 'striker' | 'gunner' | 'launcher' | 'torch' | 'toxic';
+export type EnemyBehavior =
+  | 'walker'
+  | 'striker'
+  | 'gunner'
+  | 'launcher'
+  | 'torch'
+  | 'toxic'
+  | 'flamer'
+  | 'trident'
+  | 'cross';
 
 export type EnemyIntentPlan =
   | { kind: 'move'; path: Pos[] }
   | { kind: 'diagonal'; target: Pos }
   | { kind: 'shoot'; dir: Pos }
-  | { kind: 'launch'; dir: Pos };
+  | { kind: 'launch'; dir: Pos }
+  | { kind: 'flame'; dir: Pos }
+  | { kind: 'trident'; dir: Pos }
+  | { kind: 'cross' };
 
 export interface Enemy {
   id: number;
@@ -60,7 +77,14 @@ export interface Projectile {
   speed: number;
 }
 
-export type HazardKind = 'fire' | 'poison';
+export type HazardKind = 'fire' | 'poison' | 'bomb';
+
+export type TerrainKind = 'void' | 'wall';
+
+export interface TerrainTile {
+  pos: Pos;
+  kind: TerrainKind;
+}
 
 export interface Hazard {
   id: number;
@@ -100,6 +124,7 @@ export interface WaveDef {
   grid: GridPresetName;
   expandAfterClear: boolean;
   spawns: WaveSpawnDef[];
+  terrain?: TerrainTile[];
   isBoss?: boolean;
   twist?: string | null;
 }
@@ -132,6 +157,7 @@ export interface PuzzleDef {
   difficulty?: PuzzleDifficulty;
   dice: PuzzleDieDef[];
   enemies: PuzzleEnemyDef[];
+  terrain?: TerrainTile[];
   /** Fixed starting rack values; puzzle racks do not refill. */
   rack?: Array<number | null>;
 }
@@ -146,6 +172,7 @@ export interface GameState {
   enemies: Enemy[];
   projectiles: Projectile[];
   hazards: Hazard[];
+  terrain: TerrainTile[];
   rack: RackSlot[];
   actionsTaken: number;
   waveIndex: number;
@@ -172,6 +199,17 @@ export type GameAction =
 export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie' | 'bothSurvive';
 
 export type AttackKind = 'melee' | 'diagonal' | 'pierce';
+
+export interface EnemyMultiHitResult {
+  pos: Pos;
+  target: 'die' | 'core';
+  dieId: number | null;
+  dieHpBefore: number | null;
+  dieHpAfter: number | null;
+  returnDamage: number;
+  damage: number;
+  coreHp: number | null;
+}
 
 export interface PierceTargetResult {
   enemyId: number;
@@ -215,6 +253,41 @@ export type GameEvent =
       speed: number;
     }
   | { type: 'enemyWaited'; enemyId: number; pos: Pos }
+  | {
+      type: 'enemyMultiAttack';
+      attackKind: 'trident' | 'cross';
+      enemyId: number;
+      enemyKind: EnemyKind;
+      enemyPos: Pos;
+      enemyHpBefore: number;
+      enemyHpAfter: number;
+      enemyRemoved: boolean;
+      dir: Pos | null;
+      cells: Pos[];
+      hits: EnemyMultiHitResult[];
+    }
+  | {
+      type: 'enemyFlame';
+      enemyId: number;
+      enemyPos: Pos;
+      dir: Pos;
+      targetPos: Pos | null;
+      target: 'die' | 'core' | 'wall';
+      dieId: number | null;
+      dieHpBefore: number | null;
+      dieHpAfter: number | null;
+      damage: number;
+      coreHp: number | null;
+      fireCells: Pos[];
+    }
+  | {
+      type: 'bombExploded';
+      hazardId: number;
+      pos: Pos;
+      cells: Pos[];
+      damage: number;
+      hits: EnemyMultiHitResult[];
+    }
   | {
       type: 'battle';
       attacker: 'enemy' | 'die';

@@ -34,11 +34,16 @@ const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
   runner: { icon: '🏃', gimmickIcon: '🏁', gimmick: 'Rushes the Core' },
   brute: { icon: '💪', gimmickIcon: '🏹', gimmick: 'Hunts; heavy hitter' },
   dasher: { icon: '💨', gimmickIcon: '⏩', gimmick: 'Moves 2 cells' },
-  striker: { icon: '🗡️', gimmickIcon: '↗', gimmick: 'Diagonal attack' },
+  striker: { icon: '🗡️', gimmickIcon: '↗', gimmick: 'Moves & attacks diagonally' },
   gunner: { icon: '🎯', gimmickIcon: '➡️', gimmick: 'Line shot' },
   launcher: { icon: '💣', gimmickIcon: '🚀', gimmick: 'Block the projectile' },
   torch: { icon: '🔥', gimmickIcon: '🔥', gimmick: 'Leaves fire' },
   toxic: { icon: '☠️', gimmickIcon: '☠️', gimmick: 'Poison cloud on death' },
+  bombDropper: { icon: '🧨', gimmickIcon: '💥', gimmick: 'Drops a timed bomb on death' },
+  flameThrower: { icon: '🔥', gimmickIcon: '🔥', gimmick: 'Lights its whole lane on fire' },
+  trident: { icon: '🔱', gimmickIcon: '🔱', gimmick: 'Hits 3 cells ahead' },
+  cross: { icon: '✚', gimmickIcon: '✚', gimmick: 'Hits all 4 adjacent cells' },
+  mother: { icon: '🐣', gimmickIcon: '🥚', gimmick: 'Spawns Runners on death' },
 };
 
 export function getEnemyIcon(kind: EnemyKind): string {

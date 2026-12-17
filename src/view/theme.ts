@@ -25,6 +25,13 @@ export const COLORS = {
   poisonSoft: '#D6F0D8',
   projectile: '#FFB703',
   projectileDark: '#B87400',
+  bomb: '#FF5C5C',
+  bombSoft: '#FFD6D6',
+  bombBody: '#3B4252',
+  void: '#C5D3DF',
+  voidDark: '#8FA4BC',
+  wall: '#9A8C7A',
+  wallDark: '#6E6253',
   white: '#FFFFFF',
 } as const;
 
@@ -38,6 +45,11 @@ export const ENEMY_LOOKS = {
   launcher: { fill: '#FFA45C', dark: '#C9702C' },
   torch: { fill: '#FF6F59', dark: '#C23F2B' },
   toxic: { fill: '#9BD770', dark: '#5FA23B' },
+  bombDropper: { fill: '#FF9E6E', dark: '#B85C33' },
+  flameThrower: { fill: '#FF7B54', dark: '#C24A2C' },
+  trident: { fill: '#79C7E8', dark: '#3E8FB8' },
+  cross: { fill: '#E0A3F5', dark: '#A65DC1' },
+  mother: { fill: '#D7A8FF', dark: '#8B5AC2' },
 } as const;
 
 export const FONT = "'Fredoka Variable', 'Fredoka', 'Arial Rounded MT Bold', 'Segoe UI', system-ui, sans-serif";
