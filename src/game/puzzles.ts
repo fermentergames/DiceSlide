@@ -964,19 +964,18 @@ const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
   {
     difficulty: 'medium',
     title: 'Puzzle 7 · Leapfrog',
-    note: 'Jump required',
+    note: 'Jump the 2 over the 1',
     puzzle: {
-      grid: { cols: 4, rows: 4 },
-      corePos: { c: 0, r: 1 },
+      grid: { cols: 4, rows: 3 },
+      corePos: { c: 1, r: 1 },
       coreHp: 1,
       dice: [
-        { pos: { c: 3, r: 0 }, level: 2 },
-        { pos: { c: 3, r: 2 }, level: 1 },
-        { pos: { c: 2, r: 2 }, level: 1 },
+        { pos: { c: 0, r: 2 }, level: 2 },
+        { pos: { c: 1, r: 2 }, level: 1 },
       ],
       enemies: [
-        { kind: 'grunt', pos: { c: 1, r: 1 }, countdown: 2 },
-        { kind: 'runner', pos: { c: 0, r: 3 }, countdown: 2 },
+        { kind: 'grunt', pos: { c: 2, r: 0 }, countdown: 2 },
+        { kind: 'runner', pos: { c: 3, r: 1 }, countdown: 1 },
       ],
       rack: [null, null, null],
     },

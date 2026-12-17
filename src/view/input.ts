@@ -53,7 +53,7 @@ export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | nu
     }
     const isMerge = drag.mergeTargets.some((mergeTarget) => isSamePos(mergeTarget, target));
     if (isMerge) {
-      let movementReach = 0;
+      let closerMoveReach = 0;
       let hasCloserMove = false;
       const targetDirC = dc / distance;
       const targetDirR = dr / distance;
@@ -68,17 +68,20 @@ export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | nu
         if (sameDirection < 0.999) {
           continue;
         }
-        movementReach = Math.max(movementReach, moveDistance);
         if (moveDistance < distance - 1e-6) {
           hasCloserMove = true;
+          closerMoveReach = Math.max(closerMoveReach, moveDistance);
         }
       }
-      if (hasCloserMove && magnitude <= movementReach * slot + 0.5) {
+      if (hasCloserMove && magnitude <= closerMoveReach * slot + 0.5) {
         continue;
       }
     }
     const distanceError = Math.abs(targetMagnitude - magnitude) / slot;
-    const score = alignment * 2 - distanceError * 0.35 + (isMerge ? 1.5 : 0);
+    // Prefer a merge over a farther move (jump landing/stride) only while the
+    // drag has not passed the merge cell; past it, distance picks the landing.
+    const mergeBias = isMerge && magnitude <= targetMagnitude + 0.5 * slot ? 1.5 : 0;
+    const score = alignment * 2 - distanceError * 0.35 + mergeBias;
     if (best === null || score > bestScore) {
       bestScore = score;
       best = target;

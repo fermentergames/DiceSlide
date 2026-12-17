@@ -78,4 +78,20 @@ describe('drag hover target resolution', () => {
       r: 0,
     });
   });
+
+  it('jumps over an equal die when the drag reaches the landing beyond it', () => {
+    const drag = makeDrag({
+      from: { c: 0, r: 0 },
+      mergeTargets: [{ c: 1, r: 0 }],
+      moveTargets: [{ c: 2, r: 0 }],
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 0.6 }, SLOT)).toEqual({
+      c: 1,
+      r: 0,
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 2 }, SLOT)).toEqual({
+      c: 2,
+      r: 0,
+    });
+  });
 });
