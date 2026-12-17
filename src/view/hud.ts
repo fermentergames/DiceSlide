@@ -5,6 +5,7 @@ import { TIER_UNLOCKS } from '../game/upgrades';
 
 export interface HudCallbacks {
   onWait: () => void;
+  onUndo: () => void;
 }
 
 type ButtonVariant = 'primary' | 'secondary' | 'coral' | 'mint';
@@ -77,6 +78,7 @@ export class Hud {
   private readonly callbacks: HudCallbacks;
 
   private readonly waitBtn: HTMLButtonElement;
+  private readonly undoBtn: HTMLButtonElement;
   private readonly hpFill: HTMLElement;
   private readonly hpValue: HTMLElement;
   private readonly modeLabel: HTMLElement;
@@ -91,6 +93,7 @@ export class Hud {
 
   private state: GameState | null = null;
   private busy = false;
+  private undoAvailable = false;
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
   private modalDismissible = false;
 
@@ -98,6 +101,7 @@ export class Hud {
     this.callbacks = callbacks;
 
     this.waitBtn = getById<HTMLButtonElement>('wait-btn');
+    this.undoBtn = getById<HTMLButtonElement>('undo-btn');
     this.hpFill = getById('hp-fill');
     this.hpValue = getById('hp-value');
     this.modeLabel = getById('mode-label');
@@ -111,6 +115,11 @@ export class Hud {
     this.modalActions = getById('modal-actions');
 
     this.waitBtn.addEventListener('click', () => this.callbacks.onWait());
+    this.undoBtn.addEventListener('click', () => {
+      if (!this.undoBtn.disabled) {
+        this.callbacks.onUndo();
+      }
+    });
 
     this.modal.addEventListener('click', (event) => {
       if (event.target === this.modal && this.modalDismissible) {
@@ -124,9 +133,10 @@ export class Hud {
     });
   }
 
-  update(state: GameState, busy = false): void {
+  update(state: GameState, busy = false, undoAvailable = false): void {
     this.state = state;
     this.busy = busy;
+    this.undoAvailable = undoAvailable;
     this.render();
   }
 
@@ -147,6 +157,10 @@ export class Hud {
     const playing = state.phase === 'playing';
     const rack = getRackAvailability(state);
     this.waitBtn.disabled = !playing || this.busy;
+    this.undoBtn.disabled = !this.undoAvailable;
+    const undoLabel = this.undoAvailable ? 'Undo last turn' : 'Nothing to undo';
+    this.undoBtn.setAttribute('aria-label', undoLabel);
+    this.undoBtn.title = this.undoAvailable ? `${undoLabel} (Ctrl+Z / Cmd+Z)` : undoLabel;
 
     if (!playing) {
       if (state.puzzleId !== null) {
@@ -309,6 +323,7 @@ export class Hud {
       ruleItem('Stats:', 'a die\'s level is both its attack and maximum HP. Damage dims its pips but never lowers its attack. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),
       ruleItem('Attack timing:', 'attacking an enemy whose counter is 2+ is safe: it is not acting this turn, so it deals no return damage. Attacking a pulsing-1 enemy is safe if your die stands outside its marked attack path or lane; if your die is in that direction, it counterattacks at full attack and still acts this turn if it survives.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters and rack fill progress tick down each turn; at 0 the enemy acts. Multi-turn enemies start with staggered counters, so some act sooner than others. Arrows, rays, lanes, and red danger tiles preview what happens after your next turn.'),
+      ruleItem('Undo:', 'press Undo beside Wait or Ctrl/Cmd+Z to rewind the last full turn — your action and the enemy response, including rack progress and RNG. Up to 100 turns are kept per run, and history clears when you restart or switch modes. Undo also cancels a turn that is still resolving, and is available after a puzzle failure, victory, or defeat.'),
       ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death.'),
       ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Bombs explode after 3 turns in a radius-2 cross; their blast is shown with red diagonal danger stripes. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Terrain:', 'void tiles cannot be moved or placed on, but projectiles, shots, flame, pierce, and bomb blasts pass over them. Walls cannot be moved or placed on and also stop projectiles, shots, flame, pierce, and bomb blast arms.'),
@@ -329,7 +344,13 @@ export class Hud {
   showRestartConfirm(onConfirm: () => void): void {
     this.showModal({
       title: 'Restart run?',
-      body: [makeEl('p', undefined, 'This restarts the current run from its starting conditions.')],
+      body: [
+        makeEl(
+          'p',
+          undefined,
+          'This restarts the current run from its starting conditions and clears undo history.',
+        ),
+      ],
       actions: [
         { label: 'Keep playing', variant: 'secondary', onClick: () => {} },
         { label: 'Restart', variant: 'coral', onClick: onConfirm },
@@ -338,7 +359,12 @@ export class Hud {
     });
   }
 
-  showEnd(state: GameState, onPlayAgain: () => void, onOpenModes?: () => void): void {
+  showEnd(
+    state: GameState,
+    onPlayAgain: () => void,
+    onOpenModes?: () => void,
+    onUndo?: () => void,
+  ): void {
     const puzzle = state.puzzleId !== null;
     const victory = state.phase === 'victory';
     const title = puzzle
@@ -387,6 +413,9 @@ export class Hud {
     const actions: ModalButton[] = [];
     if (puzzle && onOpenModes) {
       actions.push({ label: 'Puzzle list', variant: 'secondary', onClick: onOpenModes });
+    }
+    if (onUndo) {
+      actions.push({ label: 'Undo last turn', variant: 'secondary', onClick: onUndo });
     }
     actions.push({
       label: puzzle ? (victory ? 'Replay puzzle' : 'Retry puzzle') : 'Play again',

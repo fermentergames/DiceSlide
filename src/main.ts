@@ -1,11 +1,12 @@
 import '@fontsource-variable/fredoka/index.css';
 import './styles.css';
-import { Sfx } from './audio/sfx';
+import { Sfx, type SfxName } from './audio/sfx';
 import { ENEMY_STATS } from './game/balance';
 import { findAttackTargetInDirection, previewPlayerAttack } from './game/combat';
 import { findDieAt, findEnemyAt, isSamePos } from './game/grid';
 import { canMoveDie, findMoveTargetInDirection } from './game/movement';
 import { findMergePair, findMergeTargetInDirection } from './game/merging';
+import { UndoHistory } from './game/history';
 import { createPuzzleState, getPuzzleById, getPuzzleCatalog } from './game/puzzles';
 import {
   actionEndsTurn,
@@ -17,6 +18,10 @@ import {
 import { isValidPlacementCell } from './game/supply';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
+import {
+  combatPresentationDurationMs,
+  getEnemyBattleEventTimings,
+} from './view/combatPresentation';
 import { DebugPanel } from './view/debugPanel';
 import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
@@ -35,7 +40,15 @@ function randomSeed(): number {
   return (Math.floor(Math.random() * 0xffffffff) ^ (Date.now() & 0xffffffff)) >>> 0;
 }
 
-function animationLockMs(events: GameEvent[]): number {
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function baseAnimationLockMs(events: GameEvent[]): number {
   if (events.length === 0) {
     return 140;
   }
@@ -92,6 +105,28 @@ function animationLockMs(events: GameEvent[]): number {
   return 160;
 }
 
+function combatLockMs(events: GameEvent[]): number {
+  if (prefersReducedMotion()) {
+    return 0;
+  }
+  const combatMs = combatPresentationDurationMs(events);
+  if (combatMs <= 0) {
+    return 0;
+  }
+  const deferred = events.some((event) => event.type === 'arenaExpanded')
+    ? ARENA_EXPAND_ANIM_MS
+    : events.some((event) => event.type === 'victory' || event.type === 'defeat')
+      ? 560
+      : events.some((event) => event.type === 'waveSpawned')
+        ? 320
+        : 0;
+  return combatMs + deferred;
+}
+
+function animationLockMs(events: GameEvent[]): number {
+  return Math.max(baseAnimationLockMs(events), combatLockMs(events));
+}
+
 /** Pause after the player action finishes animating so the enemy response reads as a separate beat. */
 const PLAYER_SETTLE_MS = 180;
 
@@ -99,6 +134,30 @@ const canvas = getEl<HTMLCanvasElement>('board');
 const renderer = new BoardRenderer(canvas);
 const sfx = new Sfx();
 const tooltip = new Tooltip();
+const pendingScheduledActions = new Set<ReturnType<typeof setTimeout>>();
+
+function scheduleAfter(delayMs: number, action: () => void): void {
+  if (delayMs <= 0) {
+    action();
+    return;
+  }
+  const timer = setTimeout(() => {
+    pendingScheduledActions.delete(timer);
+    action();
+  }, delayMs);
+  pendingScheduledActions.add(timer);
+}
+
+function scheduleSfx(delayMs: number, name: SfxName): void {
+  scheduleAfter(delayMs, () => sfx.play(name));
+}
+
+function clearScheduledActions(): void {
+  for (const timer of pendingScheduledActions) {
+    clearTimeout(timer);
+  }
+  pendingScheduledActions.clear();
+}
 
 function labKindFromQuery(): EnemyKind | null {
   if (!import.meta.env.DEV) {
@@ -165,13 +224,15 @@ let debugPanel: DebugPanel | null = null;
 let debugArmed: EnemyKind | null = null;
 let rackUi: RackUi | null = null;
 let selectedRackSlot: number | null = null;
+const undoHistory = new UndoHistory();
 
 const hud = new Hud({
   onWait: () => handleWait(),
+  onUndo: () => handleUndo(),
 });
 
 function updateUi(uiBusy: boolean): void {
-  hud.update(state, uiBusy);
+  hud.update(state, uiBusy, undoHistory.canUndo);
   rackUi?.update(state, uiBusy);
 }
 
@@ -214,13 +275,39 @@ function handleWait(): void {
   dispatchAction({ type: 'wait' });
 }
 
-function startNewRun(seed?: number): void {
+function cancelPendingTurn(): void {
   busyToken += 1;
   if (busyTimer !== null) {
     clearTimeout(busyTimer);
     busyTimer = null;
   }
+  clearScheduledActions();
   busy = false;
+}
+
+function handleUndo(): void {
+  const previous = undoHistory.undo();
+  if (!previous) {
+    return;
+  }
+  cancelPendingTurn();
+  input?.clearSelection();
+  clearRackSelection();
+  tooltip.hide();
+  hud.hideModal();
+  state = previous;
+  renderer.reset();
+  debugArmed = null;
+  debugPanel?.setSelected(null);
+  syncDebugUi(state.debugMode);
+  sfx.unlock();
+  sfx.play('ui');
+  updateUi(false);
+}
+
+function startNewRun(seed?: number): void {
+  cancelPendingTurn();
+  undoHistory.clear();
   state = createRunState(seed);
   renderer.reset();
   input?.clearSelection();
@@ -274,10 +361,20 @@ function handleEvents(events: GameEvent[]): void {
   const victory = events.some((event) => event.type === 'victory');
   const defeat = events.some((event) => event.type === 'defeat');
 
+  const combatMs = prefersReducedMotion() ? 0 : combatPresentationDurationMs(events);
+  const battleTimings = prefersReducedMotion() ? [] : getEnemyBattleEventTimings(events);
+  const battleTimingByIndex = new Map(
+    battleTimings.map((timing) => [timing.eventIndex, timing]),
+  );
+
   let playedHazard = false;
   let playedBlock = false;
   let playedHazardHit = false;
-  for (const event of events) {
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+    const event = events[eventIndex];
+    if (!event) {
+      continue;
+    }
     switch (event.type) {
       case 'rackSlotFilled':
         sfx.play('ui');
@@ -291,7 +388,18 @@ function handleEvents(events: GameEvent[]): void {
       case 'dieMoved':
         sfx.play('move');
         break;
-      case 'battle':
+      case 'battle': {
+        const timing = battleTimingByIndex.get(eventIndex);
+        if (!timing) {
+          sfx.play('hit');
+          break;
+        }
+        scheduleSfx(timing.impactMs, 'hit');
+        if (timing.enemyDeathMs !== null) {
+          scheduleSfx(timing.enemyDeathMs, 'explode');
+        }
+        break;
+      }
       case 'pierce':
       case 'enemyMultiAttack':
         sfx.play('hit');
@@ -337,22 +445,26 @@ function handleEvents(events: GameEvent[]): void {
   if (waveSpawned) {
     const label = waveSpawned.label ?? `Wave ${waveSpawned.waveIndex + 1}`;
     const boss = waveSpawned.isBoss === true;
-    if (expanded) {
-      sfx.play('expand');
-      hud.showBanner(`Board grows! ${label}`, 'expand');
-    } else {
-      sfx.play('wave');
-      hud.showBanner(label, boss ? 'danger' : 'wave');
-    }
+    scheduleAfter(combatMs, () => {
+      if (expanded) {
+        sfx.play('expand');
+        hud.showBanner(`Board grows! ${label}`, 'expand');
+      } else {
+        sfx.play('wave');
+        hud.showBanner(label, boss ? 'danger' : 'wave');
+      }
+    });
   } else if (expanded) {
-    sfx.play('expand');
-    hud.showBanner('The board grows!', 'expand');
+    scheduleAfter(combatMs, () => {
+      sfx.play('expand');
+      hud.showBanner('The board grows!', 'expand');
+    });
   }
 
   if (victory) {
-    sfx.play('win');
+    scheduleSfx(combatMs, 'win');
   } else if (defeat) {
-    sfx.play('lose');
+    scheduleSfx(combatMs, 'lose');
   }
 }
 
@@ -364,7 +476,12 @@ function finishBusy(token: number): void {
   busyTimer = null;
   updateUi(false);
   if (state.phase !== 'playing') {
-    hud.showEnd(state, () => startNewRun(), () => openModeMenu());
+    hud.showEnd(
+      state,
+      () => startNewRun(),
+      () => openModeMenu(),
+      undoHistory.canUndo ? () => handleUndo() : undefined,
+    );
   }
 }
 
@@ -451,7 +568,11 @@ function dispatchAction(action: GameAction): void {
   if (!result.changed) {
     return;
   }
-  if (!actionEndsTurn(action)) {
+  const endsTurn = actionEndsTurn(action);
+  if (endsTurn) {
+    undoHistory.push(prev);
+  }
+  if (!endsTurn) {
     applyResult(prev, result, isDebugAction(action));
     return;
   }
@@ -632,6 +753,30 @@ input = new BoardInput(canvas, renderer, {
 });
 
 document.addEventListener('pointerdown', () => sfx.unlock(), { passive: true });
+
+window.addEventListener('keydown', (event) => {
+  if (
+    !(event.ctrlKey || event.metaKey) ||
+    event.shiftKey ||
+    event.altKey ||
+    event.repeat ||
+    event.key.toLowerCase() !== 'z'
+  ) {
+    return;
+  }
+  const target = event.target;
+  if (
+    target instanceof HTMLElement &&
+    (target.isContentEditable ||
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement)
+  ) {
+    return;
+  }
+  event.preventDefault();
+  handleUndo();
+});
 
 getEl<HTMLButtonElement>('debug-btn').addEventListener('click', () => {
   sfx.unlock();

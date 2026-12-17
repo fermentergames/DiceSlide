@@ -115,9 +115,21 @@
 
       <footer class="controls controls-rack">
         <section id="dice-rack" class="dice-rack" aria-label="Dice rack"></section>
-        <button id="wait-btn" class="btn btn-secondary" type="button">
-          <span class="btn-main">Wait</span>
-        </button>
+        <div class="action-buttons">
+          <button
+            id="undo-btn"
+            class="btn btn-secondary"
+            type="button"
+            aria-label="Nothing to undo"
+            title="Nothing to undo"
+            disabled
+          >
+            <span class="btn-main">Undo</span>
+          </button>
+          <button id="wait-btn" class="btn btn-secondary" type="button">
+            <span class="btn-main">Wait</span>
+          </button>
+        </div>
       </footer>
 
       <p class="tip" id="tip">

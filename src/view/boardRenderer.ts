@@ -25,6 +25,16 @@ import type {
   Pos,
   TerrainKind,
 } from '../game/types';
+import {
+  buildEnemyBattleBeats,
+  COMBAT_ENEMY_DEATH_MS,
+  COMBAT_IMPACT_HOLD_MS,
+  COMBAT_LUNGE_MS,
+  COMBAT_RETURN_MS,
+  type EnemyBattleBeat,
+  type EnemyBattleDie,
+  type EnemyBattleEnemy,
+} from './combatPresentation';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
 import {
   clamp01,
@@ -131,6 +141,52 @@ interface AttackBump {
   to: Pos;
   start: number;
   duration: number;
+}
+
+type ActiveEnemyBattleBeat = EnemyBattleBeat & {
+  startAt: number;
+  lungeEndAt: number;
+  holdEndAt: number;
+  returnEndAt: number;
+  endAt: number;
+};
+
+type EffectPoint =
+  | { kind: 'pos'; pos: Pos }
+  | { kind: 'midpoint'; a: Pos; b: Pos };
+
+type ScheduledEffect =
+  | {
+      at: number;
+      kind: 'particles';
+      origin: EffectPoint;
+      count: number;
+      palette: readonly string[];
+    }
+  | {
+      at: number;
+      kind: 'floater';
+      pos: Pos;
+      text: string;
+      color: string;
+      sizeFactor: number;
+      liftFactor: number;
+    };
+
+interface StagedEnemyVisual {
+  center: { x: number; y: number };
+  hp: number;
+  scale: number;
+  alpha: number;
+  enemy: EnemyBattleEnemy;
+}
+
+interface StagedDieVisual {
+  center: { x: number; y: number };
+  hp: number;
+  scale: number;
+  alpha: number;
+  die: EnemyBattleDie;
 }
 
 export interface DragVisual {
@@ -316,6 +372,44 @@ function cellCenter(pos: Pos, layout: Layout): { x: number; y: number } {
   };
 }
 
+function lerpPoint(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  t: number,
+): { x: number; y: number } {
+  return { x: lerp(from.x, to.x, t), y: lerp(from.y, to.y, t) };
+}
+
+function easeInOutCubic(t: number): number {
+  const c = clamp01(t);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+}
+
+function contactPoints(
+  enemyPos: Pos,
+  diePos: Pos,
+  layout: Layout,
+): { enemy: { x: number; y: number }; die: { x: number; y: number }; midpoint: { x: number; y: number } } {
+  const enemyCenter = cellCenter(enemyPos, layout);
+  const dieCenter = cellCenter(diePos, layout);
+  const midpoint = {
+    x: (enemyCenter.x + dieCenter.x) / 2,
+    y: (enemyCenter.y + dieCenter.y) / 2,
+  };
+  const dx = dieCenter.x - enemyCenter.x;
+  const dy = dieCenter.y - enemyCenter.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const ux = dx / length;
+  const uy = dy / length;
+  // Offset both tokens from the exact midpoint so their bodies clash without completely hiding each other.
+  const offset = layout.slot * 0.24;
+  return {
+    midpoint,
+    enemy: { x: midpoint.x - ux * offset, y: midpoint.y - uy * offset },
+    die: { x: midpoint.x + ux * offset, y: midpoint.y + uy * offset },
+  };
+}
+
 function tileBox(pos: Pos, layout: Layout): { x: number; y: number; size: number } {
   const size = layout.slot - layout.gap;
   return {
@@ -347,6 +441,10 @@ export class BoardRenderer {
   private prevValues = new Map<string, number>();
   private ghosts: Ghost[] = [];
   private battleBumps: AttackBump[] = [];
+  private enemyBattleBeats: ActiveEnemyBattleBeat[] = [];
+  private scheduledEffects: ScheduledEffect[] = [];
+  private holdState: GameState | null = null;
+  private holdUntil = 0;
   private particles: Particle[] = [];
   private floaters: Floater[] = [];
   private shots: ShotEffect[] = [];
@@ -410,6 +508,10 @@ export class BoardRenderer {
     this.prevValues.clear();
     this.ghosts = [];
     this.battleBumps = [];
+    this.enemyBattleBeats = [];
+    this.scheduledEffects = [];
+    this.holdState = null;
+    this.holdUntil = 0;
     this.particles = [];
     this.floaters = [];
     this.shots = [];
@@ -479,6 +581,10 @@ export class BoardRenderer {
     this.pulseDice.clear();
     this.ghosts = [];
     this.battleBumps = [];
+    this.enemyBattleBeats = [];
+    this.scheduledEffects = [];
+    this.holdState = null;
+    this.holdUntil = 0;
     this.particles = [];
     this.floaters = [];
     this.shots = [];
@@ -514,12 +620,34 @@ export class BoardRenderer {
       enemies: prevEnemies,
     };
 
+    const rawBeats = this.reducedMotion ? [] : buildEnemyBattleBeats(prev, events);
+    this.enemyBattleBeats = rawBeats.map((beat) => ({
+      ...beat,
+      startAt: now + beat.startMs,
+      lungeEndAt: now + beat.lungeEndMs,
+      holdEndAt: now + beat.holdEndMs,
+      returnEndAt: now + beat.returnEndMs,
+      endAt: now + beat.endMs,
+    }));
+    const beatByEventIndex = new Map(
+      this.enemyBattleBeats.map((beat) => [beat.eventIndex, beat]),
+    );
+    const stagedDieIds = new Set(this.enemyBattleBeats.map((beat) => beat.die.id));
+    const stagedEnemyIds = new Set(this.enemyBattleBeats.map((beat) => beat.enemy.id));
+    if (
+      this.enemyBattleBeats.length > 0 &&
+      events.some((event) => event.type === 'waveSpawned' || event.type === 'arenaExpanded')
+    ) {
+      this.holdState = prev;
+      this.holdUntil = Math.max(...this.enemyBattleBeats.map((beat) => beat.endAt));
+    }
+
     const nextDiceIds = new Set(next.dice.map((die) => die.id));
     const nextEnemyIds = new Set(next.enemies.map((enemy) => enemy.id));
     const ghostDuration = this.reducedMotion ? 1 : 220;
 
     for (const die of prev.dice) {
-      if (nextDiceIds.has(die.id)) {
+      if (nextDiceIds.has(die.id) || stagedDieIds.has(die.id)) {
         continue;
       }
       const merged = events.find(
@@ -538,7 +666,7 @@ export class BoardRenderer {
       });
     }
     for (const enemy of prev.enemies) {
-      if (nextEnemyIds.has(enemy.id)) {
+      if (nextEnemyIds.has(enemy.id) || stagedEnemyIds.has(enemy.id)) {
         continue;
       }
       const coreHit = events.find(
@@ -567,19 +695,14 @@ export class BoardRenderer {
       sizeFactor = 0.32,
       liftFactor = 0.18,
     ): void => {
-      const center = cellCenter(pos, layout);
-      this.floaters.push({
-        text,
-        x: center.x,
-        y: center.y - layout.slot * liftFactor,
-        start: now,
-        duration: 1550,
-        color,
-        size: Math.max(13, layout.slot * sizeFactor),
-      });
+      this.pushFloater(pos, text, color, sizeFactor, liftFactor, now, layout);
     };
 
-    for (const event of events) {
+    for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+      const event = events[eventIndex];
+      if (!event) {
+        continue;
+      }
       switch (event.type) {
         case 'diceMerged':
           this.pulseDice.add(event.survivorId);
@@ -591,6 +714,11 @@ export class BoardRenderer {
           ], now);
           break;
         case 'battle': {
+          const beat = beatByEventIndex.get(eventIndex);
+          if (beat) {
+            this.scheduleEnemyBattleEffects(beat);
+            break;
+          }
           const attackerMoved = event.attacker === 'die' ? event.dieTo !== null : event.enemyTo !== null;
           if (!attackerMoved) {
             this.battleBumps.push({
@@ -803,6 +931,377 @@ export class BoardRenderer {
     }
   }
 
+  private scheduleEnemyBattleEffects(beat: ActiveEnemyBattleBeat): void {
+    this.scheduledEffects.push({
+      at: beat.lungeEndAt,
+      kind: 'particles',
+      origin: { kind: 'midpoint', a: beat.enemy.pos, b: beat.die.pos },
+      count: 11,
+      palette: [COLORS.coral, COLORS.coralDark, COLORS.card, COLORS.sunny],
+    });
+    const dieDamage = beat.enemy.hpBefore - beat.enemy.hpAfter;
+    if (dieDamage > 0) {
+      this.scheduledEffects.push({
+        at: beat.lungeEndAt,
+        kind: 'floater',
+        pos: beat.enemy.pos,
+        text: `-${dieDamage}`,
+        color: COLORS.coralDark,
+        sizeFactor: 0.32,
+        liftFactor: 0.18,
+      });
+    }
+    const enemyDamage = beat.die.hpBefore - beat.die.hpAfter;
+    if (enemyDamage > 0) {
+      this.scheduledEffects.push({
+        at: beat.lungeEndAt,
+        kind: 'floater',
+        pos: beat.die.pos,
+        text: `-${enemyDamage}`,
+        color: COLORS.inkSoft,
+        sizeFactor: 0.28,
+        liftFactor: 0.04,
+      });
+    }
+    if (beat.die.killed) {
+      this.scheduledEffects.push({
+        at: beat.holdEndAt,
+        kind: 'particles',
+        origin: { kind: 'midpoint', a: beat.enemy.pos, b: beat.die.pos },
+        count: 10,
+        palette: [COLORS.mint, COLORS.mintSoft, COLORS.card],
+      });
+    }
+    if (beat.enemy.killed) {
+      this.scheduledEffects.push({
+        at: beat.returnEndAt,
+        kind: 'particles',
+        origin: { kind: 'pos', pos: beat.enemy.endPos },
+        count: 18,
+        palette: [COLORS.coral, COLORS.coralDark, COLORS.sunny, COLORS.card],
+      });
+    }
+  }
+
+  private pushFloater(
+    pos: Pos,
+    text: string,
+    color: string,
+    sizeFactor: number,
+    liftFactor: number,
+    start: number,
+    layout: Layout,
+  ): void {
+    const center = cellCenter(pos, layout);
+    this.floaters.push({
+      text,
+      x: center.x,
+      y: center.y - layout.slot * liftFactor,
+      start,
+      duration: 1550,
+      color,
+      size: Math.max(13, layout.slot * sizeFactor),
+    });
+  }
+
+  private flushScheduledEffects(now: number, layout: Layout): void {
+    if (this.scheduledEffects.length === 0) {
+      return;
+    }
+    const due: ScheduledEffect[] = [];
+    const pending: ScheduledEffect[] = [];
+    for (const effect of this.scheduledEffects) {
+      if (effect.at <= now) {
+        due.push(effect);
+      } else {
+        pending.push(effect);
+      }
+    }
+    if (due.length === 0) {
+      return;
+    }
+    this.scheduledEffects = pending;
+    due.sort((a, b) => a.at - b.at);
+    for (const effect of due) {
+      if (effect.kind === 'particles') {
+        const origin =
+          effect.origin.kind === 'pos'
+            ? cellCenter(effect.origin.pos, layout)
+            : (() => {
+                const a = cellCenter(effect.origin.a, layout);
+                const b = cellCenter(effect.origin.b, layout);
+                return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+              })();
+        this.spawnParticles(origin, layout.slot, effect.count, effect.palette, effect.at);
+      } else {
+        this.pushFloater(
+          effect.pos,
+          effect.text,
+          effect.color,
+          effect.sizeFactor,
+          effect.liftFactor,
+          effect.at,
+          layout,
+        );
+      }
+    }
+  }
+
+  private combatantEndAt(kind: 'die' | 'enemy', beat: ActiveEnemyBattleBeat): number {
+    return kind === 'enemy' ? beat.endAt : beat.returnEndAt;
+  }
+
+  private isCombatantStaged(kind: 'die' | 'enemy', id: number, now: number): boolean {
+    for (const beat of this.enemyBattleBeats) {
+      const combatant = kind === 'enemy' ? beat.enemy : beat.die;
+      if (combatant.id === id && now < this.combatantEndAt(kind, beat)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private stagedCombatantIds(kind: 'die' | 'enemy', now: number): Set<number> {
+    const ids = new Set<number>();
+    for (const beat of this.enemyBattleBeats) {
+      const combatant = kind === 'enemy' ? beat.enemy : beat.die;
+      if (now < this.combatantEndAt(kind, beat)) {
+        ids.add(combatant.id);
+      }
+    }
+    return ids;
+  }
+
+  private drawEnemyBattleBeats(
+    ctx: CanvasRenderingContext2D,
+    layout: Layout,
+    tokenLayout: Layout,
+    now: number,
+  ): void {
+    if (this.enemyBattleBeats.length === 0) {
+      return;
+    }
+    const dieIds = new Set(this.enemyBattleBeats.map((beat) => beat.die.id));
+    for (const id of dieIds) {
+      const visual = this.resolveStagedDie(id, layout, now);
+      if (!visual) {
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = visual.alpha;
+      this.drawDie(
+        ctx,
+        visual.center.x,
+        visual.center.y,
+        visual.die.level,
+        visual.hp,
+        tokenLayout,
+        visual.scale,
+        false,
+        IDLE_NEUTRAL,
+      );
+      ctx.restore();
+    }
+
+    const enemyIds = new Set(this.enemyBattleBeats.map((beat) => beat.enemy.id));
+    for (const id of enemyIds) {
+      const visual = this.resolveStagedEnemy(id, layout, now);
+      if (!visual) {
+        continue;
+      }
+      const scale = visual.scale * (visual.enemy.elite ? 1.08 : 1);
+      ctx.save();
+      ctx.globalAlpha = visual.alpha;
+      this.drawEnemyBody(
+        ctx,
+        visual.center.x,
+        visual.center.y,
+        visual.enemy.kind,
+        visual.enemy.attack,
+        visual.hp,
+        visual.enemy.maxHp,
+        tokenLayout,
+        scale,
+        IDLE_NEUTRAL,
+        NEUTRAL_GAZE,
+        false,
+      );
+      if (visual.enemy.elite) {
+        this.drawEliteCrown(
+          ctx,
+          visual.center.x,
+          visual.center.y - tokenLayout.slot * 0.34,
+          tokenLayout.slot,
+        );
+      }
+      ctx.restore();
+    }
+  }
+
+  private resolveStagedEnemy(
+    id: number,
+    layout: Layout,
+    now: number,
+  ): StagedEnemyVisual | null {
+    const beats = this.enemyBattleBeats.filter((beat) => beat.enemy.id === id);
+    if (beats.length === 0) {
+      return null;
+    }
+    const first = beats[0];
+    if (!first) {
+      return null;
+    }
+    const lastEnd = Math.max(...beats.map((beat) => beat.endAt));
+    if (now >= lastEnd) {
+      return null;
+    }
+    if (now < first.startAt) {
+      return {
+        center: cellCenter(first.enemy.pos, layout),
+        hp: first.enemy.hpBefore,
+        scale: 1,
+        alpha: 1,
+        enemy: first.enemy,
+      };
+    }
+    let current = first;
+    for (const beat of beats) {
+      if (now >= beat.startAt) {
+        current = beat;
+      }
+    }
+    if (now >= current.endAt) {
+      return {
+        center: cellCenter(current.enemy.endPos, layout),
+        hp: current.enemy.hpAfter,
+        scale: 1,
+        alpha: 1,
+        enemy: current.enemy,
+      };
+    }
+    return this.enemyBeatVisual(current, layout, now);
+  }
+
+  private enemyBeatVisual(
+    beat: ActiveEnemyBattleBeat,
+    layout: Layout,
+    now: number,
+  ): StagedEnemyVisual {
+    const start = cellCenter(beat.enemy.pos, layout);
+    const contact = contactPoints(beat.enemy.pos, beat.die.pos, layout);
+    const end = cellCenter(beat.enemy.endPos, layout);
+    let center = start;
+    let hp = beat.enemy.hpBefore;
+    let scale = 1;
+    let alpha = 1;
+
+    if (now < beat.lungeEndAt) {
+      const p = progressBetween(now, beat.startAt, COMBAT_LUNGE_MS, false);
+      center = lerpPoint(start, contact.enemy, easeOutCubic(p));
+      scale = 1 + 0.06 * Math.sin(Math.PI * p);
+    } else if (now < beat.holdEndAt) {
+      center = contact.enemy;
+      hp = beat.enemy.hpAfter;
+      const p = progressBetween(now, beat.lungeEndAt, COMBAT_IMPACT_HOLD_MS, false);
+      scale = 1 + 0.16 * Math.sin(Math.PI * p);
+    } else if (now < beat.returnEndAt) {
+      const p = progressBetween(now, beat.holdEndAt, COMBAT_RETURN_MS, false);
+      center = lerpPoint(contact.enemy, end, easeInOutCubic(p));
+      hp = beat.enemy.hpAfter;
+    } else {
+      center = end;
+      hp = beat.enemy.hpAfter;
+      const p = progressBetween(now, beat.returnEndAt, COMBAT_ENEMY_DEATH_MS, false);
+      const burst = Math.sin(Math.PI * Math.min(1, p * 1.6));
+      scale = 1 + 0.2 * burst - 0.55 * easeOutCubic(clamp01((p - 0.25) / 0.75));
+      alpha = 1 - easeOutCubic(clamp01((p - 0.15) / 0.85));
+    }
+
+    return { center, hp, scale, alpha, enemy: beat.enemy };
+  }
+
+  private resolveStagedDie(
+    id: number,
+    layout: Layout,
+    now: number,
+  ): StagedDieVisual | null {
+    const beats = this.enemyBattleBeats.filter((beat) => beat.die.id === id);
+    if (beats.length === 0) {
+      return null;
+    }
+    const first = beats[0];
+    if (!first) {
+      return null;
+    }
+    const lastEnd = Math.max(...beats.map((beat) => beat.returnEndAt));
+    if (now >= lastEnd) {
+      return null;
+    }
+    if (now < first.startAt) {
+      return {
+        center: cellCenter(first.die.pos, layout),
+        hp: first.die.hpBefore,
+        scale: 1,
+        alpha: 1,
+        die: first.die,
+      };
+    }
+    let current = first;
+    for (const beat of beats) {
+      if (now >= beat.startAt) {
+        current = beat;
+      }
+    }
+    if (now >= current.returnEndAt) {
+      return {
+        center: cellCenter(current.die.endPos, layout),
+        hp: current.die.hpAfter,
+        scale: 1,
+        alpha: 1,
+        die: current.die,
+      };
+    }
+    return this.dieBeatVisual(current, layout, now);
+  }
+
+  private dieBeatVisual(
+    beat: ActiveEnemyBattleBeat,
+    layout: Layout,
+    now: number,
+  ): StagedDieVisual {
+    const start = cellCenter(beat.die.pos, layout);
+    const contact = contactPoints(beat.enemy.pos, beat.die.pos, layout);
+    const end = cellCenter(beat.die.endPos, layout);
+    let center = start;
+    let hp = beat.die.hpBefore;
+    let scale = 1;
+    let alpha = 1;
+
+    if (now < beat.lungeEndAt) {
+      const p = progressBetween(now, beat.startAt, COMBAT_LUNGE_MS, false);
+      center = lerpPoint(start, contact.die, easeOutCubic(p));
+      scale = 1 + 0.06 * Math.sin(Math.PI * p);
+    } else if (now < beat.holdEndAt) {
+      center = contact.die;
+      hp = beat.die.hpAfter;
+      const p = progressBetween(now, beat.lungeEndAt, COMBAT_IMPACT_HOLD_MS, false);
+      scale = 1 + 0.16 * Math.sin(Math.PI * p);
+    } else {
+      const p = progressBetween(now, beat.holdEndAt, COMBAT_RETURN_MS, false);
+      hp = beat.die.hpAfter;
+      if (beat.die.killed) {
+        center = contact.die;
+        const fade = easeOutCubic(p);
+        alpha = 1 - fade;
+        scale = 1 - 0.25 * fade;
+      } else {
+        center = lerpPoint(contact.die, end, easeInOutCubic(p));
+      }
+    }
+
+    return { center, hp, scale, alpha, die: beat.die };
+  }
+
   private getIntents(state: GameState): EnemyIntent[] {
     if (this.intentState !== state) {
       this.intentState = state;
@@ -816,9 +1315,29 @@ export class BoardRenderer {
     ctx.setTransform(this.scaleX, 0, 0, this.scaleY, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
 
-    const layout = this.computeLayout(state.grid);
-    const gridChanged = this.expandedFrom !== null;
-    const oldLayout = gridChanged && this.expandedFrom ? this.computeLayout(this.expandedFrom) : layout;
+    this.enemyBattleBeats = this.enemyBattleBeats.filter((beat) => now < beat.endAt);
+    let activeState = state;
+    let holding = false;
+    if (this.holdState) {
+      if (now < this.holdUntil) {
+        activeState = this.holdState;
+        holding = true;
+      } else {
+        this.flushScheduledEffects(now, this.computeLayout(this.holdState.grid));
+        this.holdState = null;
+        this.holdUntil = 0;
+        this.animStart = now;
+        this.expansionStart = now;
+        this.enemyBattleBeats = [];
+        this.scheduledEffects = [];
+      }
+    }
+
+    const layout = this.computeLayout(activeState.grid);
+    this.flushScheduledEffects(now, layout);
+    const gridChanged = holding ? false : this.expandedFrom !== null;
+    const oldLayout =
+      gridChanged && this.expandedFrom ? this.computeLayout(this.expandedFrom) : layout;
     const zoomEase = gridChanged ? this.expansionZoomEase(now) : 1;
     const tokenLayout: Layout = gridChanged
       ? {
@@ -842,18 +1361,33 @@ export class BoardRenderer {
     ctx.save();
     ctx.translate(shakeX, shakeY);
 
-    const intents = this.getIntents(state);
+    const intents = this.getIntents(activeState);
+    const stagedEnemyIds = this.stagedCombatantIds('enemy', now);
+    const visibleIntents =
+      stagedEnemyIds.size > 0
+        ? intents.filter((intent) => !stagedEnemyIds.has(intent.enemyId))
+        : intents;
 
-    this.drawCells(ctx, state, layout, now);
-    this.drawBombDanger(ctx, state, layout, now);
-    this.drawHazards(ctx, state, layout, now);
-    this.drawIntents(ctx, state, layout, intents, now);
-    this.drawCore(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
-    this.drawDice(ctx, state, layout, oldLayout, gridChanged, now, tokenLayout);
-    this.drawEnemies(ctx, state, layout, oldLayout, gridChanged, intents, now, tokenLayout);
-    this.drawDangerTargets(ctx, state, layout, intents, now);
-    this.drawProjectiles(ctx, state, layout, now);
-    this.drawGhosts(ctx, state, layout, oldLayout, gridChanged, tokenLayout, now);
+    this.drawCells(ctx, activeState, layout, now);
+    this.drawBombDanger(ctx, activeState, layout, now);
+    this.drawHazards(ctx, activeState, layout, now);
+    this.drawIntents(ctx, activeState, layout, visibleIntents, now);
+    this.drawCore(ctx, activeState, layout, oldLayout, gridChanged, now, tokenLayout);
+    this.drawDice(ctx, activeState, layout, oldLayout, gridChanged, now, tokenLayout);
+    this.drawEnemies(
+      ctx,
+      activeState,
+      layout,
+      oldLayout,
+      gridChanged,
+      visibleIntents,
+      now,
+      tokenLayout,
+    );
+    this.drawEnemyBattleBeats(ctx, layout, tokenLayout, now);
+    this.drawDangerTargets(ctx, activeState, layout, visibleIntents, now);
+    this.drawProjectiles(ctx, activeState, layout, now);
+    this.drawGhosts(ctx, activeState, layout, oldLayout, gridChanged, tokenLayout, now);
     this.drawPlacementHover(ctx, layout, now);
     this.drawPlacementDie(ctx, layout, now);
     this.drawShots(ctx, now);
@@ -1699,6 +2233,9 @@ export class BoardRenderer {
     );
 
     for (const die of sorted) {
+      if (this.isCombatantStaged('die', die.id, now)) {
+        continue;
+      }
       const prevPos = this.prev?.dice.get(die.id);
       const isNew = this.prev !== null && prevPos === undefined;
       let center: { x: number; y: number };
@@ -1965,6 +2502,9 @@ export class BoardRenderer {
     const intentById = new Map(intents.map((intent) => [intent.enemyId, intent]));
 
     for (const enemy of state.enemies) {
+      if (this.isCombatantStaged('enemy', enemy.id, now)) {
+        continue;
+      }
       const prev = this.prev?.enemies.get(enemy.id);
       const isNew = this.prev !== null && prev === undefined;
       let center: { x: number; y: number };
