@@ -1,14 +1,13 @@
 import { BALANCE } from '../game/balance';
 import { getRackAvailability } from '../game/supply';
-import type { GameState } from '../game/types';
 import {
-  getUpgradeDef,
-  TIER_UNLOCKS,
-  UPGRADE_CATEGORY_LABELS,
-  UPGRADE_DEFS,
-  type UpgradeId,
-  type UpgradeStacks,
-} from '../game/upgrades';
+  getTacticDef,
+  TACTIC_CATEGORY_LABELS,
+  type CatalystId,
+  type TacticId,
+} from '../game/tactics';
+import { TIER_UNLOCKS } from '../game/upgrades';
+import type { GameState } from '../game/types';
 
 export interface HudCallbacks {
   onWait: () => void;
@@ -131,7 +130,7 @@ export class Hud {
     });
     this.upgradeBtn.addEventListener('click', () => {
       if (this.state) {
-        this.showUpgradeList(this.state.upgradeStacks);
+        this.showTacticList(this.state.catalysts);
       }
     });
 
@@ -167,17 +166,14 @@ export class Hud {
     this.waveValue.textContent =
       state.puzzleId !== null ? state.puzzleId.toUpperCase() : String(state.waveIndex + 1);
     this.actionsValue.textContent = `${state.actionsTaken} ${state.actionsTaken === 1 ? 'turn' : 'turns'}`;
-    const upgradeTotal = UPGRADE_DEFS.reduce(
-      (sum, def) => sum + (state.upgradeStacks[def.id] ?? 0),
-      0,
-    );
-    this.upgradeBtn.hidden = upgradeTotal === 0;
-    this.upgradeBtn.textContent = `✦ ${upgradeTotal}`;
+    const catalystTotal = state.catalysts.length;
+    this.upgradeBtn.hidden = catalystTotal === 0;
+    this.upgradeBtn.textContent = `✦ ${catalystTotal}`;
     this.upgradeBtn.setAttribute(
       'aria-label',
-      `${upgradeTotal} upgrade${upgradeTotal === 1 ? '' : 's'} — view build`,
+      `${catalystTotal} catalyst${catalystTotal === 1 ? '' : 's'} — view build`,
     );
-    this.upgradeBtn.title = 'View current upgrades';
+    this.upgradeBtn.title = 'View current catalysts';
 
     const playing = state.phase === 'playing';
     const rack = getRackAvailability(state);
@@ -187,8 +183,8 @@ export class Hud {
     this.undoBtn.setAttribute('aria-label', undoLabel);
     this.undoBtn.title = this.undoAvailable ? `${undoLabel} (Ctrl+Z / Cmd+Z)` : undoLabel;
 
-    if (state.phase === 'upgrade') {
-      this.tip.textContent = 'Wave cleared — choose one upgrade to continue.';
+    if (state.phase === 'reward') {
+      this.tip.textContent = 'Wave cleared — choose one tactic to continue.';
     } else if (!playing) {
       if (state.puzzleId !== null) {
         this.tip.textContent =
@@ -270,7 +266,7 @@ export class Hud {
     endlessBtn.type = 'button';
     endlessBtn.append(
       makeEl('span', 'mode-option-title', endlessActive ? 'Endless (current)' : 'Endless'),
-      makeEl('span', 'mode-option-desc', 'Seeded endless waves, pick-3 upgrades, bosses, and twists.'),
+      makeEl('span', 'mode-option-desc', 'Seeded endless waves, pick-3 tactical cards, bosses, and twists.'),
     );
     endlessBtn.addEventListener('click', () => {
       this.hideModal();
@@ -304,27 +300,26 @@ export class Hud {
     });
   }
 
-  showUpgradeChoice(
+  showTacticChoice(
     waveNumber: number,
-    offers: readonly UpgradeId[],
-    stacks: UpgradeStacks,
-    onChoose: (id: UpgradeId) => void,
+    offers: readonly TacticId[],
+    _state: GameState,
+    onChoose: (id: TacticId) => void,
     onUndo?: () => void,
   ): void {
     const body: HTMLElement[] = [
       makeEl(
         'p',
         undefined,
-        'Choose one permanent upgrade for this run. Repeatable upgrades can stack; new upgrades join the pool right away.',
+        'Choose one tactic. Catalysts are unique trigger rules that last for the run; commands, abilities, and field cards are repeatable one-time effects.',
       ),
     ];
     const choices = makeEl('div', 'upgrade-choices');
     for (const id of offers) {
-      const def = getUpgradeDef(id);
-      const current = stacks[id] ?? 0;
-      const button = makeEl('button', 'upgrade-choice');
+      const def = getTacticDef(id);
+      const button = makeEl('button', `upgrade-choice tactic-choice category-${def.category}`);
       button.type = 'button';
-      button.dataset.upgrade = id;
+      button.dataset.tactic = id;
       button.setAttribute('aria-label', `${def.name}: ${def.description}`);
       const head = makeEl('span', 'upgrade-choice-head');
       head.append(
@@ -332,13 +327,17 @@ export class Hud {
         makeEl('span', 'upgrade-choice-name', def.name),
         makeEl(
           'span',
-          `upgrade-choice-badge${def.repeatable ? ' is-stack' : ''}`,
-          def.repeatable && current > 0 ? `Stack ${current + 1}` : 'New',
+          `upgrade-choice-badge tactic-badge category-${def.category}`,
+          TACTIC_CATEGORY_LABELS[def.category],
         ),
       );
+      const meta =
+        def.category === 'catalyst'
+          ? 'Unique · persistent trigger rule'
+          : 'Repeatable · one-time effect';
       button.append(
         head,
-        makeEl('span', 'upgrade-choice-meta', UPGRADE_CATEGORY_LABELS[def.category]),
+        makeEl('span', 'upgrade-choice-meta', meta),
         makeEl('span', 'upgrade-choice-desc', def.description),
       );
       button.addEventListener('click', () => {
@@ -359,36 +358,38 @@ export class Hud {
       actions,
       dismissible: false,
     });
-    this.modalBody.querySelector<HTMLButtonElement>('.upgrade-choice')?.focus({ preventScroll: true });
+    this.modalBody.querySelector<HTMLButtonElement>('.tactic-choice')?.focus({ preventScroll: true });
   }
 
-  showUpgradeList(stacks: UpgradeStacks): void {
-    const owned = UPGRADE_DEFS.filter((def) => (stacks[def.id] ?? 0) > 0);
+  showTacticList(catalysts: readonly CatalystId[]): void {
     const body: HTMLElement[] = [];
-    if (owned.length === 0) {
-      body.push(makeEl('p', undefined, 'No upgrades yet. Clear a wave in endless to choose one.'));
+    if (catalysts.length === 0) {
+      body.push(
+        makeEl(
+          'p',
+          undefined,
+          'No catalysts yet. Clear a wave in endless and choose a tactic to start your build.',
+        ),
+      );
     } else {
-      body.push(makeEl('p', undefined, 'Permanent upgrades for this run.'));
+      body.push(makeEl('p', undefined, 'Catalysts for this run. Commands, abilities, and field cards are one-time effects.'));
       const list = makeEl('div', 'upgrade-list');
-      for (const def of owned) {
+      for (const id of catalysts) {
+        const def = getTacticDef(id);
         const item = makeEl('div', 'upgrade-list-item');
         const head = makeEl('div', 'upgrade-list-head');
         head.append(
           makeEl('span', 'upgrade-list-icon', def.icon),
           makeEl('span', 'upgrade-list-name', def.name),
+          makeEl('span', 'upgrade-list-category', TACTIC_CATEGORY_LABELS[def.category]),
         );
-        const count = stacks[def.id] ?? 0;
-        if (count > 1) {
-          head.append(makeEl('span', 'upgrade-list-count', `×${count}`));
-        }
-        head.append(makeEl('span', 'upgrade-list-category', UPGRADE_CATEGORY_LABELS[def.category]));
         item.append(head, makeEl('span', 'upgrade-list-desc', def.description));
         list.append(item);
       }
       body.push(list);
     }
     this.showModal({
-      title: 'Current build',
+      title: 'Current catalysts',
       body,
       actions: [{ label: 'Close', variant: 'secondary', onClick: () => {} }],
       dismissible: true,
@@ -434,22 +435,22 @@ export class Hud {
     const list = makeEl('ol', 'rules-list');
     const tierText = TIER_UNLOCKS.map((unlock) => `${unlock.level}+: ${unlock.name}`).join(' · ');
     list.append(
-      ruleItem('Rack:', 'the rack holds up to three ready dice. Drag a die from a rack slot onto a highlighted mint deploy cell to place it, or tap the slot to select it and then tap a mint cell. Placed dice take a turn. Empty slots fill one at a time, taking 3 turns each (Quick Rack reduces this to 2); the empty slot closest to finishing fills next. A slot shows only progress until its new die is ready.'),
-      ruleItem('Swipe:', 'a short drag moves one cell into an empty cell, or into an enemy to attack. Drag beyond the die\'s movement reach in a direction to merge with an equal die along that row or column (the destination rises by 1 level and repairs to full HP, so two 2s make a 3); if no move is possible, a short drag into an equal die still merges. In endless, movement abilities come from drafted upgrades (Leapfrog, Stride, Pierce, Diagonal Strike, and others); puzzles and the lab keep fixed level tiers.'),
-      ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or the current upgrades affecting that die (fixed unlocks in puzzles and the lab).'),
+      ruleItem('Rack:', 'the rack holds up to three ready dice. Drag a die from a rack slot onto a highlighted mint deploy cell to place it, or tap the slot to select it and then tap a mint cell. Placed dice take a turn. Empty slots fill one at a time, taking 3 turns each; the empty slot closest to finishing fills next. A slot shows only progress until its new die is ready. Tactics like Rack Surge and Loaded Dice can speed the rack up.'),
+      ruleItem('Swipe:', 'a short drag moves one cell into an empty cell or into an enemy to attack, even when an equal die lies farther along that row or column. Drag beyond the die\'s movement reach in a direction to merge with an equal die along that row or column (the destination rises by 1 level and repairs to full HP, so two 2s make a 3); if no move or attack is possible, a short drag into an equal die still merges. Diagonal drags target diagonal strikes only, never row or column merges. In endless, movement abilities come from temporary tactics (Jump, Stride 3, Diagonal, Pierce, and others); puzzles and the lab keep fixed level tiers.'),
+      ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or a die\'s temporary buffs and ability charges (fixed unlocks in puzzles and the lab). Buff icons and numbers also appear directly over dice on the board; the ✦ button lists your catalysts.'),
       ruleItem('Tap to target:', 'tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range; mint attack rings mean the enemy deals no return damage.'),
       ruleItem('Stats:', 'a die\'s level is both its attack and maximum HP. Damage dims its pips but never lowers its attack. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),
       ruleItem('Attack timing:', 'attacking an enemy whose counter is 2+ is safe: it is not acting this turn, so it deals no return damage. Attacking a pulsing-1 enemy is safe if your die stands outside its marked attack path or lane; if your die is in that direction, it counterattacks at full attack and still acts this turn if it survives.'),
       ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters and rack fill progress tick down each turn; at 0 the enemy acts. Multi-turn enemies start with staggered counters, so some act sooner than others. Arrows, rays, lanes, and red danger tiles preview what happens after your next turn.'),
-      ruleItem('Undo:', 'press Undo beside Wait or Ctrl/Cmd+Z to rewind the last full turn — your action and the enemy response, including rack progress and RNG. Up to 100 turns are kept per run, and history clears when you restart or switch modes. Undo also cancels a turn that is still resolving, and is available after a puzzle failure, victory, or defeat. The upgrade pick belongs to the wave-clearing turn; undoing while the pick-3 modal is open or after choosing returns to before that turn and discards the pick.'),
+      ruleItem('Undo:', 'press Undo beside Wait or Ctrl/Cmd+Z to rewind the last full turn — your action and the enemy response, including rack progress and RNG. Up to 100 turns are kept per run, and history clears when you restart or switch modes. Undo also cancels a turn that is still resolving, and is available after a puzzle failure, victory, or defeat. The tactic pick belongs to the wave-clearing turn; undoing while the pick-3 modal is open or after choosing returns to before that turn and discards the pick.'),
       ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death.'),
       ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Bombs explode after 3 turns in a radius-2 cross; their blast is shown with red diagonal danger stripes. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Terrain:', 'void tiles cannot be moved or placed on, but projectiles, shots, flame, pierce, and bomb blasts pass over them. Walls cannot be moved or placed on and also stop projectiles, shots, flame, pierce, and bomb blast arms.'),
-      ruleItem('Endless upgrades:', 'in endless, clearing a wave opens a pick-3 draft in place of the next wave. Choose one permanent global upgrade; repeatable upgrades stack. Clearing hazards and projectiles still happens between waves. The ✦ button on the HUD lists your current build. No automatic level-based unlocks apply in endless.'),
+      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a pick-3 tactic draft in place of the next wave. Catalysts are unique persistent trigger rules that shape your run; commands, abilities, and field cards are repeatable one-time effects. Buffs stay on dice until used. Next-turn buffs expire after the very next player turn if unused. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Ability charges are spent only when that special move or attack is used. No automatic level-based unlocks apply in endless.'),
       ruleItem('Puzzle & lab tiers:', `puzzles and the lab keep fixed, cumulative level unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),
-      ruleItem('Goal:', 'survive the endless waves. In endless, clear each wave, then pick one global upgrade from three offers to shape your build; repeatable upgrades let you keep scaling. New enemy types unlock gradually; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 5 and again before Wave 9. Merge or place dice to build strength while the rack refills over turns.'),
+      ruleItem('Goal:', 'survive the endless waves. In endless, clear each wave, then pick one tactic from three offers to shape your build; catalysts stay with you for the run and one-time tactics can be repeated. New enemy types unlock gradually; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 5 and again before Wave 9. Merge or place dice to build strength while the rack refills over turns.'),
       ruleItem('Puzzles:', 'use the modes menu to open a puzzle. Each puzzle has a compact board and its own Core position. Clear every enemy while keeping the Core untouched; any Core damage fails the puzzle. Dice may be wounded or die — a sacrifice can be the right move. Puzzle racks are fixed and do not refill. Clearing without losing a die is a Perfect clear.'),
     );
     this.showModal({

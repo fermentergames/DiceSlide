@@ -18,13 +18,21 @@ import {
 } from './rules';
 import { getEnemyIntents } from './selectors';
 import { isValidPlacementCell } from './supply';
+import {
+  emptyDieBuffs,
+  getDieAbilities,
+  TACTIC_TUNING,
+
+  type DieBuffs,
+
+} from './tactics';
 import type { Enemy, EnemyKind, GameState, GridPresetName, PlayerDie, Pos, ReducerResult } from './types';
-import { getDieAbilities, getLegacyDieAbilities } from './upgrades';
+import { getLegacyDieAbilities } from './upgrades';
 import { INTRO_WAVE_COUNT, getWaveForRun, validateWave } from './waveDirector';
 import { LAB_WAVES } from './waves';
 
-function makeDie(id: number, pos: Pos, level = 1, hp = level): PlayerDie {
-  return { id, pos, level, hp };
+function makeDie(id: number, pos: Pos, level = 1, hp = level, buffs: Partial<DieBuffs> = {}): PlayerDie {
+  return { id, pos, level, hp, buffs: { ...emptyDieBuffs(), ...buffs } };
 }
 
 function makeEnemy(
@@ -58,7 +66,7 @@ function makeState(
   return {
     ...base,
     grid,
-    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
     dice: [],
     enemies: [],
     projectiles: [],
@@ -74,12 +82,12 @@ function dummyEnemy(pos: Pos = { c: 0, r: 0 }): Enemy {
   return makeEnemy('grunt', 999, pos, { countdown: 5 });
 }
 
-function chooseFirstUpgrade(state: GameState): ReducerResult {
-  const offer = state.pendingUpgradeOffers?.[0];
+function chooseFirstTactic(state: GameState): ReducerResult {
+  const offer = state.pendingTacticOffers?.[0];
   if (!offer) {
-    throw new Error('Expected pending upgrade offers');
+    throw new Error('Expected pending tactic offers');
   }
-  return dispatchPlayerAction(state, { type: 'chooseUpgrade', upgradeId: offer });
+  return dispatchPlayerAction(state, { type: 'chooseTactic', tacticId: offer });
 }
 
 beforeEach(() => {
@@ -361,22 +369,23 @@ describe('merging and movement tiers', () => {
     expect(canMoveDie(makeState({ dice: [makeDie(1, { c: 2, r: 4 }, 1)] }), { c: 2, r: 4 }, { c: 2, r: 5 })).toBe(false);
   });
 
-  it('requires drafted movement upgrades in endless while keeping legacy tiers for puzzles', () => {
+  it('requires drafted movement abilities in endless while keeping legacy tiers for puzzles', () => {
     const jumpState = makeState({
       dice: [makeDie(1, { c: 1, r: 3 }, 1), makeDie(2, { c: 1, r: 4 }, 1)],
     });
     expect(canMoveDie(jumpState, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(false);
     const leapfrogState = makeState({
-      dice: [makeDie(1, { c: 1, r: 3 }, 1), makeDie(2, { c: 1, r: 4 }, 1)],
-      upgradeStacks: { leapfrog: 1 },
+      dice: [
+        makeDie(1, { c: 1, r: 3 }, 1, 1, { jumpCharges: 1 }),
+        makeDie(2, { c: 1, r: 4 }, 1),
+      ],
     });
     expect(canMoveDie(leapfrogState, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(true);
 
     const empty = makeState({ dice: [makeDie(1, { c: 0, r: 2 }, 8)] });
     expect(canMoveDie(empty, { c: 0, r: 2 }, { c: 0, r: 4 })).toBe(false);
     const strider = makeState({
-      dice: [makeDie(1, { c: 0, r: 2 }, 1)],
-      upgradeStacks: { stride: 1 },
+      dice: [makeDie(1, { c: 0, r: 2 }, 1, 1, { strideCharges: 1 })],
     });
     expect(canMoveDie(strider, { c: 0, r: 2 }, { c: 0, r: 4 })).toBe(true);
 
@@ -386,6 +395,7 @@ describe('merging and movement tiers', () => {
       pierce: false,
       armor: 0,
       stride: false,
+      strideDistance: 0,
     });
     expect(getLegacyDieAbilities(2).jump).toBe(true);
     expect(getLegacyDieAbilities(3).diagonal).toBe(true);
@@ -399,36 +409,42 @@ describe('merging and movement tiers', () => {
       pierce: false,
       armor: 0,
       stride: false,
+      strideDistance: 0,
     });
-    const upgraded = makeState({
-      upgradeStacks: {
-        leapfrog: 1,
-        diagonalStrike: 1,
-        pierce: 1,
-        armor: 1,
-        stride: 1,
-      },
+    const charged = makeState({
+      dice: [
+        makeDie(1, { c: 0, r: 2 }, 4, 4, {
+          jumpCharges: 1,
+          diagonalCharges: 1,
+          pierceCharges: 1,
+          strideCharges: 1,
+        }),
+      ],
     });
-    expect(getDieAbilities(upgraded, makeDie(1, { c: 0, r: 2 }, 4))).toEqual({
+    expect(getDieAbilities(charged, charged.dice[0] as PlayerDie)).toEqual({
       jump: true,
       diagonal: true,
       pierce: true,
-      armor: 1,
+      armor: 0,
       stride: true,
+      strideDistance: TACTIC_TUNING.tempStrideDistance,
     });
-    expect(getDieAbilities(upgraded, makeDie(2, { c: 0, r: 2 }, 2))).toMatchObject({
-      diagonal: false,
+    const lowDie = makeDie(2, { c: 0, r: 2 }, 2, 2, {
+      diagonalCharges: 1,
+      pierceCharges: 1,
+    });
+    expect(getDieAbilities(charged, lowDie)).toMatchObject({
+      diagonal: true,
       pierce: false,
     });
   });
 
-  it('allows Leapfrog dice to jump over the Core heart', () => {
+  it('allows Jump charges to leap over the Core and spends the charge', () => {
     const noJump = makeState({ dice: [makeDie(1, { c: 1, r: 5 }, 1)] });
     expect(canMoveDie(noJump, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(false);
 
     const leaper = makeState({
-      dice: [makeDie(1, { c: 1, r: 5 }, 1)],
-      upgradeStacks: { leapfrog: 1 },
+      dice: [makeDie(1, { c: 1, r: 5 }, 1, 1, { jumpCharges: 1 })],
     });
     expect(canMoveDie(leaper, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(true);
     expect(findMoveTargetInDirection(leaper, { c: 1, r: 5 }, { c: 1, r: 0 })).toEqual({
@@ -442,6 +458,7 @@ describe('merging and movement tiers', () => {
     });
     expect(moved.changed).toBe(true);
     expect(moved.state.dice[0]?.pos).toEqual({ c: 3, r: 5 });
+    expect(moved.state.dice[0]?.buffs.jumpCharges).toBe(0);
   });
 });
 
@@ -593,27 +610,24 @@ describe('combat model and timing', () => {
     COMBAT_TUNING.safeWindow = true;
   });
 
-  it('gates diagonal attacks and pierce behind upgrades and reduces incoming damage with Armor', () => {
+  it('gates diagonal and pierce charges by level and consumes temporary Block on incoming hits', () => {
     const low = makeState({
-      dice: [makeDie(1, { c: 2, r: 2 }, 2)],
+      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1, { diagonalCharges: 1 })],
       enemies: [makeEnemy('grunt', 1, { c: 3, r: 3 }, { countdown: 2 })],
-      upgradeStacks: { diagonalStrike: 1 },
     });
     expect(previewPlayerAttack(low, { c: 2, r: 2 }, { c: 3, r: 3 })).toBeNull();
 
     const high = makeState({
-      dice: [makeDie(1, { c: 2, r: 2 }, 3)],
+      dice: [makeDie(1, { c: 2, r: 2 }, 2, 2, { diagonalCharges: 1 })],
       enemies: [makeEnemy('grunt', 1, { c: 3, r: 3 }, { countdown: 2 })],
-      upgradeStacks: { diagonalStrike: 1 },
     });
     expect(previewPlayerAttack(high, { c: 2, r: 2 }, { c: 3, r: 3 })).toMatchObject({
       kind: 'diagonal',
     });
 
-    const armored = makeDie(1, { c: 2, r: 3 }, 6, 6);
+    const armored = makeDie(1, { c: 2, r: 3 }, 6, 6, { blockNext: 1, pierceCharges: 1 });
     const armorState = makeState({
       dice: [armored],
-      upgradeStacks: { armor: 1, pierce: 1 },
       enemies: [
         makeEnemy('grunt', 1, { c: 2, r: 4 }, {
           hp: 20,
@@ -633,10 +647,9 @@ describe('combat model and timing', () => {
     });
   });
 
-  it('makes power 4+ dice pierce the next 3 cells and move to the chosen target', () => {
+  it('makes power 3+ dice with a Pierce charge hit the next 3 cells and advance to a killed target', () => {
     const state = makeState({
-      dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
-      upgradeStacks: { pierce: 1 },
+      dice: [makeDie(1, { c: 0, r: 2 }, 3, 3, { pierceCharges: 1 })],
       enemies: [
         makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
         makeEnemy('grunt', 2, { c: 3, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
@@ -659,13 +672,13 @@ describe('combat model and timing', () => {
     expect(result.changed).toBe(true);
     expect(result.state.enemies.map((enemy) => enemy.id)).toEqual([3]);
     expect(result.state.dice[0]?.pos).toEqual({ c: 3, r: 2 });
+    expect(result.state.dice[0]?.buffs.pierceCharges).toBe(0);
     expect(result.events[0]).toMatchObject({ type: 'pierce', dieTo: { c: 3, r: 2 } });
   });
 
   it('does not advance a piercing die when the chosen target survives', () => {
     const state = makeState({
-      dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
-      upgradeStacks: { pierce: 1 },
+      dice: [makeDie(1, { c: 0, r: 2 }, 3, 3, { pierceCharges: 1 })],
       enemies: [
         makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
         makeEnemy('grunt', 2, { c: 3, r: 2 }, { hp: 20, maxHp: 20, countdown: 2 }),
@@ -681,7 +694,7 @@ describe('combat model and timing', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice[0]?.pos).toEqual({ c: 0, r: 2 });
     expect(result.state.enemies.find((enemy) => enemy.id === 1)).toBeUndefined();
-    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(16);
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(17);
     expect(result.events[0]).toMatchObject({ type: 'pierce', dieTo: null });
   });
 });
@@ -974,7 +987,7 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     const state = makeState(
       {
         grid,
-        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
         enemies: [torch],
       },
       'large',
@@ -1137,8 +1150,7 @@ describe('terrain and new enemy types', () => {
   it('blocks pierce lines with walls while void lets them pass', () => {
     const wallState = makeState(
       {
-        dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
-        upgradeStacks: { pierce: 1 },
+        dice: [makeDie(1, { c: 0, r: 2 }, 4, 4, { pierceCharges: 1 })],
         enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { countdown: 2 })],
         terrain: [{ pos: { c: 1, r: 2 }, kind: 'wall' }],
       },
@@ -1148,8 +1160,7 @@ describe('terrain and new enemy types', () => {
 
     const voidState = makeState(
       {
-        dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
-        upgradeStacks: { pierce: 1 },
+        dice: [makeDie(1, { c: 0, r: 2 }, 4, 4, { pierceCharges: 1 })],
         enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { countdown: 2 })],
         terrain: [{ pos: { c: 1, r: 2 }, kind: 'void' }],
       },
@@ -1200,7 +1211,7 @@ describe('terrain and new enemy types', () => {
     const open = makeState(
       {
         grid: { ...GRID_PRESETS.large },
-        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 1 }, { countdown: 2 })],
         terrain: [{ pos: { c: 3, r: 2 }, kind: 'void' }],
       },
@@ -1211,7 +1222,7 @@ describe('terrain and new enemy types', () => {
     const walled = makeState(
       {
         grid: { ...GRID_PRESETS.large },
-        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 1 }, { countdown: 2 })],
         terrain: [{ pos: { c: 3, r: 2 }, kind: 'wall' }],
       },
@@ -1530,7 +1541,7 @@ describe('terrain and new enemy types', () => {
 });
 
 describe('waves, expansion, and endless progression', () => {
-  it('keeps the tiny arena through Wave 4 then expands to 5x6 after the upgrade pick', () => {
+  it('keeps the tiny arena through Wave 4 then expands to 5x6 after the tactic pick', () => {
     const state = makeState(
       {
         waveIndex: 3,
@@ -1540,13 +1551,13 @@ describe('waves, expansion, and endless progression', () => {
       'tiny',
     );
     const reward = resolveEnemyPhase(state);
-    expect(reward.state.phase).toBe('upgrade');
+    expect(reward.state.phase).toBe('reward');
     expect(reward.state.waveIndex).toBe(3);
     expect(reward.state.grid).toEqual(GRID_PRESETS.tiny);
-    expect(reward.state.pendingUpgradeOffers).toHaveLength(3);
+    expect(reward.state.pendingTacticOffers).toHaveLength(3);
     expect(reward.state.enemies).toEqual([]);
 
-    const resolved = chooseFirstUpgrade(reward.state);
+    const resolved = chooseFirstTactic(reward.state);
     expect(resolved.changed).toBe(true);
     expect(resolved.state.phase).toBe('playing');
     expect(resolved.state.grid).toEqual(GRID_PRESETS.small);
@@ -1557,7 +1568,7 @@ describe('waves, expansion, and endless progression', () => {
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
-  it('keeps the small arena through Wave 8 then expands to 7x8 after the upgrade pick', () => {
+  it('keeps the small arena through Wave 8 then expands to 7x8 after the tactic pick', () => {
     const state = makeState(
       {
         waveIndex: 7,
@@ -1567,9 +1578,9 @@ describe('waves, expansion, and endless progression', () => {
       'small',
     );
     const reward = resolveEnemyPhase(state);
-    expect(reward.state.phase).toBe('upgrade');
+    expect(reward.state.phase).toBe('reward');
     expect(reward.state.grid).toEqual(GRID_PRESETS.small);
-    const resolved = chooseFirstUpgrade(reward.state);
+    const resolved = chooseFirstTactic(reward.state);
     expect(resolved.state.phase).toBe('playing');
     expect(resolved.state.grid).toEqual(GRID_PRESETS.large);
     expect(resolved.state.waveIndex).toBe(8);
@@ -1577,7 +1588,7 @@ describe('waves, expansion, and endless progression', () => {
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
-  it('clears hazards and projectiles before the upgrade pick and continues endlessly', () => {
+  it('clears hazards and projectiles before the tactic pick and continues endlessly', () => {
     const state = makeState(
       {
         waveIndex: INTRO_WAVE_COUNT + 3,
@@ -1590,21 +1601,21 @@ describe('waves, expansion, and endless progression', () => {
       'large',
     );
     const reward = resolveEnemyPhase(state);
-    expect(reward.state.phase).toBe('upgrade');
+    expect(reward.state.phase).toBe('reward');
     expect(reward.state.hazards).toEqual([]);
     expect(reward.state.projectiles).toEqual([]);
     expect(reward.events.some((event) => event.type === 'victory')).toBe(false);
     expect(reward.events.some((event) => event.type === 'waveCleared')).toBe(true);
     expect(reward.state.waveIndex).toBe(INTRO_WAVE_COUNT + 3);
 
-    const resolved = chooseFirstUpgrade(reward.state);
+    const resolved = chooseFirstTactic(reward.state);
     expect(resolved.state.phase).toBe('playing');
     expect(resolved.state.waveIndex).toBe(INTRO_WAVE_COUNT + 4);
     expect(resolved.state.enemies.length).toBeGreaterThan(0);
     expect(validateWave(getWaveForRun(state.seed, INTRO_WAVE_COUNT + 4)).ok).toBe(true);
   });
 
-  it('pauses for an upgrade after a player attack kills the last enemy', () => {
+  it('pauses for a tactic after a player attack kills the last enemy', () => {
     const initial = createInitialState(2);
     const state: GameState = {
       ...initial,
@@ -1618,14 +1629,14 @@ describe('waves, expansion, and endless progression', () => {
       to: { c: 1, r: 0 },
     });
     expect(result.changed).toBe(true);
-    expect(result.state.phase).toBe('upgrade');
+    expect(result.state.phase).toBe('reward');
     expect(result.state.waveIndex).toBe(0);
     expect(result.state.grid).toEqual(GRID_PRESETS.tiny);
     expect(result.state.enemies).toEqual([]);
-    expect(result.state.pendingUpgradeOffers).toHaveLength(3);
+    expect(result.state.pendingTacticOffers).toHaveLength(3);
     expect(result.events.some((event) => event.type === 'waveCleared')).toBe(true);
 
-    const advanced = chooseFirstUpgrade(result.state);
+    const advanced = chooseFirstTactic(result.state);
     expect(advanced.changed).toBe(true);
     expect(advanced.state.phase).toBe('playing');
     expect(advanced.state.grid).toEqual(GRID_PRESETS.tiny);
@@ -1689,7 +1700,7 @@ describe('debug mode', () => {
     const coreState = makeState(
       {
         debugMode: true,
-        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp },
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, wardNext: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
       },
       'large',
@@ -1733,7 +1744,7 @@ describe('debug mode', () => {
       {
         debugMode: true,
         cantLose: true,
-        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp },
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, wardNext: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
       },
       'large',
@@ -1763,7 +1774,7 @@ describe('debug mode', () => {
       {
         debugMode: false,
         cantLose: true,
-        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp },
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, wardNext: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
       },
       'large',

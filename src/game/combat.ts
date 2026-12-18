@@ -9,7 +9,12 @@ import {
   rayCellsUntilWall,
 } from './grid';
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
-import { getDieAbilities, getUpgradeStacks, hasUpgrade, UPGRADE_TUNING } from './upgrades';
+import {
+  getDieAbilities,
+  getNextTurnPower,
+  hasCatalyst,
+  TACTIC_TUNING,
+} from './tactics';
 
 export interface PierceTargetPreview {
   enemyId: number;
@@ -65,25 +70,58 @@ export interface AttackTargetStatus {
 }
 
 export function getIncomingDamage(state: GameState, die: PlayerDie, raw: number): number {
-  return Math.max(0, raw - getDieAbilities(state, die).armor);
+  if (raw <= 0) {
+    return 0;
+  }
+  if (state.puzzleId !== null || state.labMode) {
+    return Math.max(0, raw - getDieAbilities(state, die).armor);
+  }
+  if (die.buffs.wardNext > 0) {
+    return 0;
+  }
+  if (die.buffs.blockNext > 0) {
+    return Math.max(0, raw - die.buffs.blockNext);
+  }
+  return raw;
 }
 
-/** Player-initiated damage, including global damage upgrades. */
+/** Final incoming damage plus the defensive buff consumed, if any. */
+export function absorbIncomingDamage(
+  state: GameState,
+  die: PlayerDie,
+  raw: number,
+): { damage: number; absorbedBy: 'ward' | 'block' | null } {
+  if (raw <= 0) {
+    return { damage: 0, absorbedBy: null };
+  }
+  if (state.puzzleId !== null || state.labMode) {
+    return { damage: Math.max(0, raw - getDieAbilities(state, die).armor), absorbedBy: null };
+  }
+  if (die.buffs.wardNext > 0) {
+    die.buffs.wardNext -= 1;
+    return { damage: 0, absorbedBy: 'ward' };
+  }
+  if (die.buffs.blockNext > 0) {
+    const block = die.buffs.blockNext;
+    die.buffs.blockNext = 0;
+    return { damage: Math.max(0, raw - block), absorbedBy: 'block' };
+  }
+  return { damage: raw, absorbedBy: null };
+}
+
+/** Player-initiated damage, including temporary buffs and catalysts. */
 export function getDieAttackDamage(
   state: GameState,
   die: PlayerDie,
   enemy: Enemy,
   fromPos: Pos,
 ): number {
-  let damage = die.level + getUpgradeStacks(state, 'sharpenedPips');
-  if (die.level <= UPGRADE_TUNING.rallyMaxLevel) {
-    damage += getUpgradeStacks(state, 'rally');
+  let damage = die.level + die.buffs.powerNext + getNextTurnPower(die);
+  if (die.buffs.backstabNext > 0 && !enemyIntentThreatensPos(enemy, fromPos)) {
+    damage += die.buffs.backstabNext;
   }
-  if (hasUpgrade(state, 'freshEdge') && die.hp === die.level) {
-    damage += UPGRADE_TUNING.freshEdgeBonus;
-  }
-  if (hasUpgrade(state, 'backstab') && !enemyIntentThreatensPos(enemy, fromPos)) {
-    damage += UPGRADE_TUNING.backstabBonus;
+  if (hasCatalyst(state, 'highGround') && fromPos.r < enemy.pos.r) {
+    damage += TACTIC_TUNING.highGroundBonus;
   }
   return damage;
 }
@@ -148,6 +186,31 @@ function enemyReturnDamage(state: GameState, enemy: Enemy, die: PlayerDie): numb
   return getIncomingDamage(state, die, enemy.attack);
 }
 
+/** Pure single-hit defense simulation used when several counterattacks are previewed. */
+function previewReturnDamage(
+  state: GameState,
+  die: PlayerDie,
+  raw: number,
+  defense: { blockNext: number; wardNext: number },
+): number {
+  if (raw <= 0) {
+    return 0;
+  }
+  if (state.puzzleId !== null || state.labMode) {
+    return Math.max(0, raw - getDieAbilities(state, die).armor);
+  }
+  if (defense.wardNext > 0) {
+    defense.wardNext -= 1;
+    return 0;
+  }
+  if (defense.blockNext > 0) {
+    const block = defense.blockNext;
+    defense.blockNext = 0;
+    return Math.max(0, raw - block);
+  }
+  return raw;
+}
+
 function pierceDirection(from: Pos, to: Pos): Pos | null {
   const dc = to.c - from.c;
   const dr = to.r - from.r;
@@ -200,9 +263,12 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
         return null;
       }
       const chosenEnemy = findEnemyAt(state.enemies, to);
+      const defense = { blockNext: die.buffs.blockNext, wardNext: die.buffs.wardNext };
       const targets = enemies.map((enemy): PierceTargetPreview => {
         const attackDamage = getDieAttackDamage(state, die, enemy, from);
         const enemyHpAfter = Math.max(0, enemy.hp - attackDamage);
+        const returnRaw =
+          COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die) ? 0 : enemy.attack;
         return {
           enemyId: enemy.id,
           enemyPos: { ...enemy.pos },
@@ -210,7 +276,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
           enemyHpBefore: enemy.hp,
           enemyHpAfter,
           attackDamage,
-          returnDamage: enemyReturnDamage(state, enemy, die),
+          returnDamage: previewReturnDamage(state, die, returnRaw, defense),
           enemyRemoved: enemyHpAfter <= 0,
         };
       });

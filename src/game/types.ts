@@ -1,4 +1,4 @@
-import type { UpgradeId, UpgradeStacks } from './upgrades';
+import type { CatalystId, DieBuffs, TacticId } from './tactics';
 
 export interface Pos {
   c: number;
@@ -18,6 +18,8 @@ export interface PlayerDie {
   /** Attack power and maximum HP of the die. */
   level: number;
   hp: number;
+  /** Temporary per-die tactics buffs, charges, and defensive effects. */
+  buffs: DieBuffs;
 }
 
 export type EnemyKind =
@@ -102,9 +104,11 @@ export interface CoreState {
   pos: Pos;
   hp: number;
   maxHp: number;
+  /** Number of upcoming Core damaging hits that are fully negated. */
+  wardNext: number;
 }
 
-export type Phase = 'playing' | 'upgrade' | 'victory' | 'defeat';
+export type Phase = 'playing' | 'reward' | 'victory' | 'defeat';
 
 export interface RackSlot {
   /** Die value 1–3 when ready; null while empty/filling. */
@@ -176,8 +180,8 @@ export interface GameState {
   hazards: Hazard[];
   terrain: TerrainTile[];
   rack: RackSlot[];
-  upgradeStacks: UpgradeStacks;
-  pendingUpgradeOffers: UpgradeId[] | null;
+  catalysts: CatalystId[];
+  pendingTacticOffers: TacticId[] | null;
   actionsTaken: number;
   waveIndex: number;
   phase: Phase;
@@ -194,7 +198,7 @@ export type GameAction =
   | { type: 'swipeMerge'; from: Pos; to: Pos }
   | { type: 'moveDie'; from: Pos; to: Pos }
   | { type: 'attackEnemy'; from: Pos; to: Pos }
-  | { type: 'chooseUpgrade'; upgradeId: UpgradeId }
+  | { type: 'chooseTactic'; tacticId: TacticId }
   | { type: 'wait' }
   | { type: 'debugSetEnabled'; enabled: boolean }
   | { type: 'debugSetCantLose'; enabled: boolean }
@@ -391,8 +395,10 @@ export type GameEvent =
     }
   | { type: 'hazardExpired'; hazardId: number; kind: HazardKind; pos: Pos }
   | { type: 'coreDamaged'; enemyId: number | null; enemyPos: Pos; amount: number; hp: number }
+  | { type: 'dieHealed'; dieId: number; pos: Pos; amount: number; hp: number }
+  | { type: 'coreHealed'; amount: number; hp: number }
   | { type: 'waveCleared'; waveIndex: number }
-  | { type: 'upgradeChosen'; upgradeId: UpgradeId; stacks: number }
+  | { type: 'tacticChosen'; tacticId: TacticId }
   | { type: 'arenaExpanded'; grid: GridSize; shiftCols: number; shiftRows: number }
   | {
       type: 'waveSpawned';

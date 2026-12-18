@@ -134,6 +134,28 @@ export function getBombBlastCells(
   return cells;
 }
 
+/** The 8 surrounding cells (including diagonals) within the grid. */
+export function getAdjacent8Cells(grid: GridSize, center: Pos): Pos[] {
+  const cells: Pos[] = [];
+  for (let dr = -1; dr <= 1; dr += 1) {
+    for (let dc = -1; dc <= 1; dc += 1) {
+      if (dc === 0 && dr === 0) {
+        continue;
+      }
+      const pos = { c: center.c + dc, r: center.r + dr };
+      if (isInBounds(grid, pos)) {
+        cells.push(pos);
+      }
+    }
+  }
+  return cells;
+}
+
+/** True when the attacker is on a row strictly above the target (smaller row index). */
+export function isAbovePos(attacker: Pos, target: Pos): boolean {
+  return attacker.r < target.r;
+}
+
 export function getCellsInManhattanRadius(grid: GridSize, center: Pos, radius: number): Pos[] {
   const cells: Pos[] = [];
   for (let r = center.r - radius; r <= center.r + radius; r += 1) {

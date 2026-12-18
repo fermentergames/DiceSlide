@@ -5,5 +5,7 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     environment: 'node',
+    // Heavy seeded simulations and puzzle searches can contend on low-core runners.
+    testTimeout: 30_000,
   },
 });

@@ -38,6 +38,7 @@ import {
   type EnemyStrikeBeat,
 } from './combatPresentation';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
+import { DieBuffOverlay } from './buffOverlay';
 import {
   clamp01,
   easeOutBack,
@@ -472,6 +473,9 @@ export class BoardRenderer {
   private intentState: GameState | null = null;
   private intents: EnemyIntent[] = [];
   private resizeObserver: ResizeObserver | null = null;
+  private readonly buffOverlay: DieBuffOverlay | null;
+  private overlayShakeX = 0;
+  private overlayShakeY = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -480,6 +484,7 @@ export class BoardRenderer {
       throw new Error('2D canvas context is not available');
     }
     this.ctx = context;
+    this.buffOverlay = canvas.parentElement ? new DieBuffOverlay(canvas.parentElement) : null;
 
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -514,6 +519,7 @@ export class BoardRenderer {
   }
 
   reset(): void {
+    this.buffOverlay?.clear();
     this.prev = null;
     this.prevValues.clear();
     this.ghosts = [];
@@ -935,6 +941,24 @@ export class BoardRenderer {
           ], now);
           break;
         }
+        case 'dieHealed':
+          if (event.amount > 0) {
+            addFloater(event.pos, `+${event.amount}`, COLORS.mint, 0.34, 0.08);
+          }
+          break;
+        case 'coreHealed': {
+          const center = cellCenter(next.core.pos, layout);
+          this.floaters.push({
+            text: `+${event.amount}`,
+            x: center.x,
+            y: center.y - layout.slot * 0.2,
+            start: now,
+            duration: 1450,
+            color: COLORS.mint,
+            size: Math.max(20, layout.slot * 0.42),
+          });
+          break;
+        }
         default:
           break;
       }
@@ -1183,36 +1207,30 @@ export class BoardRenderer {
       if (now < strike.startAt || now >= strike.endAt) {
         continue;
       }
-      const look = ENEMY_LOOKS[strike.enemyKind];
-      const accent = look?.dark ?? COLORS.coralDark;
-      const fill = look?.fill ?? COLORS.coral;
       const origin = cellCenter(strike.origin, layout);
+      const isMulti = strike.attackKind === 'trident' || strike.attackKind === 'cross';
+
       let reach: number;
-      let alpha = 1;
       if (now < strike.lungeEndAt) {
         reach = easeOutCubic(progressBetween(now, strike.startAt, COMBAT_LUNGE_MS, false));
       } else if (now < strike.holdEndAt) {
         reach = 1;
       } else {
-        const retract = easeOutCubic(
-          progressBetween(now, strike.holdEndAt, COMBAT_RETURN_MS, false),
-        );
-        reach = 1 - retract;
-        alpha = 1 - retract;
+        const retract = progressBetween(now, strike.holdEndAt, COMBAT_RETURN_MS, false);
+        reach = clamp01(1 - easeOutCubic(retract));
       }
-      const impactPhase = progressBetween(
-        now,
-        strike.lungeEndAt,
-        COMBAT_IMPACT_HOLD_MS,
-        false,
-      );
-      const impactPulse = now >= strike.lungeEndAt && now < strike.holdEndAt
-        ? Math.sin(impactPhase * Math.PI)
-        : 0;
-      const narrow = strike.attackKind === 'trident';
-      const isMulti = strike.attackKind === 'trident' || strike.attackKind === 'cross';
-      const originInset = layout.slot * (isMulti ? 0.24 : 0.15);
 
+      let impactScale = 0;
+      if (now >= strike.lungeEndAt && now < strike.holdEndAt) {
+        const p = progressBetween(now, strike.lungeEndAt, COMBAT_IMPACT_HOLD_MS, false);
+        impactScale = easeOutBack(Math.min(1, p * 1.35));
+      } else if (now >= strike.holdEndAt && now < strike.endAt) {
+        const p = progressBetween(now, strike.holdEndAt, COMBAT_RETURN_MS, false);
+        impactScale = 1 - easeOutCubic(p);
+      }
+
+      const originInset = layout.slot * (isMulti ? 0.3 : 0.16);
+      const impactTargets: Array<{ x: number; y: number }> = [];
       for (const cell of strike.cells) {
         const target = cellCenter(cell, layout);
         const dx = target.x - origin.x;
@@ -1223,17 +1241,24 @@ export class BoardRenderer {
         }
         const ux = dx / distance;
         const uy = dy / distance;
-        const inset = Math.min(originInset, distance * 0.45);
+        const inset = Math.min(originInset, distance * 0.42);
         const start = { x: origin.x + ux * inset, y: origin.y + uy * inset };
         const remaining = distance - inset;
-        const tip = {
-          x: start.x + ux * remaining * reach,
-          y: start.y + uy * remaining * reach,
-        };
-        this.drawStrikeBlade(ctx, start, tip, ux, uy, layout, accent, fill, alpha, narrow);
-        if (impactPulse > 0) {
-          this.drawStrikeImpact(ctx, target, layout, accent, impactPulse);
+        const tipDistance = remaining * reach;
+        const minTipDistance = Math.max(5, layout.slot * 0.14);
+        if (tipDistance >= minTipDistance) {
+          const tip = {
+            x: start.x + ux * tipDistance,
+            y: start.y + uy * tipDistance,
+          };
+          this.drawStrikeBlade(ctx, start, tip, ux, uy, layout, isMulti);
         }
+        if (impactScale > 0.08) {
+          impactTargets.push(target);
+        }
+      }
+      for (const target of impactTargets) {
+        this.drawStrikeImpact(ctx, target, layout, impactScale);
       }
     }
   }
@@ -1245,10 +1270,7 @@ export class BoardRenderer {
     ux: number,
     uy: number,
     layout: Layout,
-    accent: string,
-    fill: string,
-    alpha: number,
-    narrow: boolean,
+    isMulti: boolean,
   ): void {
     const dx = tip.x - start.x;
     const dy = tip.y - start.y;
@@ -1258,43 +1280,42 @@ export class BoardRenderer {
     }
     const px = -uy;
     const py = ux;
-    const half = Math.max(2, layout.slot * (narrow ? 0.034 : 0.046));
-    const baseHalf = half * 0.4;
-    const headLength = Math.min(length * 0.55, layout.slot * (narrow ? 0.2 : 0.16));
-    const shoulderX = tip.x - ux * headLength;
-    const shoulderY = tip.y - uy * headLength;
+    const outline = Math.max(3, layout.slot * 0.058);
+    const half = Math.max(outline * 1.15, layout.slot * (isMulti ? 0.085 : 0.115));
+    const baseHalf = half * 0.58;
+    const shoulderDistance = Math.max(
+      length - Math.min(length * 0.72, layout.slot * (isMulti ? 0.12 : 0.18)),
+      length * 0.25,
+    );
+    const shoulderX = start.x + ux * shoulderDistance;
+    const shoulderY = start.y + uy * shoulderDistance;
+    const rearX = start.x + ux * shoulderDistance * 0.55;
+    const rearY = start.y + uy * shoulderDistance * 0.55;
 
     ctx.save();
     ctx.lineCap = 'round';
-    ctx.globalAlpha = 0.34 * alpha;
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = Math.max(5, layout.slot * 0.19);
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(tip.x, tip.y);
-    ctx.stroke();
-
-    ctx.globalAlpha = 0.97 * alpha;
-    ctx.fillStyle = COLORS.card;
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = Math.max(1.6, layout.slot * 0.03);
     ctx.lineJoin = 'round';
+    ctx.fillStyle = COLORS.damageRed;
+    ctx.strokeStyle = COLORS.ink;
+    ctx.lineWidth = outline;
     ctx.beginPath();
     ctx.moveTo(start.x + px * baseHalf, start.y + py * baseHalf);
-    ctx.lineTo(shoulderX + px * half, shoulderY + py * half);
+    ctx.quadraticCurveTo(
+      rearX + px * half,
+      rearY + py * half,
+      shoulderX + px * half,
+      shoulderY + py * half,
+    );
     ctx.lineTo(tip.x, tip.y);
     ctx.lineTo(shoulderX - px * half, shoulderY - py * half);
-    ctx.lineTo(start.x - px * baseHalf, start.y - py * baseHalf);
+    ctx.quadraticCurveTo(
+      rearX - px * half,
+      rearY - py * half,
+      start.x - px * baseHalf,
+      start.y - py * baseHalf,
+    );
     ctx.closePath();
     ctx.fill();
-    ctx.stroke();
-
-    ctx.globalAlpha = 0.72 * alpha;
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = Math.max(1.2, layout.slot * 0.018);
-    ctx.beginPath();
-    ctx.moveTo(start.x + ux * Math.min(length * 0.2, layout.slot * 0.05), start.y + uy * Math.min(length * 0.2, layout.slot * 0.05));
-    ctx.lineTo(shoulderX, shoulderY);
     ctx.stroke();
     ctx.restore();
   }
@@ -1303,38 +1324,36 @@ export class BoardRenderer {
     ctx: CanvasRenderingContext2D,
     center: { x: number; y: number },
     layout: Layout,
-    accent: string,
-    pulse: number,
+    scale: number,
   ): void {
-    const rays: ReadonlyArray<readonly [number, number]> = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ];
-    const ringRadius = layout.slot * (0.1 + 0.15 * pulse);
-    ctx.save();
-    ctx.globalAlpha = 0.78 * pulse;
-    ctx.strokeStyle = COLORS.card;
-    ctx.lineWidth = Math.max(2, layout.slot * 0.038);
-    ctx.beginPath();
-    ctx.arc(center.x, center.y, ringRadius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = Math.max(1.6, layout.slot * 0.03);
-    const inner = ringRadius * 0.62;
-    const spark = layout.slot * 0.14 * pulse;
-    for (const [ox, oy] of rays) {
-      ctx.beginPath();
-      ctx.moveTo(center.x + ox * inner, center.y + oy * inner);
-      ctx.lineTo(center.x + ox * (inner + spark), center.y + oy * (inner + spark));
-      ctx.stroke();
+    const outer = layout.slot * 0.24 * scale;
+    const inner = outer * 0.48;
+    const outline = Math.max(3, layout.slot * 0.058);
+    if (outer <= outline * 0.75) {
+      return;
     }
-    ctx.fillStyle = COLORS.card;
+    ctx.save();
+    ctx.translate(center.x, center.y);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.fillStyle = COLORS.damageRed;
+    ctx.strokeStyle = COLORS.ink;
+    ctx.lineWidth = outline;
     ctx.beginPath();
-    ctx.arc(center.x, center.y, Math.max(2, layout.slot * 0.055 * pulse), 0, Math.PI * 2);
+    for (let index = 0; index < 8; index += 1) {
+      const radius = index % 2 === 0 ? outer : inner;
+      const angle = (Math.PI / 4) * index;
+      const x = Math.cos(angle) * radius;
+      const y = Math.sin(angle) * radius;
+      if (index === 0) {
+        ctx.moveTo(x, y);
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1562,6 +1581,8 @@ export class BoardRenderer {
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
+    this.overlayShakeX = shakeX;
+    this.overlayShakeY = shakeY;
 
     const intents = this.getIntents(activeState);
     const stagedEnemyIds = this.stagedCombatantIds('enemy', now);
@@ -1575,7 +1596,9 @@ export class BoardRenderer {
     this.drawHazards(ctx, activeState, layout, now);
     this.drawIntents(ctx, activeState, layout, visibleIntents, now);
     this.drawCore(ctx, activeState, layout, oldLayout, gridChanged, now, tokenLayout);
+    this.buffOverlay?.beginFrame();
     this.drawDice(ctx, activeState, layout, oldLayout, gridChanged, now, tokenLayout);
+    this.buffOverlay?.endFrame();
     this.drawEnemies(
       ctx,
       activeState,
@@ -2492,6 +2515,12 @@ export class BoardRenderer {
         scale,
         isDragged,
         idle,
+      );
+      this.buffOverlay?.place(
+        die,
+        center.x + offsetX + bump.x + this.overlayShakeX,
+        center.y + offsetY + bump.y + this.overlayShakeY,
+        (tokenLayout.slot - tokenLayout.gap) * 0.88 * scale,
       );
 
       if (drag && drag.mergeTargets.some((target) => isSamePos(target, die.pos))) {

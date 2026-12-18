@@ -94,4 +94,46 @@ describe('drag hover target resolution', () => {
       r: 0,
     });
   });
+
+  it('attacks an adjacent enemy instead of merging with a farther equal die in the same row', () => {
+    const drag = makeDrag({
+      from: { c: 1, r: 4 },
+      mergeTargets: [{ c: 4, r: 4 }],
+      attackTargets: [{ c: 2, r: 4 }],
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 0.6 }, SLOT)).toEqual({
+      c: 2,
+      r: 4,
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 1.2 }, SLOT)).toEqual({
+      c: 2,
+      r: 4,
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 2.2 }, SLOT)).toEqual({
+      c: 4,
+      r: 4,
+    });
+  });
+
+  it('keeps a diagonal strike when a row or column merge is also available', () => {
+    const drag = makeDrag({
+      from: { c: 1, r: 4 },
+      mergeTargets: [{ c: 4, r: 4 }],
+      attackTargets: [{ c: 2, r: 3 }],
+    });
+    expect(
+      resolveDragHoverTarget({ ...drag, offsetX: SLOT, offsetY: -SLOT }, SLOT),
+    ).toEqual({ c: 2, r: 3 });
+  });
+
+  it('does not merge on a diagonal drag with no diagonal target', () => {
+    const drag = makeDrag({
+      from: { c: 1, r: 4 },
+      mergeTargets: [{ c: 4, r: 4 }],
+      moveTargets: [{ c: 2, r: 4 }],
+    });
+    expect(
+      resolveDragHoverTarget({ ...drag, offsetX: SLOT, offsetY: SLOT }, SLOT),
+    ).toBeNull();
+  });
 });

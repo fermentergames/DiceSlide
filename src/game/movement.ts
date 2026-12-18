@@ -1,4 +1,3 @@
-import { BALANCE } from './balance';
 import {
   NEIGHBOR_ORDER,
   findDieAt,
@@ -11,7 +10,7 @@ import {
   keyOf,
 } from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
-import { getDieAbilities } from './upgrades';
+import { getDieAbilities } from './tactics';
 
 export function findMovableDie(state: GameState, from: Pos): PlayerDie | null {
   if (state.phase !== 'playing') {
@@ -26,9 +25,9 @@ function hasProjectileAt(state: GameState, pos: Pos): boolean {
 
 /**
  * Legal when a die moves one orthogonal step into an empty, non-Core cell.
- * Endless movement upgrades may allow a jump over an adjacent piece or a
- * two-cell stride through a clear intermediate cell; puzzles and the lab use
- * the fixed legacy level tiers.
+ * Endless movement tactics may allow a jump over an adjacent piece or a
+ * straight stride through a clear path; puzzles and the lab use the fixed
+ * legacy level tiers.
  */
 export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   const die = findMovableDie(state, from);
@@ -53,21 +52,40 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   }
   const dc = to.c - from.c;
   const dr = to.r - from.r;
-  if (Math.abs(dc) + Math.abs(dr) !== 2 || (dc !== 0 && dr !== 0)) {
+  if (dc !== 0 && dr !== 0) {
+    return false;
+  }
+  const distance = Math.abs(dc) + Math.abs(dr);
+  if (distance < 2 || distance > 3) {
     return false;
   }
   const abilities = getDieAbilities(state, die);
-  const mid = { c: from.c + Math.sign(dc), r: from.r + Math.sign(dr) };
+  const stepC = Math.sign(dc);
+  const stepR = Math.sign(dr);
+  const mid = { c: from.c + stepC, r: from.r + stepR };
   if (isTerrainBlocked(state.terrain, mid) || isBombHazardAt(state, mid)) {
     return false;
   }
   if (findDieAt(state.dice, mid) || isSamePos(mid, state.core.pos)) {
-    return abilities.jump;
+    return distance === 2 && abilities.jump;
   }
-  if (!abilities.stride || BALANCE.strideDistance < 2) {
+  if (!abilities.stride || distance > abilities.strideDistance) {
     return false;
   }
-  return !findEnemyAt(state.enemies, mid) && !hasProjectileAt(state, mid);
+  for (let step = 1; step < distance; step += 1) {
+    const cell = { c: from.c + stepC * step, r: from.r + stepR * step };
+    if (
+      isTerrainBlocked(state.terrain, cell) ||
+      isBombHazardAt(state, cell) ||
+      findDieAt(state.dice, cell) ||
+      findEnemyAt(state.enemies, cell) ||
+      isSamePos(cell, state.core.pos) ||
+      hasProjectileAt(state, cell)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Adjacent empty cell in a direction, or the jump landing past an adjacent die or the Core. */
@@ -94,11 +112,14 @@ export function findMoveTargetInDirection(
 
 /** Empty adjacent cells plus legal jump and stride landings. */
 export function getValidMoveTargets(state: GameState, from: Pos): Pos[] {
-  if (!findMovableDie(state, from)) {
+  const die = findMovableDie(state, from);
+  if (!die) {
     return [];
   }
   const targets: Pos[] = [];
   const seen = new Set<string>();
+  const abilities = getDieAbilities(state, die);
+  const maxDistance = Math.max(2, abilities.strideDistance);
   const add = (pos: Pos): void => {
     const key = keyOf(pos);
     if (seen.has(key) || !canMoveDie(state, from, pos)) {
@@ -110,8 +131,9 @@ export function getValidMoveTargets(state: GameState, from: Pos): Pos[] {
   for (const direction of NEIGHBOR_ORDER) {
     const dc = Math.sign(direction.c);
     const dr = Math.sign(direction.r);
-    add({ c: from.c + dc, r: from.r + dr });
-    add({ c: from.c + dc * 2, r: from.r + dr * 2 });
+    for (let step = 1; step <= maxDistance; step += 1) {
+      add({ c: from.c + dc * step, r: from.r + dr * step });
+    }
   }
   return targets;
 }

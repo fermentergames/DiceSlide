@@ -7,7 +7,7 @@ import {
   previewPlayerAttack,
 } from '../game/selectors';
 import type { GameState, Pos } from '../game/types';
-import { getDieAbilities } from '../game/upgrades';
+import { getDieAbilities } from '../game/tactics';
 import type { BoardRenderer, DragVisual } from './boardRenderer';
 
 export interface InputCallbacks {
@@ -19,6 +19,19 @@ export interface InputCallbacks {
   onInspectEnemy: (pos: Pos) => void;
   onInspectDie: (pos: Pos) => void;
   onInspectCore: (pos: Pos) => void;
+}
+
+const DIAGONAL_DRAG_RATIO = Math.tan(Math.PI / 6);
+
+/** Drags in the 30°-60° sector are diagonal; all others are cardinal. */
+function isDiagonalDragIntent(offsetX: number, offsetY: number): boolean {
+  const absX = Math.abs(offsetX);
+  const absY = Math.abs(offsetY);
+  return (
+    absX > 0 &&
+    absY > 0 &&
+    Math.min(absX, absY) >= Math.max(absX, absY) * DIAGONAL_DRAG_RATIO
+  );
 }
 
 /**
@@ -34,6 +47,7 @@ export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | nu
   if (magnitude < threshold) {
     return null;
   }
+  const diagonalIntent = isDiagonalDragIntent(drag.offsetX, drag.offsetY);
   const targets = [...drag.mergeTargets, ...drag.moveTargets, ...drag.attackTargets];
   let best: Pos | null = null;
   let bestScore = Number.NEGATIVE_INFINITY;
@@ -44,6 +58,10 @@ export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | nu
     if (distance < 1) {
       continue;
     }
+    const targetIsDiagonal = dc !== 0 && dr !== 0;
+    if (targetIsDiagonal !== diagonalIntent) {
+      continue;
+    }
     const targetX = dc * slot;
     const targetY = dr * slot;
     const targetMagnitude = Math.hypot(targetX, targetY);
@@ -52,6 +70,7 @@ export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | nu
       continue;
     }
     const isMerge = drag.mergeTargets.some((mergeTarget) => isSamePos(mergeTarget, target));
+    let hasCloserAttack = false;
     if (isMerge) {
       let closerMoveReach = 0;
       let hasCloserMove = false;
@@ -76,11 +95,28 @@ export function resolveDragHoverTarget(drag: DragVisual, slot: number): Pos | nu
       if (hasCloserMove && magnitude <= closerMoveReach * slot + 0.5) {
         continue;
       }
+      for (const attackTarget of drag.attackTargets) {
+        const adc = attackTarget.c - drag.from.c;
+        const adr = attackTarget.r - drag.from.r;
+        const attackDistance = Math.hypot(adc, adr);
+        if (attackDistance <= 0) {
+          continue;
+        }
+        const sameDirection = (adc / attackDistance) * targetDirC + (adr / attackDistance) * targetDirR;
+        if (sameDirection < 0.999) {
+          continue;
+        }
+        if (attackDistance < distance - 1e-6) {
+          hasCloserAttack = true;
+          break;
+        }
+      }
     }
     const distanceError = Math.abs(targetMagnitude - magnitude) / slot;
     // Prefer a merge over a farther move (jump landing/stride) only while the
-    // drag has not passed the merge cell; past it, distance picks the landing.
-    const mergeBias = isMerge && magnitude <= targetMagnitude + 0.5 * slot ? 1.5 : 0;
+    // drag has not passed the merge cell, and never over a closer attack.
+    const mergeBias =
+      isMerge && !hasCloserAttack && magnitude <= targetMagnitude + 0.5 * slot ? 1.5 : 0;
     const score = alignment * 2 - distanceError * 0.35 + mergeBias;
     if (best === null || score > bestScore) {
       bestScore = score;
@@ -247,7 +283,7 @@ export class BoardInput {
     }
 
     let to: Pos;
-    if (Math.min(Math.abs(dx), Math.abs(dy)) >= threshold) {
+    if (isDiagonalDragIntent(dx, dy)) {
       to = { c: from.c + (dx > 0 ? 1 : -1), r: from.r + (dy > 0 ? 1 : -1) };
     } else if (Math.abs(dx) >= Math.abs(dy)) {
       to = { c: from.c + (dx > 0 ? 1 : -1), r: from.r };
@@ -330,7 +366,7 @@ export class BoardInput {
       reach = Math.max(reach, 2);
     }
     if (abilities.stride) {
-      reach = Math.max(reach, BALANCE.strideDistance);
+      reach = Math.max(reach, abilities.strideDistance);
     }
     if (abilities.pierce) {
       reach = Math.max(reach, BALANCE.pierceLength);

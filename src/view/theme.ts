@@ -12,6 +12,7 @@ export const COLORS = {
   sunnySoft: '#FFE9A8',
   coral: '#FF7F70',
   coralDark: '#E45F53',
+  damageRed: '#FF2D2D',
   sky: '#6FBCF0',
   skyDark: '#3E9BDC',
   lilac: '#B59BF2',

@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../game/rules';
+import { emptyDieBuffs, TACTIC_TUNING, type DieBuffs } from '../game/tactics';
 import type { Enemy } from '../game/types';
 import { buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './tooltip';
+
+function makeDie(
+  id: number,
+  level: number,
+  hp: number,
+  buffs: Partial<DieBuffs> = {},
+): { id: number; pos: { c: number; r: number }; level: number; hp: number; buffs: DieBuffs } {
+  return { id, pos: { c: 0, r: 0 }, level, hp, buffs: { ...emptyDieBuffs(), ...buffs } };
+}
 
 describe('tooltip content', () => {
   it('summarizes enemy stats and gimmick concisely', () => {
@@ -24,7 +34,7 @@ describe('tooltip content', () => {
   });
 
   it('summarizes the Core with its HP and a plea to protect it', () => {
-    const tip = buildCoreTooltip({ pos: { c: 1, r: 4 }, hp: 7, maxHp: 10 });
+    const tip = buildCoreTooltip({ pos: { c: 1, r: 4 }, hp: 7, maxHp: 10, wardNext: 0 });
     expect(tip.title).toBe('Core');
     expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['♥7/10']);
     expect(tip.note?.text).toBe('Protect me!');
@@ -33,15 +43,15 @@ describe('tooltip content', () => {
 
   it('lists cumulative fixed unlocks in puzzles and the lab', () => {
     const legacyState = { ...createInitialState(1), puzzleId: 'legacy' };
-    const level1 = buildDieTooltip(legacyState, { id: 1, pos: { c: 0, r: 0 }, level: 1, hp: 1 });
+    const level1 = buildDieTooltip(legacyState, makeDie(1, 1, 1));
     expect(level1.chips).toEqual(['🔒 None']);
 
-    const level4 = buildDieTooltip(legacyState, { id: 2, pos: { c: 0, r: 0 }, level: 4, hp: 2 });
+    const level4 = buildDieTooltip(legacyState, makeDie(2, 4, 2));
     expect(level4.badge).toBe('Lv 4');
     expect(level4.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['⚔4', '♥2/4']);
     expect(level4.chips).toEqual(['⤴ Jump', '↗ Diag', '➤ Pierce 3']);
 
-    const level8 = buildDieTooltip(legacyState, { id: 3, pos: { c: 0, r: 0 }, level: 8, hp: 8 });
+    const level8 = buildDieTooltip(legacyState, makeDie(3, 8, 8));
     expect(level8.chips).toEqual([
       '⤴ Jump',
       '↗ Diag',
@@ -51,35 +61,44 @@ describe('tooltip content', () => {
     ]);
   });
 
-  it('lists active endless upgrades instead of automatic level unlocks', () => {
+  it('lists temporary buffs and ability charges in endless instead of automatic level unlocks', () => {
     const bare = createInitialState(1);
-    const unupgraded = buildDieTooltip(bare, { id: 1, pos: { c: 0, r: 0 }, level: 8, hp: 8 });
-    expect(unupgraded.chipsTitle).toBe('✨ Upgrades');
-    expect(unupgraded.chips).toEqual(['— None']);
+    const unbuffed = buildDieTooltip(bare, makeDie(1, 8, 8));
+    expect(unbuffed.chipsTitle).toBe('✦ Temporary buffs');
+    expect(unbuffed.chips).toEqual(['— None']);
 
-    const upgraded = {
-      ...createInitialState(1),
-      upgradeStacks: {
-        leapfrog: 1,
-        diagonalStrike: 1,
-        pierce: 1,
-        armor: 1,
-        stride: 1,
-        backstab: 1,
-        freshEdge: 1,
-        sharpenedPips: 2,
-      },
-    };
-    const tip = buildDieTooltip(upgraded, { id: 2, pos: { c: 0, r: 0 }, level: 4, hp: 2 });
+    const buffed = makeDie(2, 4, 2, {
+      powerNext: 3,
+      powerNextTurn: [{ amount: 2, expiresOnTurn: 3 }],
+      backstabNext: 3,
+      blockNext: 2,
+      wardNext: 1,
+      staggerNext: 1,
+      leechNext: 2,
+      jumpCharges: 1,
+      strideCharges: 1,
+      diagonalCharges: 1,
+      pierceCharges: 1,
+    });
+    const tip = buildDieTooltip(bare, buffed);
     expect(tip.chips).toEqual([
-      '⤴ Leapfrog',
-      '↗ Diagonal Strike',
-      '➤ Pierce',
-      '🛡 Armor',
-      '⇥ Stride',
-      '🗡️ Backstab',
-      '✨ Fresh Edge',
-      '✳ Sharpened Pips ×2',
+      '⚔ Next attack +3',
+      '⏳ Next-turn attack +2',
+      '🗡 Backstab +3',
+      '🛡 Block 2',
+      '✨ Ward ×1',
+      '💫 Stagger +1',
+      '🩸 Leech 2',
+      '⤴ Jump ×1',
+      `👟 Stride ${TACTIC_TUNING.tempStrideDistance} ×1`,
+      '↗ Diagonal ×1',
+      '➤ Pierce ×1',
+    ]);
+
+    const low = makeDie(3, 2, 2, { diagonalCharges: 1, pierceCharges: 1 });
+    expect(buildDieTooltip(bare, low).chips).toEqual([
+      '↗ Diagonal ×1',
+      `➤ Pierce ×1 (needs Lv${TACTIC_TUNING.pierceMinLevel})`,
     ]);
   });
 });

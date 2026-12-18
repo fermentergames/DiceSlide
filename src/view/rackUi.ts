@@ -1,6 +1,5 @@
 import { BALANCE } from '../game/balance';
 import type { GameState } from '../game/types';
-import { getRackFillTurns } from '../game/upgrades';
 
 export interface RackUiCallbacks {
   getState: () => GameState;
@@ -67,7 +66,7 @@ export class RackUi {
 
   update(state: GameState, busy: boolean): void {
     const playing = state.phase === 'playing';
-    const fillTurns = getRackFillTurns(state);
+    const fillTurns = BALANCE.rackFillTurns;
     for (let index = 0; index < this.slots.length; index += 1) {
       const button = this.slots[index];
       if (!button) {

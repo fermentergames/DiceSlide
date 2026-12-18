@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Enemy, GameEvent, PlayerDie } from '../game/types';
+import { emptyDieBuffs } from '../game/tactics';
 import {
   buildEnemyBattleBeats,
   buildEnemyStrikeBeats,
@@ -35,6 +36,7 @@ function makeDie(overrides: Partial<PlayerDie> = {}): PlayerDie {
     pos: { c: 2, r: 3 },
     level: 3,
     hp: 3,
+    buffs: emptyDieBuffs(),
     ...overrides,
   };
 }

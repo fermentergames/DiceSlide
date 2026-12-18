@@ -7,6 +7,7 @@ import { planEnemyIntent } from './pathing';
 import { nextRandom } from './rng';
 import { dispatch, eventsDamageCore } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
+import { emptyDieBuffs } from './tactics';
 import type {
   Enemy,
   EnemyKind,
@@ -78,6 +79,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     pos: { ...entry.pos },
     level: entry.level,
     hp: entry.hp ?? entry.level,
+    buffs: emptyDieBuffs(),
   }));
   const enemies: Enemy[] = def.enemies.map((entry) => {
     const stats = ENEMY_STATS[entry.kind];
@@ -99,15 +101,15 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     rngState: 0,
     nextId,
     grid,
-    core: { pos: corePos, hp: coreHp, maxHp: coreHp },
+    core: { pos: corePos, hp: coreHp, maxHp: coreHp, wardNext: 0 },
     dice,
     enemies,
     projectiles: [],
     hazards: [],
     terrain: (def.terrain ?? []).map((tile) => ({ kind: tile.kind, pos: { ...tile.pos } })),
     rack,
-    upgradeStacks: {},
-    pendingUpgradeOffers: null,
+    catalysts: [],
+    pendingTacticOffers: null,
     actionsTaken: 0,
     waveIndex: 0,
     phase: 'playing',
@@ -153,8 +155,13 @@ export function getValidPuzzleActions(state: GameState): GameAction[] {
 function puzzleStateKey(state: GameState): string {
   return JSON.stringify({
     grid: state.grid,
-    core: state.core,
-    dice: state.dice,
+    core: { pos: state.core.pos, hp: state.core.hp, maxHp: state.core.maxHp },
+    dice: state.dice.map((die) => ({
+      id: die.id,
+      pos: die.pos,
+      level: die.level,
+      hp: die.hp,
+    })),
     enemies: state.enemies,
     projectiles: state.projectiles,
     hazards: state.hazards,

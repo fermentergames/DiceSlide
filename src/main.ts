@@ -16,7 +16,7 @@ import {
   resolveEnemyPhase,
 } from './game/rules';
 import { isValidPlacementCell } from './game/supply';
-import type { UpgradeId } from './game/upgrades';
+import type { TacticId } from './game/tactics';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import {
@@ -476,8 +476,8 @@ function finishBusy(token: number): void {
   busy = false;
   busyTimer = null;
   updateUi(false);
-  if (state.phase === 'upgrade') {
-    showUpgradeChoice();
+  if (state.phase === 'reward') {
+    showTacticChoice();
     return;
   }
   if (state.phase !== 'playing') {
@@ -490,25 +490,25 @@ function finishBusy(token: number): void {
   }
 }
 
-function showUpgradeChoice(): void {
-  if (state.phase !== 'upgrade' || !state.pendingUpgradeOffers) {
+function showTacticChoice(): void {
+  if (state.phase !== 'reward' || !state.pendingTacticOffers) {
     return;
   }
-  hud.showUpgradeChoice(
+  hud.showTacticChoice(
     state.waveIndex + 1,
-    state.pendingUpgradeOffers,
-    state.upgradeStacks,
-    (upgradeId) => handleChooseUpgrade(upgradeId),
+    state.pendingTacticOffers,
+    state,
+    (tacticId) => handleChooseTactic(tacticId),
     undoHistory.canUndo ? () => handleUndo() : undefined,
   );
 }
 
-function handleChooseUpgrade(upgradeId: UpgradeId): void {
-  if (busy || state.phase !== 'upgrade') {
+function handleChooseTactic(tacticId: TacticId): void {
+  if (busy || state.phase !== 'reward') {
     return;
   }
   const prev = state;
-  const result = dispatchPlayerAction(state, { type: 'chooseUpgrade', upgradeId });
+  const result = dispatchPlayerAction(state, { type: 'chooseTactic', tacticId });
   if (!result.changed) {
     return;
   }

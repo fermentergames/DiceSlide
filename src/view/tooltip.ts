@@ -1,13 +1,6 @@
 import { ENEMY_STATS } from '../game/balance';
-import {
-  getDieAbilities,
-  getUpgradeDef,
-  getUpgradeStacks,
-  hasUpgrade,
-  TIER_UNLOCKS,
-  UPGRADE_TUNING,
-  type UpgradeId,
-} from '../game/upgrades';
+import { getDieAbilities, TACTIC_TUNING } from '../game/tactics';
+import { TIER_UNLOCKS } from '../game/upgrades';
 import type { CoreState, Enemy, EnemyKind, GameState, PlayerDie } from '../game/types';
 
 export interface TooltipStat {
@@ -88,21 +81,34 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
       (unlock) => `${unlock.icon} ${unlock.short}`,
     );
   } else {
-    const active: UpgradeId[] = [];
-    if (abilities.jump) active.push('leapfrog');
-    if (abilities.diagonal) active.push('diagonalStrike');
-    if (abilities.pierce) active.push('pierce');
-    if (abilities.armor > 0) active.push('armor');
-    if (abilities.stride) active.push('stride');
-    if (hasUpgrade(state, 'backstab')) active.push('backstab');
-    if (hasUpgrade(state, 'freshEdge')) active.push('freshEdge');
-    if (die.level <= UPGRADE_TUNING.rallyMaxLevel && hasUpgrade(state, 'rally')) active.push('rally');
-    if (hasUpgrade(state, 'sharpenedPips')) active.push('sharpenedPips');
-    chips = active.flatMap((id) => {
-      const def = getUpgradeDef(id);
-      const stacks = getUpgradeStacks(state, id);
-      return [stacks > 1 ? `${def.icon} ${def.name} ×${stacks}` : `${def.icon} ${def.name}`];
-    });
+    const buffs = die.buffs;
+    chips = [];
+    if (buffs.powerNext > 0) chips.push(`⚔ Next attack +${buffs.powerNext}`);
+    const nextTurn = buffs.powerNextTurn.reduce((sum, entry) => sum + entry.amount, 0);
+    if (nextTurn > 0) chips.push(`⏳ Next-turn attack +${nextTurn}`);
+    if (buffs.backstabNext > 0) chips.push(`🗡 Backstab +${buffs.backstabNext}`);
+    if (buffs.blockNext > 0) chips.push(`🛡 Block ${buffs.blockNext}`);
+    if (buffs.wardNext > 0) chips.push(`✨ Ward ×${buffs.wardNext}`);
+    if (buffs.staggerNext > 0) chips.push(`💫 Stagger +${buffs.staggerNext}`);
+    if (buffs.leechNext > 0) chips.push(`🩸 Leech ${buffs.leechNext}`);
+    if (buffs.jumpCharges > 0) chips.push(`⤴ Jump ×${buffs.jumpCharges}`);
+    if (buffs.strideCharges > 0) {
+      chips.push(`👟 Stride ${TACTIC_TUNING.tempStrideDistance} ×${buffs.strideCharges}`);
+    }
+    if (buffs.diagonalCharges > 0) {
+      const gate =
+        die.level < TACTIC_TUNING.diagonalMinLevel
+          ? ` (needs Lv${TACTIC_TUNING.diagonalMinLevel})`
+          : '';
+      chips.push(`↗ Diagonal ×${buffs.diagonalCharges}${gate}`);
+    }
+    if (buffs.pierceCharges > 0) {
+      const gate =
+        die.level < TACTIC_TUNING.pierceMinLevel
+          ? ` (needs Lv${TACTIC_TUNING.pierceMinLevel})`
+          : '';
+      chips.push(`➤ Pierce ×${buffs.pierceCharges}${gate}`);
+    }
   }
   return {
     titleIcon: '🎲',
@@ -113,7 +119,7 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
       { icon: '♥', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
     ],
     note: null,
-    chipsTitle: legacy ? '✨ Unlocks' : '✨ Upgrades',
+    chipsTitle: legacy ? '✨ Unlocks' : '✦ Temporary buffs',
     chips: chips.length > 0 ? chips : [legacy ? '🔒 None' : '— None'],
   };
 }

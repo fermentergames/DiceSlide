@@ -1,4 +1,4 @@
-import { previewPlayerAttack } from './combat';
+import { enemyIntentThreatensPos, previewPlayerAttack } from './combat';
 import {
   findDieAt,
   isDeployCell,
@@ -10,7 +10,7 @@ import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
-import type { UpgradeId } from './upgrades';
+import { TACTIC_TUNING, type TacticId } from './tactics';
 import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, Pos } from './types';
 
 export type BotPolicy = 'bunker' | 'active';
@@ -300,6 +300,17 @@ function chooseBestAttack(state: GameState): AttackChoice | null {
   return best;
 }
 
+function cellThreatScore(state: GameState, pos: Pos): number {
+  let score = 0;
+  for (const enemy of state.enemies) {
+    if (!enemyIntentThreatensPos(enemy, pos)) {
+      continue;
+    }
+    score += enemy.countdown <= 1 ? 6 : 2;
+  }
+  return score;
+}
+
 function chooseAdvanceMove(state: GameState): GameAction | null {
   if (state.enemies.length === 0) {
     return null;
@@ -307,10 +318,12 @@ function chooseAdvanceMove(state: GameState): GameAction | null {
   let best: { action: GameAction; score: number } | null = null;
   for (const die of state.dice) {
     const currentNearest = nearestEnemyDistance(state, die.pos);
+    const currentThreat = cellThreatScore(state, die.pos);
     for (const target of getValidMoveTargets(state, die.pos)) {
       const nextNearest = nearestEnemyDistance(state, target);
+      const nextThreat = cellThreatScore(state, target);
       const improvement = currentNearest - nextNearest;
-      if (improvement <= 0) {
+      if (improvement <= 0 && nextThreat >= currentThreat) {
         continue;
       }
       let score = improvement * 50;
@@ -318,12 +331,14 @@ function chooseAdvanceMove(state: GameState): GameAction | null {
       if (nextNearest === 1) {
         score += 60;
       }
+      score += (currentThreat - nextThreat) * 35;
       if (isGuardCell(state, die.pos) && !isGuardCell(state, target)) {
         score -= 40;
       }
       if (hasHazardAt(state, target)) {
         score -= 50;
       }
+      score -= nextThreat * 20;
       if (score > 0 && (!best || score > best.score)) {
         best = {
           action: { type: 'moveDie', from: { ...die.pos }, to: { ...target } },
@@ -450,49 +465,156 @@ function countDiceLost(event: GameEvent): number {
   }
 }
 
-const ACTIVE_UPGRADE_PRIORITY: readonly UpgradeId[] = [
-  'leapfrog',
-  'armor',
+const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
+  'corePlating',
+  'placementGuard',
+  'bloodiedFury',
+  'counterweight',
+  'highGround',
+  'keenEdge',
+  'soulHarvest',
+  'deathThroes',
+  'vengeance',
+  'rampage',
+  'executionersChain',
+  'leapfrogMomentum',
+  'leapfrogShockwave',
+  'leapfrogVitality',
+  'mergePulse',
+  'plunge',
+  'opportunist',
+  'coreWard',
+  'fieldRepair',
+  'bulwark',
+  'aegis',
+  'fieldMending',
+  'battleCry',
   'sharpenedPips',
-  'stride',
-  'diagonalStrike',
-  'pierce',
+  'rally',
+  'leechingStrike',
+  'windStep',
+  'leapfrogBoots',
+  'longReach',
+  'piercingTips',
+  'rackSurge',
+  'loadedDice',
+  'hazardPurge',
+  'staggeringBlow',
   'backstab',
   'freshEdge',
-  'quickRack',
-  'loadedDice',
-  'corePlating',
-  'fieldRepair',
-  'rally',
 ];
 
-const BUNKER_UPGRADE_PRIORITY: readonly UpgradeId[] = [
-  'corePlating',
-  'fieldRepair',
-  'armor',
-  'quickRack',
-  'loadedDice',
-  'leapfrog',
-  'stride',
-  'sharpenedPips',
-  'diagonalStrike',
-  'pierce',
-  'backstab',
-  'freshEdge',
-  'rally',
-];
-
-function chooseBotUpgrade(state: GameState, policy: BotPolicy): UpgradeId {
-  const offers = state.pendingUpgradeOffers;
+function chooseBotTactic(state: GameState, policy: BotPolicy): TacticId {
+  const offers = state.pendingTacticOffers;
   if (!offers || offers.length === 0) {
-    throw new Error('No pending upgrade offers');
+    throw new Error('No pending tactic offers');
   }
-  const priority = policy === 'active' ? ACTIVE_UPGRADE_PRIORITY : BUNKER_UPGRADE_PRIORITY;
+  if (policy === 'active') {
+    let best = offers[0];
+    let bestScore = Number.NEGATIVE_INFINITY;
+    for (const id of offers) {
+      const score = activeTacticScore(state, id);
+      if (score > bestScore) {
+        bestScore = score;
+        best = id;
+      }
+    }
+    if (!best) {
+      throw new Error('No tactic offer available');
+    }
+    return best;
+  }
+  const priority = BUNKER_TACTIC_PRIORITY;
   const chosen = priority.find((id) => offers.includes(id)) ?? offers[0];
   if (!chosen) {
-    throw new Error('No upgrade offer available');
+    throw new Error('No tactic offer available');
   }
   return chosen;
+}
+
+function activeTacticScore(state: GameState, id: TacticId): number {
+  const diceCount = state.dice.length;
+  const missingCore = state.core.maxHp - state.core.hp;
+  const missingHp = state.dice.reduce((sum, die) => sum + (die.level - die.hp), 0);
+  const fullDice = state.dice.filter((die) => die.hp === die.level).length;
+  const highDice = state.dice.filter((die) => die.level >= 3).length;
+  const lowDice = state.dice.filter((die) => die.level <= 2).length;
+  switch (id) {
+    case 'aegis':
+      return 64 + diceCount * 9 + missingCore * 4;
+    case 'bulwark':
+      return 56 + diceCount * 8 + missingCore * 3;
+    case 'battleCry':
+      return 55 + diceCount * 8;
+    case 'sharpenedPips':
+      return highDice > 0 ? 50 + highDice * 10 : 12;
+    case 'rally':
+      return lowDice > 0 ? 48 + lowDice * 9 : 12;
+    case 'freshEdge':
+      return fullDice > 0 ? 44 + fullDice * 9 : 30;
+    case 'backstab':
+      return 46 + diceCount * 7;
+    case 'leechingStrike':
+      return 44 + diceCount * 5 + missingHp * 2;
+    case 'staggeringBlow':
+      return 46 + diceCount * 6;
+    case 'fieldMending':
+      return missingHp > 0 ? 50 + missingHp * 12 : 5;
+    case 'corePlating':
+      return 100 + missingCore * 12;
+    case 'fieldRepair':
+      return 60 + missingCore * 14;
+    case 'coreWard':
+      return 46 + missingCore * 9;
+    case 'placementGuard':
+      return 54 + diceCount * 4;
+    case 'bloodiedFury':
+      return 68 + diceCount * 3;
+    case 'rampage':
+      return 64 + diceCount * 3;
+    case 'executionersChain':
+      return 66 + diceCount * 3;
+    case 'mergePulse':
+      return 66;
+    case 'counterweight':
+      return 58;
+    case 'soulHarvest':
+      return 63 + diceCount * 2;
+    case 'deathThroes':
+      return 64 + diceCount * 2;
+    case 'vengeance':
+      return 68 + diceCount * 2;
+    case 'keenEdge':
+      return 54;
+    case 'opportunist':
+      return 57;
+    case 'highGround':
+      return 38;
+    case 'plunge':
+      return 36;
+    case 'leapfrogMomentum':
+      return 44;
+    case 'leapfrogShockwave':
+      return 42;
+    case 'leapfrogVitality':
+      return 46;
+    case 'leapfrogBoots':
+      return 52;
+    case 'windStep':
+      return 50;
+    case 'longReach':
+      return state.dice.some((die) => die.level >= TACTIC_TUNING.diagonalMinLevel) ? 56 : 18;
+    case 'piercingTips':
+      return state.dice.some((die) => die.level >= TACTIC_TUNING.pierceMinLevel) ? 60 : 18;
+    case 'rackSurge':
+      return 36;
+    case 'loadedDice':
+      return 36;
+    case 'hazardPurge':
+      return state.hazards.length > 0 ? 48 : 5;
+    default:
+      return 40;
+  }
 }
 
 export function runSimulation(
@@ -512,11 +634,11 @@ export function runSimulation(
 
   let step = 0;
   while (step < maxActions && state.waveIndex < waveLimit) {
-    if (state.phase === 'upgrade') {
-      const chosen = chooseBotUpgrade(state, policy);
-      const result = dispatch(state, { type: 'chooseUpgrade', upgradeId: chosen });
+    if (state.phase === 'reward') {
+      const chosen = chooseBotTactic(state, policy);
+      const result = dispatch(state, { type: 'chooseTactic', tacticId: chosen });
       if (!result.changed) {
-        throw new Error(`Bot upgrade was rejected: ${chosen}`);
+        throw new Error(`Bot tactic was rejected: ${chosen}`);
       }
       state = result.state;
       continue;
