@@ -136,4 +136,22 @@ describe('drag hover target resolution', () => {
       resolveDragHoverTarget({ ...drag, offsetX: SLOT, offsetY: SLOT }, SLOT),
     ).toBeNull();
   });
+
+  it('picks a nearer or farther equal die in the same direction by drag distance', () => {
+    const drag = makeDrag({
+      from: { c: 1, r: 4 },
+      mergeTargets: [
+        { c: 1, r: 3 },
+        { c: 1, r: 2 },
+      ],
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetY: -SLOT * 0.5 }, SLOT)).toEqual({
+      c: 1,
+      r: 3,
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetY: -SLOT * 1.7 }, SLOT)).toEqual({
+      c: 1,
+      r: 2,
+    });
+  });
 });

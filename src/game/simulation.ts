@@ -493,7 +493,6 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'rally',
   'leechingStrike',
   'windStep',
-  'leapfrogBoots',
   'longReach',
   'piercingTips',
   'rackSurge',
@@ -598,8 +597,6 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 42;
     case 'leapfrogVitality':
       return 46;
-    case 'leapfrogBoots':
-      return 52;
     case 'windStep':
       return 50;
     case 'longReach':

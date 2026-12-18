@@ -9,7 +9,6 @@ export type BuffIconKey =
   | 'ward'
   | 'stagger'
   | 'leech'
-  | 'jump'
   | 'stride'
   | 'diagonal'
   | 'pierce';
@@ -39,7 +38,6 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
     'M12 3c3.2 4.2 5.5 7.1 5.5 10.3A5.5 5.5 0 0 1 6.5 13.3C6.5 10.1 8.8 7.2 12 3Z',
     'M12 10v5M9.5 12.5h5',
   ],
-  jump: ['M5 19C5 11 9.5 6 17 6', 'M13.5 2.5 18 6l-4.2 4'],
   stride: ['M4 7l5 5-5 5', 'M11 7l5 5-5 5'],
   diagonal: ['M5 19 19 5', 'M11 5h8v8'],
   pierce: ['M4 12h13', 'M13 7l5 5-5 5', 'M5 8l3 4-3 4', 'M9 8l3 4-3 4'],
@@ -71,9 +69,6 @@ export function getDieBuffBadges(die: PlayerDie): DieBuffBadge[] {
   }
   if (buffs.leechNext > 0) {
     badges.push({ key: 'leech', label: `+${buffs.leechNext}` });
-  }
-  if (buffs.jumpCharges > 0) {
-    badges.push({ key: 'jump', label: `×${buffs.jumpCharges}` });
   }
   if (buffs.strideCharges > 0) {
     badges.push({ key: 'stride', label: `×${buffs.strideCharges}` });
@@ -149,7 +144,7 @@ export class DieBuffOverlay {
     this.seen.add(die.id);
     node.root.hidden = false;
     node.root.style.setProperty('--x', `${centerX.toFixed(2)}px`);
-    node.root.style.setProperty('--y', `${centerY.toFixed(2)}px`);
+    node.root.style.setProperty('--y', `${(centerY + dieSize * 0.46).toFixed(2)}px`);
     node.root.style.setProperty('--die-size', `${Math.max(18, dieSize).toFixed(2)}px`);
     const signature = badges.map((badge) => `${badge.key}:${badge.label}`).join('|');
     if (node.signature !== signature) {

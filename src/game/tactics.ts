@@ -23,7 +23,6 @@ export interface DieBuffs {
   staggerNext: number;
   /** Next attack heals the attacker for this much if damage is dealt. */
   leechNext: number;
-  jumpCharges: number;
   strideCharges: number;
   diagonalCharges: number;
   pierceCharges: number;
@@ -38,7 +37,6 @@ export function emptyDieBuffs(): DieBuffs {
     wardNext: 0,
     staggerNext: 0,
     leechNext: 0,
-    jumpCharges: 0,
     strideCharges: 0,
     diagonalCharges: 0,
     pierceCharges: 0,
@@ -78,7 +76,7 @@ export type CommandId =
   | 'sharpenedPips'
   | 'rally';
 
-export type AbilityId = 'windStep' | 'leapfrogBoots' | 'longReach' | 'piercingTips';
+export type AbilityId = 'windStep' | 'longReach' | 'piercingTips';
 
 export type FieldId = 'rackSurge' | 'loadedDice' | 'coreWard' | 'fieldRepair' | 'hazardPurge';
 
@@ -143,14 +141,14 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     name: 'Leapfrog Momentum',
     icon: '⤴',
     category: 'catalyst',
-    description: `When a die jumps over a die or the Core, the jumper gains +${TACTIC_TUNING.leapfrogMomentumPower} power on its next-turn attack.`,
+    description: `When a die jumps over a die or the Core, the jumper gains +${TACTIC_TUNING.leapfrogMomentumPower} power on its next attack.`,
   },
   {
     id: 'leapfrogShockwave',
     name: 'Leapfrog Shockwave',
     icon: '⚡',
     category: 'catalyst',
-    description: `When a die jumps over a friendly die, the hopped-over die gains +${TACTIC_TUNING.leapfrogShockwavePower} power on its next-turn attack.`,
+    description: `When a die jumps over a friendly die, the hopped-over die gains +${TACTIC_TUNING.leapfrogShockwavePower} power on its next attack.`,
   },
   {
     id: 'leapfrogVitality',
@@ -178,14 +176,14 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     name: "Executioner's Chain",
     icon: '⛓️',
     category: 'catalyst',
-    description: `When a die’s player-initiated attack kills an enemy, the killer gains +${TACTIC_TUNING.executionersChainPower} power on its next-turn attack per kill.`,
+    description: `When a die’s player-initiated attack kills an enemy, the killer gains +${TACTIC_TUNING.executionersChainPower} power on its next attack per kill.`,
   },
   {
     id: 'bloodiedFury',
     name: 'Bloodied Fury',
     icon: '🔥',
     category: 'catalyst',
-    description: `When a die takes damage and survives, it gains +${TACTIC_TUNING.bloodiedFuryPower} power on its next-turn attack.`,
+    description: `When a die takes damage and survives, it gains +${TACTIC_TUNING.bloodiedFuryPower} power on its next attack.`,
   },
   {
     id: 'mergePulse',
@@ -199,14 +197,14 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     name: 'Rampage',
     icon: '💪',
     category: 'catalyst',
-    description: `When a die makes a player-initiated attack and survives, it gains +${TACTIC_TUNING.rampagePower} power on its next-turn attack.`,
+    description: `When a die makes a player-initiated attack and survives, it gains +${TACTIC_TUNING.rampagePower} power on its next attack.`,
   },
   {
     id: 'counterweight',
     name: 'Counterweight',
     icon: '⚖️',
     category: 'catalyst',
-    description: `When a die’s Block or Ward absorbs a damaging hit, that die gains +${TACTIC_TUNING.counterweightPower} power on its next-turn attack.`,
+    description: `When a die’s Block or Ward absorbs a damaging hit, that die gains +${TACTIC_TUNING.counterweightPower} power on its next attack.`,
   },
   {
     id: 'soulHarvest',
@@ -241,14 +239,14 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     name: 'Opportunist',
     icon: '🗡️',
     category: 'catalyst',
-    description: `When a die attacks an enemy from outside that enemy’s locked attack path, it gains +${TACTIC_TUNING.opportunistPower} power on its next-turn attack.`,
+    description: `When a die attacks an enemy from outside that enemy’s locked attack path, it gains +${TACTIC_TUNING.opportunistPower} power on its next attack.`,
   },
   {
     id: 'keenEdge',
     name: 'Keen Edge',
     icon: '✨',
     category: 'catalyst',
-    description: `When a die at full HP attacks, it gains +${TACTIC_TUNING.keenEdgePower} power on its next-turn attack.`,
+    description: `When a die at full HP attacks, it gains +${TACTIC_TUNING.keenEdgePower} power on its next attack.`,
   },
   {
     id: 'corePlating',
@@ -333,14 +331,6 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     icon: '👟',
     category: 'ability',
     description: `All live dice gain 1 Stride charge: move up to ${TACTIC_TUNING.tempStrideDistance} cells in a straight line through a clear path.`,
-  },
-  {
-    id: 'leapfrogBoots',
-    name: 'Leapfrog Boots',
-    icon: '⤴',
-    category: 'ability',
-    description:
-      'All live dice gain 1 Jump charge: jump over an adjacent die or the Core into the empty cell beyond.',
   },
   {
     id: 'longReach',
@@ -521,9 +511,6 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
       case 'windStep':
         die.buffs.strideCharges += 1;
         break;
-      case 'leapfrogBoots':
-        die.buffs.jumpCharges += 1;
-        break;
       case 'longReach':
         die.buffs.diagonalCharges += 1;
         break;
@@ -599,7 +586,6 @@ export function combineDieBuffs(target: PlayerDie, source: PlayerDie): void {
   a.wardNext += b.wardNext;
   a.staggerNext += b.staggerNext;
   a.leechNext += b.leechNext;
-  a.jumpCharges += b.jumpCharges;
   a.strideCharges += b.strideCharges;
   a.diagonalCharges += b.diagonalCharges;
   a.pierceCharges += b.pierceCharges;
@@ -632,7 +618,7 @@ export function getDieAbilities(state: GameState, die: PlayerDie): DieAbilities 
   }
   const stride = die.buffs.strideCharges > 0;
   return {
-    jump: die.buffs.jumpCharges > 0,
+    jump: true,
     diagonal:
       die.buffs.diagonalCharges > 0 && die.level >= TACTIC_TUNING.diagonalMinLevel,
     pierce: die.buffs.pierceCharges > 0 && die.level >= TACTIC_TUNING.pierceMinLevel,

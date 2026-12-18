@@ -7,6 +7,7 @@ import {
   previewPlayerAttack,
 } from './combat';
 import { expandArena, getBombBlastCells, getCorePos, isDeployCell } from './grid';
+import { findMergeTargetsInDirection, getValidMergeTargets } from './merging';
 import { canMoveDie, findMoveTargetInDirection } from './movement';
 import { planEnemyIntent } from './pathing';
 import {
@@ -369,18 +370,11 @@ describe('merging and movement tiers', () => {
     expect(canMoveDie(makeState({ dice: [makeDie(1, { c: 2, r: 4 }, 1)] }), { c: 2, r: 4 }, { c: 2, r: 5 })).toBe(false);
   });
 
-  it('requires drafted movement abilities in endless while keeping legacy tiers for puzzles', () => {
+  it('gives all endless dice default Leapfrog while stride stays charged and legacy tiers stay fixed', () => {
     const jumpState = makeState({
       dice: [makeDie(1, { c: 1, r: 3 }, 1), makeDie(2, { c: 1, r: 4 }, 1)],
     });
-    expect(canMoveDie(jumpState, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(false);
-    const leapfrogState = makeState({
-      dice: [
-        makeDie(1, { c: 1, r: 3 }, 1, 1, { jumpCharges: 1 }),
-        makeDie(2, { c: 1, r: 4 }, 1),
-      ],
-    });
-    expect(canMoveDie(leapfrogState, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(true);
+    expect(canMoveDie(jumpState, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(true);
 
     const empty = makeState({ dice: [makeDie(1, { c: 0, r: 2 }, 8)] });
     expect(canMoveDie(empty, { c: 0, r: 2 }, { c: 0, r: 4 })).toBe(false);
@@ -404,7 +398,7 @@ describe('merging and movement tiers', () => {
     expect(getLegacyDieAbilities(8).stride).toBe(true);
 
     expect(getDieAbilities(empty, makeDie(1, { c: 0, r: 2 }, 8))).toEqual({
-      jump: false,
+      jump: true,
       diagonal: false,
       pierce: false,
       armor: 0,
@@ -414,7 +408,6 @@ describe('merging and movement tiers', () => {
     const charged = makeState({
       dice: [
         makeDie(1, { c: 0, r: 2 }, 4, 4, {
-          jumpCharges: 1,
           diagonalCharges: 1,
           pierceCharges: 1,
           strideCharges: 1,
@@ -434,18 +427,14 @@ describe('merging and movement tiers', () => {
       pierceCharges: 1,
     });
     expect(getDieAbilities(charged, lowDie)).toMatchObject({
+      jump: true,
       diagonal: true,
       pierce: false,
     });
   });
 
-  it('allows Jump charges to leap over the Core and spends the charge', () => {
-    const noJump = makeState({ dice: [makeDie(1, { c: 1, r: 5 }, 1)] });
-    expect(canMoveDie(noJump, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(false);
-
-    const leaper = makeState({
-      dice: [makeDie(1, { c: 1, r: 5 }, 1, 1, { jumpCharges: 1 })],
-    });
+  it('lets any endless die leapfrog over the Core without a charge', () => {
+    const leaper = makeState({ dice: [makeDie(1, { c: 1, r: 5 }, 1)] });
     expect(canMoveDie(leaper, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(true);
     expect(findMoveTargetInDirection(leaper, { c: 1, r: 5 }, { c: 1, r: 0 })).toEqual({
       c: 3,
@@ -458,7 +447,34 @@ describe('merging and movement tiers', () => {
     });
     expect(moved.changed).toBe(true);
     expect(moved.state.dice[0]?.pos).toEqual({ c: 3, r: 5 });
-    expect(moved.state.dice[0]?.buffs.jumpCharges).toBe(0);
+  });
+
+  it('offers farther equal dice as merge targets so a drag can leapfrog the middle die', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 4 }, 3),
+        makeDie(2, { c: 2, r: 3 }, 3),
+        makeDie(3, { c: 2, r: 2 }, 3),
+      ],
+    });
+    expect(findMergeTargetsInDirection(state, { c: 2, r: 4 }, { c: 0, r: -1 })).toEqual([
+      { c: 2, r: 3 },
+      { c: 2, r: 2 },
+    ]);
+    expect(getValidMergeTargets(state, { c: 2, r: 4 })).toEqual(
+      expect.arrayContaining([
+        { c: 2, r: 3 },
+        { c: 2, r: 2 },
+      ]),
+    );
+    const mergedFar = dispatchPlayerAction(state, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(mergedFar.changed).toBe(true);
+    expect(mergedFar.state.dice).toHaveLength(2);
+    expect(mergedFar.state.dice.find((die) => die.id === 3)?.level).toBe(4);
   });
 });
 

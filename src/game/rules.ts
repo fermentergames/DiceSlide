@@ -345,10 +345,10 @@ function applyIncomingDamageToDie(state: GameState, die: PlayerDie, raw: number)
   die.hp = Math.max(0, hpBefore - damage);
   if (state.puzzleId === null && !state.labMode) {
     if (absorbedBy !== null && hasCatalyst(state, 'counterweight')) {
-      addNextTurnPower(die, TACTIC_TUNING.counterweightPower, state.actionsTaken + 1);
+      die.buffs.powerNext += TACTIC_TUNING.counterweightPower;
     }
     if (damage > 0 && die.hp > 0 && hasCatalyst(state, 'bloodiedFury')) {
-      addNextTurnPower(die, TACTIC_TUNING.bloodiedFuryPower, state.actionsTaken + 1);
+      die.buffs.powerNext += TACTIC_TUNING.bloodiedFuryPower;
     }
   }
   return damage;
@@ -607,16 +607,11 @@ function applyPlayerAttack(
       }
     }
     if (die.hp > 0) {
-      const nextTurn = state.actionsTaken + 1;
       if (hasCatalyst(state, 'rampage')) {
-        addNextTurnPower(die, TACTIC_TUNING.rampagePower, nextTurn);
+        die.buffs.powerNext += TACTIC_TUNING.rampagePower;
       }
       if (hasCatalyst(state, 'executionersChain') && killedEnemies.length > 0) {
-        addNextTurnPower(
-          die,
-          TACTIC_TUNING.executionersChainPower * killedEnemies.length,
-          nextTurn,
-        );
+        die.buffs.powerNext += TACTIC_TUNING.executionersChainPower * killedEnemies.length;
       }
       if (hasCatalyst(state, 'plunge') && anyAbove) {
         healDie(state, die, TACTIC_TUNING.plungeHeal, events);
@@ -625,10 +620,10 @@ function applyPlayerAttack(
         healDie(state, die, leechAmount, events);
       }
       if (hasCatalyst(state, 'opportunist') && anyOutside) {
-        addNextTurnPower(die, TACTIC_TUNING.opportunistPower, nextTurn);
+        die.buffs.powerNext += TACTIC_TUNING.opportunistPower;
       }
       if (hasCatalyst(state, 'keenEdge') && dieWasFull) {
-        addNextTurnPower(die, TACTIC_TUNING.keenEdgePower, nextTurn);
+        die.buffs.powerNext += TACTIC_TUNING.keenEdgePower;
       }
     }
 
@@ -691,16 +686,11 @@ function applyPlayerAttack(
     }
   }
   if (die.hp > 0) {
-    const nextTurn = state.actionsTaken + 1;
     if (hasCatalyst(state, 'rampage')) {
-      addNextTurnPower(die, TACTIC_TUNING.rampagePower, nextTurn);
+      die.buffs.powerNext += TACTIC_TUNING.rampagePower;
     }
     if (hasCatalyst(state, 'executionersChain') && killedEnemies.length > 0) {
-      addNextTurnPower(
-        die,
-        TACTIC_TUNING.executionersChainPower * killedEnemies.length,
-        nextTurn,
-      );
+      die.buffs.powerNext += TACTIC_TUNING.executionersChainPower * killedEnemies.length;
     }
     if (hasCatalyst(state, 'plunge') && anyAbove) {
       healDie(state, die, TACTIC_TUNING.plungeHeal, events);
@@ -709,10 +699,10 @@ function applyPlayerAttack(
       healDie(state, die, leechAmount, events);
     }
     if (hasCatalyst(state, 'opportunist') && anyOutside) {
-      addNextTurnPower(die, TACTIC_TUNING.opportunistPower, nextTurn);
+      die.buffs.powerNext += TACTIC_TUNING.opportunistPower;
     }
     if (hasCatalyst(state, 'keenEdge') && dieWasFull) {
-      addNextTurnPower(die, TACTIC_TUNING.keenEdgePower, nextTurn);
+      die.buffs.powerNext += TACTIC_TUNING.keenEdgePower;
     }
   }
 
@@ -1885,12 +1875,11 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
   finishPlayerAction(next, events);
   if (next.puzzleId === null && !next.labMode) {
     if (usedJump) {
-      die.buffs.jumpCharges = Math.max(0, die.buffs.jumpCharges - 1);
       if (hasCatalyst(next, 'leapfrogMomentum')) {
-        addNextTurnPower(die, TACTIC_TUNING.leapfrogMomentumPower, next.actionsTaken + 1);
+        die.buffs.powerNext += TACTIC_TUNING.leapfrogMomentumPower;
       }
       if (jumpedOverDie && hasCatalyst(next, 'leapfrogShockwave')) {
-        addNextTurnPower(jumpedOverDie, TACTIC_TUNING.leapfrogShockwavePower, next.actionsTaken + 1);
+        jumpedOverDie.buffs.powerNext += TACTIC_TUNING.leapfrogShockwavePower;
       }
       if (hasCatalyst(next, 'leapfrogVitality')) {
         healDie(next, die, TACTIC_TUNING.leapfrogVitalityHeal, events);

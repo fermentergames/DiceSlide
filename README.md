@@ -29,7 +29,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 ## How to play
 
 - **Dice rack:** Each run starts with two ready dice and one empty slot. Three rack slots fill with dice (levels 1–3) over time. Each completed action advances the empty slot closest to completion one step toward its 3-turn fill (leftmost on ties), so existing progress is preserved. Empty slots show only their fill progress — never the future die value. When a slot is ready, **drag its die onto a highlighted mint cell** to place it at full HP, or tap the slot and then tap a mint cell. The dragged die lifts from the rack and follows the pointer; the hovered cell is highlighted before release. Placing completes your turn and empties that slot, which restarts filling. You cannot place on dice, enemies, hazards, or projectiles.
-- **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination rises by 1 level and repairs to full HP, so two wounded 2s make a healthy 3, and two 3s make a 4). A **short drag** moves one cell into an empty cell or attacks an adjacent enemy, even when an equal die is further along that row or column; drag **beyond the die's movement reach** in a direction to merge with the equal die that way (or swipe directly into a blocked/equal cell when no move or attack is possible). Diagonal drags target diagonal strikes only and never trigger row/column merges. With a **Leapfrog Boots** jump charge, swipe over an adjacent die or the Core into the empty cell beyond; with a **Wind Step** stride charge, move up to three cells through a clear path. In endless these abilities come from drafted tactics; puzzles and the lab keep fixed level tiers. Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. Dragging past an equal-level die all the way to the landing cell beyond selects the jump; a short drag into the equal die still merges.
+- **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination rises by 1 level and repairs to full HP, so two wounded 2s make a healthy 3, and two 3s make a 4). A **short drag** moves one cell into an empty cell or attacks an adjacent enemy, even when an equal die is further along that row or column; drag **beyond the die's movement reach** in a direction to merge with an equal die that way (or swipe directly into a blocked/equal cell when no move or attack is possible). When several equal dice line up in one direction, dragging to the nearer or farther die chooses which one you merge into; in endless every die can leapfrog an adjacent die or the Core by default, so you can drag past a nearer equal die to merge with a farther one. Diagonal drags target diagonal strikes only and never trigger row/column merges. A **Wind Step** stride charge allows moving up to three cells through a clear path, and **Long Reach**/**Piercing Tips** supply diagonal/pierce charges; in endless these abilities come from drafted tactics, while puzzles and the lab keep fixed level tiers. Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. Dragging past an equal-level die all the way to the landing cell beyond selects the jump; a short drag into the equal die still merges.
 - **Tap to target:** Tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range. Merge targets are outlined in sunny yellow, move targets in sky blue, safe attacks in mint, and attacks that will take return damage in coral. Tap the selected die again to deselect it.
 - **Inspect:** Tap any enemy or die for a concise tooltip — enemy stats/gimmick, or a die's temporary buffs, Block/Ward, attack buffs, and ability charges (fixed unlocks in puzzles and the lab). Only one tooltip stays open at a time. Inline SVG buff icons with numeric counts are also overlaid directly on board dice; the ✦ button in the wave HUD lists the run's catalysts.
 - **Attack timing:** A player attack deals the die's level (no +1 initiative bonus). If the target enemy's countdown is 2+, the **safe window** applies and it deals no return damage. If its countdown is 1 (pulsing), it only counterattacks when your die stands inside its locked attack path, diagonal target, or firing lane; attacking from outside that direction lets you sidestep its attack and strike safely. A due enemy that survives still acts in the enemy phase. Enemy-initiated attacks have no safe window.
@@ -58,7 +58,7 @@ Cards mix four families:
 - **Abilities** are repeatable one-time movement/attack charges applied to current dice.
 - **Field cards** are repeatable non-dice utility such as rack or Core help.
 
-Temporary buffs stay on dice until consumed. Next-turn attack buffs only apply if that die attacks on the immediately following player turn, then expire. Block reduces the next damaging hit and Ward fully negates it; both are consumed by any enemy attack, projectile, or hazard. Ability charges are spent only when the special move/attack is used. Stacking and merging are uncapped, and newly placed rack dice start with empty buffs. Commands and abilities are applied only to dice currently on the field.
+Temporary buffs stay on dice until consumed. Most triggered attack bonuses are **next-attack** buffs that persist until that die attacks; Merge Pulse's bonus applies only on the immediately following player turn, then expires. Block reduces the next damaging hit and Ward fully negates it; both are consumed by any enemy attack, projectile, or hazard. Ability charges are spent only when the special move/attack is used. Every endless die has **Leapfrog** by default (no charge needed), and a drag can pass a nearer equal die to merge with a farther equal die in the same line. Stacking and merging are uncapped, and newly placed rack dice start with empty buffs. Commands and abilities are applied only to dice currently on the field.
 
 The ✦ button in the wave HUD lists owned catalysts, die tooltips list current temporary buffs and charges, and the board overlays compact inline SVG buff icons with numeric counts over dice. See [src/game/tactics.ts](./src/game/tactics.ts) for definitions and tuning.
 
@@ -66,22 +66,22 @@ The ✦ button in the wave HUD lists owned catalysts, die tooltips list current 
 
 | Catalyst | Trigger | Effect |
 | --- | --- | --- |
-| **Leapfrog Momentum** | A die jumps | Jumper gains +4 power on its next-turn attack |
-| **Leapfrog Shockwave** | A die jumps over a friendly die | Hopped-over die gains +4 power on its next-turn attack |
+| **Leapfrog Momentum** | A die jumps | Jumper gains +4 power on its next attack |
+| **Leapfrog Shockwave** | A die jumps over a friendly die | Hopped-over die gains +4 power on its next attack |
 | **Leapfrog Vitality** | A die jumps | Heal jumper 2 HP and hopped-over friendly die 2 HP; jumping over the Core heals only the jumper |
 | **High Ground** | Player-initiated attack against an enemy below the attacker (larger row index) | +2 damage per target |
 | **Plunge** | Attack an enemy from above | Heal the attacker 2 HP after the attack if it survives |
-| **Executioner's Chain** | Player-initiated attack kills an enemy | Killer gains +3 power on its next-turn attack per kill |
-| **Bloodied Fury** | A die takes damage and survives | +4 power on its next-turn attack |
+| **Executioner's Chain** | Player-initiated attack kills an enemy | Killer gains +3 power on its next attack per kill |
+| **Bloodied Fury** | A die takes damage and survives | +4 power on its next attack |
 | **Merge Pulse** | Two dice merge | Merged die gains +3 power on its next-turn attack |
-| **Rampage** | Player-initiated attack survives | +3 power on its next-turn attack |
-| **Counterweight** | A die's Block or Ward absorbs a hit | +4 power on its next-turn attack |
+| **Rampage** | Player-initiated attack survives | +3 power on its next attack |
+| **Counterweight** | A die's Block or Ward absorbs a hit | +4 power on its next attack |
 | **Soul Harvest** | Any enemy dies | Dice on the 8 adjacent cells gain +3 power on their next attack |
 | **Death Throes** | Any friendly die dies | Dice on the 8 adjacent cells gain +4 power on their next attack |
 | **Vengeance** | Any friendly die dies | All remaining dice gain +3 power on their next attack |
 | **Placement Guard** | A die is placed from the rack | Block 2 on its next damaging hit |
-| **Opportunist** | Attack from outside the target enemy's locked attack path | +3 power on the die's next-turn attack |
-| **Keen Edge** | A die at full HP attacks | +3 power on its next-turn attack |
+| **Opportunist** | Attack from outside the target enemy's locked attack path | +3 power on the die's next attack |
+| **Keen Edge** | A die at full HP attacks | +3 power on its next attack |
 | **Core Plating** | Wave cleared | Core max HP +1 and heals 3 HP |
 
 #### Commands
@@ -104,9 +104,10 @@ The ✦ button in the wave HUD lists owned catalysts, die tooltips list current 
 | Ability | Effect |
 | --- | --- |
 | **Wind Step** | All live dice gain 1 Stride charge: move up to 3 cells in a straight line through a clear path |
-| **Leapfrog Boots** | All live dice gain 1 Jump charge: jump over an adjacent die or the Core into the empty cell beyond |
 | **Long Reach** | All live dice gain 1 diagonal-attack charge; usable by dice with power 2+ |
 | **Piercing Tips** | All live dice gain 1 Pierce-attack charge; usable by dice with power 3+ |
+
+Every endless die already has **Leapfrog** by default and can jump over an adjacent die or the Core into the empty cell beyond (or onto a farther equal die to merge).
 
 #### Field cards
 
@@ -118,7 +119,7 @@ The ✦ button in the wave HUD lists owned catalysts, die tooltips list current 
 | **Field Repair** | Heal the Core 4 HP; only offered while the Core is damaged |
 | **Hazard Purge** | Remove all hazards immediately; only offered while hazards exist |
 
-Catalysts are excluded once owned. Field Repair, Hazard Purge, Rack Surge, Loaded Dice, and Field Mending are filtered when their utility has no valid target. Damage bonuses apply to player-initiated attacks only, not enemy-initiated counterattacks. "Above" means the attacker's row is strictly smaller than the target's; Backstab checks whether the pre-attack cell lies inside the target enemy's locked attack path. Old persistent upgrades were converted into catalysts and one-time tactics (Leapfrog Boots, Wind Step, Long Reach, Piercing Tips, Bulwark/Aegis, Backstab, Fresh Edge, Sharpened Pips, Rally, Rack Surge, Loaded Dice, Core Plating, and Field Repair).
+Catalysts are excluded once owned. Field Repair, Hazard Purge, Rack Surge, Loaded Dice, and Field Mending are filtered when their utility has no valid target. Damage bonuses apply to player-initiated attacks only, not enemy-initiated counterattacks. "Above" means the attacker's row is strictly smaller than the target's; Backstab checks whether the pre-attack cell lies inside the target enemy's locked attack path. Old persistent upgrades were converted into catalysts and one-time tactics (Wind Step, Long Reach, Piercing Tips, Bulwark/Aegis, Backstab, Fresh Edge, Sharpened Pips, Rally, Rack Surge, Loaded Dice, Core Plating, and Field Repair), while Leapfrog became a default endless ability.
 
 ### Puzzle & lab fixed tiers
 
@@ -210,9 +211,9 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts), [src/game/tacti
 | Bomb fuse / damage / radius | 3 turns / 2 damage / 2-cell orthogonal cross |
 | Launcher projectile speed | 1 cell per enemy phase |
 | Endless tactic offers | 3 per cleared wave, every wave |
-| Catalyst tuning | Momentum/Shockwave 4, Vitality 2, High Ground/Plunge 2, Executioner/Bloodied/Death Throes/Counterweight/Shockwave 3–4, Merge Pulse/Opportunist/Keen Edge/Vengeance 3, Soul Harvest 3, Placement Guard Block 2, Core Plating +1 max/3 heal |
+| Catalyst tuning | Momentum/Shockwave 4, Vitality 2, High Ground/Plunge 2, Executioner/Bloodied/Death Throes/Counterweight/Shockwave 3–4, Merge Pulse/Opportunist/Keen Edge/Vengeance 3, Soul Harvest 3, Placement Guard Block 2, Core Plating +1 max/3 heal; all triggered attack bonuses are next-attack except Merge Pulse's next-turn bonus |
 | Command tuning | Battle Cry 4, Bulwark Block 4, Aegis Ward 1, Staggering Blow +2 countdown, Leeching Strike 4 HP, Backstab/Fresh Edge/Sharpened Pips/Rally 5, Field Mending full heal |
-| Ability/Field tuning | Wind Step 3-cell stride, Long Reach power 2+, Piercing Tips power 3+, Field Repair 4 HP, Core Ward 1 negated hit |
+| Ability/Field tuning | Default endless Leapfrog, Wind Step 3-cell stride, Long Reach power 2+, Piercing Tips power 3+, Field Repair 4 HP, Core Ward 1 negated hit |
 | Puzzle / lab unlock thresholds | Jump 2, Diagonal 3, Pierce 4, Armor 1 at 6, Stride 8 |
 
 `npm test` includes [src/game/balance.test.ts](./src/game/balance.test.ts), [src/game/waveDirector.test.ts](./src/game/waveDirector.test.ts), [src/game/tactics.test.ts](./src/game/tactics.test.ts), and the deterministic scripted bots in [src/game/simulation.ts](./src/game/simulation.ts). The harness drives seeded endless runs through the real reducer and supports two policies: `active` (merges, intercepts firing lanes, avoids threatened cells, attacks safe targets, places rack dice, and chases enemies) and `bunker` (places and merges only, never attacks or chases). When a wave clears it auto-picks an offered tactic: the active bot scores cards against the current dice/Core/rack state, while the bunker uses a fixed defensive priority list; tactic picks are not counted as turns. Tests assert that active play reliably clears the intro wave sequence across a seed sweep, that a passive bunker falls early, that the active policy can continue into the endless tail, and that generated waves satisfy the fairness invariants.

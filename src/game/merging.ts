@@ -1,4 +1,4 @@
-import { NEIGHBOR_ORDER, findDieAt, isSamePos } from './grid';
+import { NEIGHBOR_ORDER, findDieAt, isSamePos, keyOf } from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
 
 export interface MergePair {
@@ -31,39 +31,49 @@ export function findMergePair(state: GameState, from: Pos, to: Pos): MergePair |
   return { source, target };
 }
 
+/** Every equal-level die in the cardinal direction, nearest first. */
+export function findMergeTargetsInDirection(
+  state: GameState,
+  from: Pos,
+  direction: Pos,
+): Pos[] {
+  if (state.phase !== 'playing') {
+    return [];
+  }
+  const dc = Math.sign(direction.c);
+  const dr = Math.sign(direction.r);
+  if (Math.abs(dc) + Math.abs(dr) !== 1) {
+    return [];
+  }
+  const source = findDieAt(state.dice, from);
+  if (!source) {
+    return [];
+  }
+
+  const targets: Pos[] = [];
+  let c = from.c + dc;
+  let r = from.r + dr;
+  while (c >= 0 && c < state.grid.cols && r >= 0 && r < state.grid.rows) {
+    const other = findDieAt(state.dice, { c, r });
+    if (other && other.id !== source.id && other.level === source.level) {
+      targets.push({ c, r });
+    }
+    c += dc;
+    r += dr;
+  }
+  return targets;
+}
+
 /** Nearest equal-level die in a cardinal direction, scanned along the full row/column. */
 export function findMergeTargetInDirection(
   state: GameState,
   from: Pos,
   direction: Pos,
 ): Pos | null {
-  if (state.phase !== 'playing') {
-    return null;
-  }
-  const dc = Math.sign(direction.c);
-  const dr = Math.sign(direction.r);
-  if (Math.abs(dc) + Math.abs(dr) !== 1) {
-    return null;
-  }
-  const source = findDieAt(state.dice, from);
-  if (!source) {
-    return null;
-  }
-
-  let c = from.c + dc;
-  let r = from.r + dr;
-  while (c >= 0 && c < state.grid.cols && r >= 0 && r < state.grid.rows) {
-    const other = findDieAt(state.dice, { c, r });
-    if (other && other.id !== source.id && other.level === source.level) {
-      return { c, r };
-    }
-    c += dc;
-    r += dr;
-  }
-  return null;
+  return findMergeTargetsInDirection(state, from, direction)[0] ?? null;
 }
 
-/** Nearest legal merge target in each cardinal direction from `from`. */
+/** All legal merge targets in each cardinal direction, including farther equal dice. */
 export function getValidMergeTargets(state: GameState, from: Pos): Pos[] {
   if (state.phase !== 'playing') {
     return [];
@@ -72,9 +82,23 @@ export function getValidMergeTargets(state: GameState, from: Pos): Pos[] {
     return [];
   }
   const targets: Pos[] = [];
+  if (state.puzzleId !== null || state.labMode) {
+    for (const direction of NEIGHBOR_ORDER) {
+      const target = findMergeTargetInDirection(state, from, direction);
+      if (target) {
+        targets.push(target);
+      }
+    }
+    return targets;
+  }
+  const seen = new Set<string>();
   for (const direction of NEIGHBOR_ORDER) {
-    const target = findMergeTargetInDirection(state, from, direction);
-    if (target) {
+    for (const target of findMergeTargetsInDirection(state, from, direction)) {
+      const key = keyOf(target);
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
       targets.push(target);
     }
   }

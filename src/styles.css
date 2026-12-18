@@ -1268,7 +1268,7 @@ button:focus-visible {
   align-content: center;
   gap: max(1px, calc(var(--die-size, 40px) * 0.035));
   width: calc(var(--die-size, 40px) * 1.45);
-  transform: translate3d(var(--x, 0px), var(--y, 0px), 0) translate(-50%, -50%);
+  transform: translate3d(var(--x, 0px), var(--y, 0px), 0) translate(-50%, -100%);
 }
 
 .die-buff-cluster[hidden] {
@@ -1334,10 +1334,6 @@ button:focus-visible {
 
 .die-buff-badge[data-key='leech'] {
   --badge-color: #dc2626;
-}
-
-.die-buff-badge[data-key='jump'] {
-  --badge-color: #16a34a;
 }
 
 .die-buff-badge[data-key='stride'] {

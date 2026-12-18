@@ -91,7 +91,6 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     if (buffs.wardNext > 0) chips.push(`✨ Ward ×${buffs.wardNext}`);
     if (buffs.staggerNext > 0) chips.push(`💫 Stagger +${buffs.staggerNext}`);
     if (buffs.leechNext > 0) chips.push(`🩸 Leech ${buffs.leechNext}`);
-    if (buffs.jumpCharges > 0) chips.push(`⤴ Jump ×${buffs.jumpCharges}`);
     if (buffs.strideCharges > 0) {
       chips.push(`👟 Stride ${TACTIC_TUNING.tempStrideDistance} ×${buffs.strideCharges}`);
     }

@@ -205,16 +205,15 @@ describe('commands, abilities, and field cards', () => {
       ],
     });
     applyTactic(state, 'windStep', []);
-    applyTactic(state, 'leapfrogBoots', []);
     applyTactic(state, 'longReach', []);
     applyTactic(state, 'piercingTips', []);
     for (const die of state.dice) {
       expect(die.buffs.strideCharges).toBe(1);
-      expect(die.buffs.jumpCharges).toBe(1);
       expect(die.buffs.diagonalCharges).toBe(1);
       expect(die.buffs.pierceCharges).toBe(1);
     }
     expect(getDieAbilities(state, state.dice[0] as PlayerDie)).toMatchObject({
+      jump: true,
       diagonal: false,
       pierce: false,
       strideDistance: TACTIC_TUNING.tempStrideDistance,
@@ -229,9 +228,9 @@ describe('commands, abilities, and field cards', () => {
     });
   });
 
-  it('spends movement charges only on special moves', () => {
+  it('spends stride charges only on special moves', () => {
     const normal = makeState({
-      dice: [makeDie(1, { c: 2, r: 2 }, 3, 3, { jumpCharges: 1, strideCharges: 1 })],
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 3, { strideCharges: 1 })],
       core: { pos: { c: 2, r: 5 }, hp: 10, maxHp: 10, wardNext: 0 },
     });
     const moved = dispatchPlayerAction(normal, {
@@ -240,7 +239,6 @@ describe('commands, abilities, and field cards', () => {
       to: { c: 3, r: 2 },
     });
     expect(moved.changed).toBe(true);
-    expect(moved.state.dice[0]?.buffs.jumpCharges).toBe(1);
     expect(moved.state.dice[0]?.buffs.strideCharges).toBe(1);
 
     const stride = makeState({
@@ -254,6 +252,19 @@ describe('commands, abilities, and field cards', () => {
     });
     expect(strided.state.dice[0]?.pos).toEqual({ c: 2, r: 4 });
     expect(strided.state.dice[0]?.buffs.strideCharges).toBe(0);
+  });
+
+  it('gives every endless die default Leapfrog without a charge', () => {
+    const overDie = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 1), makeDie(2, { c: 2, r: 3 }, 1)],
+    });
+    expect(canMoveDie(overDie, { c: 2, r: 2 }, { c: 2, r: 4 })).toBe(true);
+
+    const overCore = makeState({
+      core: { pos: { c: 2, r: 2 }, hp: 10, maxHp: 10, wardNext: 0 },
+      dice: [makeDie(1, { c: 2, r: 1 }, 1)],
+    });
+    expect(canMoveDie(overCore, { c: 2, r: 1 }, { c: 2, r: 3 })).toBe(true);
   });
 
   it('implements rack, Core, and hazard field cards', () => {
@@ -376,7 +387,7 @@ describe('temporary buff lifecycle', () => {
     });
     const result = dispatch(state, { type: 'wait' });
     expect(result.state.dice[0]).toMatchObject({ hp: 5, buffs: { blockNext: 0, wardNext: 0 } });
-    expect(getNextTurnPower(result.state.dice[0] as PlayerDie)).toBe(TACTIC_TUNING.counterweightPower);
+    expect(result.state.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.counterweightPower);
   });
 
   it('uses Ward before Block and triggers Bloodied Fury when damage gets through', () => {
@@ -415,9 +426,7 @@ describe('temporary buff lifecycle', () => {
     });
     const woundResult = dispatch(wounded, { type: 'wait' });
     expect(woundResult.state.dice[0]?.hp).toBe(3);
-    expect(getNextTurnPower(woundResult.state.dice[0] as PlayerDie)).toBe(
-      TACTIC_TUNING.bloodiedFuryPower,
-    );
+    expect(woundResult.state.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.bloodiedFuryPower);
   });
 
   it('consumes Ward on a hazard tick before Block', () => {
@@ -440,12 +449,10 @@ describe('temporary buff lifecycle', () => {
       dice: [
         makeDie(1, { c: 2, r: 3 }, 2, 2, {
           powerNext: 4,
-          jumpCharges: 1,
           powerNextTurn: [{ amount: 2, expiresOnTurn: 2 }],
         }),
         makeDie(2, { c: 3, r: 3 }, 2, 2, {
           powerNext: 4,
-          jumpCharges: 1,
           powerNextTurn: [{ amount: 3, expiresOnTurn: 2 }],
         }),
       ],
@@ -460,7 +467,6 @@ describe('temporary buff lifecycle', () => {
     const merged = result.state.dice[0] as PlayerDie;
     expect(merged).toMatchObject({ level: 3, hp: 3 });
     expect(merged.buffs.powerNext).toBe(8);
-    expect(merged.buffs.jumpCharges).toBe(2);
     expect(getNextTurnPower(merged)).toBe(
       2 + 3 + TACTIC_TUNING.mergePulsePower,
     );
@@ -468,10 +474,10 @@ describe('temporary buff lifecycle', () => {
 });
 
 describe('catalysts', () => {
-  it('triggers Leapfrog Momentum, Shockwave, and Vitality', () => {
+  it('triggers Leapfrog Momentum, Shockwave, and Vitality on default jumps', () => {
     const state = makeState({
       dice: [
-        makeDie(1, { c: 2, r: 1 }, 3, 1, { jumpCharges: 1 }),
+        makeDie(1, { c: 2, r: 1 }, 3, 1),
         makeDie(2, { c: 2, r: 2 }, 3, 1),
       ],
       catalysts: ['leapfrogMomentum', 'leapfrogShockwave', 'leapfrogVitality'],
@@ -485,17 +491,16 @@ describe('catalysts', () => {
     const jumper = result.state.dice.find((die) => die.id === 1) as PlayerDie;
     const hopped = result.state.dice.find((die) => die.id === 2) as PlayerDie;
     expect(jumper.pos).toEqual({ c: 2, r: 3 });
-    expect(jumper.buffs.jumpCharges).toBe(0);
     expect(jumper.hp).toBe(3);
     expect(hopped.hp).toBe(3);
-    expect(getNextTurnPower(jumper)).toBe(TACTIC_TUNING.leapfrogMomentumPower);
-    expect(getNextTurnPower(hopped)).toBe(TACTIC_TUNING.leapfrogShockwavePower);
+    expect(jumper.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogMomentumPower);
+    expect(hopped.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogShockwavePower);
   });
 
   it('jumping over the Core triggers jumper-only effects', () => {
     const state = makeState({
       core: { pos: { c: 2, r: 2 }, hp: 10, maxHp: 10, wardNext: 0 },
-      dice: [makeDie(1, { c: 2, r: 1 }, 3, 1, { jumpCharges: 1 })],
+      dice: [makeDie(1, { c: 2, r: 1 }, 3, 1)],
       catalysts: ['leapfrogMomentum', 'leapfrogVitality'],
     });
     const result = dispatchPlayerAction(state, {
@@ -506,7 +511,7 @@ describe('catalysts', () => {
     expect(result.changed).toBe(true);
     const jumper = result.state.dice[0] as PlayerDie;
     expect(jumper.hp).toBe(3);
-    expect(getNextTurnPower(jumper)).toBe(TACTIC_TUNING.leapfrogMomentumPower);
+    expect(jumper.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogMomentumPower);
   });
 
   it('triggers High Ground on attacks from a smaller row and Plunge heals after surviving', () => {
@@ -563,7 +568,7 @@ describe('catalysts', () => {
     expect(result.changed).toBe(true);
     const die = result.state.dice[0] as PlayerDie;
     expect(die.pos).toEqual({ c: 2, r: 3 });
-    expect(getNextTurnPower(die)).toBe(
+    expect(die.buffs.powerNext).toBe(
       TACTIC_TUNING.executionersChainPower +
         TACTIC_TUNING.rampagePower +
         TACTIC_TUNING.opportunistPower +
