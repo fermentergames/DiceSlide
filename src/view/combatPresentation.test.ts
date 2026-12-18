@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { Enemy, GameEvent, PlayerDie } from '../game/types';
 import {
   buildEnemyBattleBeats,
+  buildEnemyStrikeBeats,
   combatPresentationDurationMs,
   COMBAT_BEAT_GAP_MS,
   COMBAT_ENEMY_DEATH_MS,
   COMBAT_IMPACT_HOLD_MS,
   COMBAT_LUNGE_MS,
   COMBAT_RETURN_MS,
+  COMBAT_STRIKE_MS,
 } from './combatPresentation';
 
 type BattleEvent = Extract<GameEvent, { type: 'battle' }>;
@@ -167,5 +169,117 @@ describe('enemy battle presentation timeline', () => {
     ).toEqual([]);
     expect(combatPresentationDurationMs([playerBattle])).toBe(0);
     expect(combatPresentationDurationMs([])).toBe(0);
+  });
+
+  it('builds strike beats for battle attacks aligned to the lunge and for emitted strikes', () => {
+    const strikes = buildEnemyStrikeBeats([
+      makeEnemyBattle(),
+      {
+        type: 'enemyStrike',
+        enemyId: 2,
+        enemyKind: 'trident',
+        enemyPos: { c: 2, r: 2 },
+        attackKind: 'trident',
+        cells: [
+          { c: 2, r: 3 },
+          { c: 1, r: 3 },
+          { c: 3, r: 3 },
+        ],
+      },
+    ]);
+    expect(strikes).toHaveLength(2);
+    expect(strikes[0]).toMatchObject({
+      eventIndex: 0,
+      startMs: 0,
+      lungeEndMs: COMBAT_LUNGE_MS,
+      holdEndMs: COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS,
+      endMs: COMBAT_STRIKE_MS,
+      attackKind: 'melee',
+      enemyId: 1,
+      enemyKind: 'grunt',
+      origin: { c: 2, r: 2 },
+      cells: [{ c: 2, r: 3 }],
+    });
+    expect(strikes[1]).toMatchObject({
+      eventIndex: 1,
+      startMs: 0,
+      lungeEndMs: COMBAT_LUNGE_MS,
+      holdEndMs: COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS,
+      endMs: COMBAT_STRIKE_MS,
+      attackKind: 'trident',
+      enemyId: 2,
+      enemyKind: 'trident',
+      origin: { c: 2, r: 2 },
+      cells: [
+        { c: 2, r: 3 },
+        { c: 1, r: 3 },
+        { c: 3, r: 3 },
+      ],
+    });
+  });
+
+  it('builds all-cell strike beats for enemy multi attacks without hits and extends duration', () => {
+    const events: GameEvent[] = [
+      {
+        type: 'enemyMultiAttack',
+        attackKind: 'trident',
+        enemyId: 2,
+        enemyKind: 'trident',
+        enemyPos: { c: 2, r: 2 },
+        enemyHpBefore: 3,
+        enemyHpAfter: 3,
+        enemyRemoved: false,
+        dir: { c: 0, r: 1 },
+        cells: [
+          { c: 2, r: 3 },
+          { c: 1, r: 3 },
+          { c: 3, r: 3 },
+        ],
+        hits: [],
+      },
+      {
+        type: 'enemyStrike',
+        enemyId: 3,
+        enemyKind: 'cross',
+        enemyPos: { c: 2, r: 3 },
+        attackKind: 'cross',
+        cells: [
+          { c: 2, r: 4 },
+          { c: 1, r: 3 },
+        ],
+      },
+    ];
+    const strikes = buildEnemyStrikeBeats(events);
+    expect(strikes).toHaveLength(2);
+    expect(strikes[0]).toMatchObject({
+      attackKind: 'trident',
+      enemyId: 2,
+      enemyKind: 'trident',
+      origin: { c: 2, r: 2 },
+      cells: [
+        { c: 2, r: 3 },
+        { c: 1, r: 3 },
+        { c: 3, r: 3 },
+      ],
+    });
+    expect(strikes[1]).toMatchObject({
+      attackKind: 'cross',
+      enemyId: 3,
+      enemyKind: 'cross',
+      cells: [{ c: 2, r: 4 }, { c: 1, r: 3 }],
+    });
+    expect(combatPresentationDurationMs(events)).toBe(COMBAT_STRIKE_MS);
+    expect(
+      combatPresentationDurationMs([
+        {
+          type: 'enemyStrike',
+          enemyId: 1,
+          enemyKind: 'grunt',
+          enemyPos: { c: 2, r: 2 },
+          attackKind: 'melee',
+          cells: [{ c: 2, r: 3 }],
+        },
+      ]),
+    ).toBe(COMBAT_STRIKE_MS);
   });
 });

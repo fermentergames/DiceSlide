@@ -27,6 +27,7 @@ import type {
 } from '../game/types';
 import {
   buildEnemyBattleBeats,
+  buildEnemyStrikeBeats,
   COMBAT_ENEMY_DEATH_MS,
   COMBAT_IMPACT_HOLD_MS,
   COMBAT_LUNGE_MS,
@@ -34,6 +35,7 @@ import {
   type EnemyBattleBeat,
   type EnemyBattleDie,
   type EnemyBattleEnemy,
+  type EnemyStrikeBeat,
 } from './combatPresentation';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
 import {
@@ -148,6 +150,13 @@ type ActiveEnemyBattleBeat = EnemyBattleBeat & {
   lungeEndAt: number;
   holdEndAt: number;
   returnEndAt: number;
+  endAt: number;
+};
+
+type ActiveEnemyStrikeBeat = EnemyStrikeBeat & {
+  startAt: number;
+  lungeEndAt: number;
+  holdEndAt: number;
   endAt: number;
 };
 
@@ -442,6 +451,7 @@ export class BoardRenderer {
   private ghosts: Ghost[] = [];
   private battleBumps: AttackBump[] = [];
   private enemyBattleBeats: ActiveEnemyBattleBeat[] = [];
+  private enemyStrikes: ActiveEnemyStrikeBeat[] = [];
   private scheduledEffects: ScheduledEffect[] = [];
   private holdState: GameState | null = null;
   private holdUntil = 0;
@@ -509,6 +519,7 @@ export class BoardRenderer {
     this.ghosts = [];
     this.battleBumps = [];
     this.enemyBattleBeats = [];
+    this.enemyStrikes = [];
     this.scheduledEffects = [];
     this.holdState = null;
     this.holdUntil = 0;
@@ -582,6 +593,7 @@ export class BoardRenderer {
     this.ghosts = [];
     this.battleBumps = [];
     this.enemyBattleBeats = [];
+    this.enemyStrikes = [];
     this.scheduledEffects = [];
     this.holdState = null;
     this.holdUntil = 0;
@@ -628,6 +640,14 @@ export class BoardRenderer {
       holdEndAt: now + beat.holdEndMs,
       returnEndAt: now + beat.returnEndMs,
       endAt: now + beat.endMs,
+    }));
+    const rawStrikes = this.reducedMotion ? [] : buildEnemyStrikeBeats(events);
+    this.enemyStrikes = rawStrikes.map((strike) => ({
+      ...strike,
+      startAt: now + strike.startMs,
+      lungeEndAt: now + strike.lungeEndMs,
+      holdEndAt: now + strike.holdEndMs,
+      endAt: now + strike.endMs,
     }));
     const beatByEventIndex = new Map(
       this.enemyBattleBeats.map((beat) => [beat.eventIndex, beat]),
@@ -763,7 +783,9 @@ export class BoardRenderer {
               COLORS.sunny,
               COLORS.card,
             ], now);
-            addFloater(target.enemyPos, `-${event.dieAttack}`, COLORS.coralDark);
+            if (target.attackDamage > 0) {
+              addFloater(target.enemyPos, `-${target.attackDamage}`, COLORS.coralDark);
+            }
           }
           if (event.dieHpBefore > event.dieHpAfter) {
             addFloater(event.diePos, `-${event.dieHpBefore - event.dieHpAfter}`, COLORS.inkSoft, 0.28, 0.04);
@@ -823,14 +845,25 @@ export class BoardRenderer {
           break;
         }
         case 'enemyMultiAttack': {
+          const impactAt = now + COMBAT_LUNGE_MS;
           for (const hit of event.hits) {
-            this.spawnParticles(cellCenter(hit.pos, layout), layout.slot, 7, [
-              COLORS.coral,
-              COLORS.sunny,
-              COLORS.card,
-            ], now);
+            this.scheduledEffects.push({
+              at: impactAt,
+              kind: 'particles',
+              origin: { kind: 'pos', pos: { ...hit.pos } },
+              count: 7,
+              palette: [COLORS.coral, COLORS.sunny, COLORS.card],
+            });
             if (hit.target === 'die' && hit.damage > 0) {
-              addFloater(hit.pos, `-${hit.damage}`, COLORS.inkSoft, 0.28, 0.04);
+              this.scheduledEffects.push({
+                at: impactAt,
+                kind: 'floater',
+                pos: { ...hit.pos },
+                text: `-${hit.damage}`,
+                color: COLORS.inkSoft,
+                sizeFactor: 0.28,
+                liftFactor: 0.04,
+              });
             }
           }
           break;
@@ -1138,6 +1171,173 @@ export class BoardRenderer {
     }
   }
 
+  private drawEnemyStrikes(
+    ctx: CanvasRenderingContext2D,
+    layout: Layout,
+    now: number,
+  ): void {
+    if (this.reducedMotion || this.enemyStrikes.length === 0) {
+      return;
+    }
+    for (const strike of this.enemyStrikes) {
+      if (now < strike.startAt || now >= strike.endAt) {
+        continue;
+      }
+      const look = ENEMY_LOOKS[strike.enemyKind];
+      const accent = look?.dark ?? COLORS.coralDark;
+      const fill = look?.fill ?? COLORS.coral;
+      const origin = cellCenter(strike.origin, layout);
+      let reach: number;
+      let alpha = 1;
+      if (now < strike.lungeEndAt) {
+        reach = easeOutCubic(progressBetween(now, strike.startAt, COMBAT_LUNGE_MS, false));
+      } else if (now < strike.holdEndAt) {
+        reach = 1;
+      } else {
+        const retract = easeOutCubic(
+          progressBetween(now, strike.holdEndAt, COMBAT_RETURN_MS, false),
+        );
+        reach = 1 - retract;
+        alpha = 1 - retract;
+      }
+      const impactPhase = progressBetween(
+        now,
+        strike.lungeEndAt,
+        COMBAT_IMPACT_HOLD_MS,
+        false,
+      );
+      const impactPulse = now >= strike.lungeEndAt && now < strike.holdEndAt
+        ? Math.sin(impactPhase * Math.PI)
+        : 0;
+      const narrow = strike.attackKind === 'trident';
+      const isMulti = strike.attackKind === 'trident' || strike.attackKind === 'cross';
+      const originInset = layout.slot * (isMulti ? 0.24 : 0.15);
+
+      for (const cell of strike.cells) {
+        const target = cellCenter(cell, layout);
+        const dx = target.x - origin.x;
+        const dy = target.y - origin.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 1) {
+          continue;
+        }
+        const ux = dx / distance;
+        const uy = dy / distance;
+        const inset = Math.min(originInset, distance * 0.45);
+        const start = { x: origin.x + ux * inset, y: origin.y + uy * inset };
+        const remaining = distance - inset;
+        const tip = {
+          x: start.x + ux * remaining * reach,
+          y: start.y + uy * remaining * reach,
+        };
+        this.drawStrikeBlade(ctx, start, tip, ux, uy, layout, accent, fill, alpha, narrow);
+        if (impactPulse > 0) {
+          this.drawStrikeImpact(ctx, target, layout, accent, impactPulse);
+        }
+      }
+    }
+  }
+
+  private drawStrikeBlade(
+    ctx: CanvasRenderingContext2D,
+    start: { x: number; y: number },
+    tip: { x: number; y: number },
+    ux: number,
+    uy: number,
+    layout: Layout,
+    accent: string,
+    fill: string,
+    alpha: number,
+    narrow: boolean,
+  ): void {
+    const dx = tip.x - start.x;
+    const dy = tip.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 1) {
+      return;
+    }
+    const px = -uy;
+    const py = ux;
+    const half = Math.max(2, layout.slot * (narrow ? 0.034 : 0.046));
+    const baseHalf = half * 0.4;
+    const headLength = Math.min(length * 0.55, layout.slot * (narrow ? 0.2 : 0.16));
+    const shoulderX = tip.x - ux * headLength;
+    const shoulderY = tip.y - uy * headLength;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.34 * alpha;
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = Math.max(5, layout.slot * 0.19);
+    ctx.beginPath();
+    ctx.moveTo(start.x, start.y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.97 * alpha;
+    ctx.fillStyle = COLORS.card;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(1.6, layout.slot * 0.03);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(start.x + px * baseHalf, start.y + py * baseHalf);
+    ctx.lineTo(shoulderX + px * half, shoulderY + py * half);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.lineTo(shoulderX - px * half, shoulderY - py * half);
+    ctx.lineTo(start.x - px * baseHalf, start.y - py * baseHalf);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.72 * alpha;
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = Math.max(1.2, layout.slot * 0.018);
+    ctx.beginPath();
+    ctx.moveTo(start.x + ux * Math.min(length * 0.2, layout.slot * 0.05), start.y + uy * Math.min(length * 0.2, layout.slot * 0.05));
+    ctx.lineTo(shoulderX, shoulderY);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawStrikeImpact(
+    ctx: CanvasRenderingContext2D,
+    center: { x: number; y: number },
+    layout: Layout,
+    accent: string,
+    pulse: number,
+  ): void {
+    const rays: ReadonlyArray<readonly [number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    const ringRadius = layout.slot * (0.1 + 0.15 * pulse);
+    ctx.save();
+    ctx.globalAlpha = 0.78 * pulse;
+    ctx.strokeStyle = COLORS.card;
+    ctx.lineWidth = Math.max(2, layout.slot * 0.038);
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, ringRadius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(1.6, layout.slot * 0.03);
+    const inner = ringRadius * 0.62;
+    const spark = layout.slot * 0.14 * pulse;
+    for (const [ox, oy] of rays) {
+      ctx.beginPath();
+      ctx.moveTo(center.x + ox * inner, center.y + oy * inner);
+      ctx.lineTo(center.x + ox * (inner + spark), center.y + oy * (inner + spark));
+      ctx.stroke();
+    }
+    ctx.fillStyle = COLORS.card;
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, Math.max(2, layout.slot * 0.055 * pulse), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private resolveStagedEnemy(
     id: number,
     layout: Layout,
@@ -1316,6 +1516,7 @@ export class BoardRenderer {
     ctx.clearRect(0, 0, this.width, this.height);
 
     this.enemyBattleBeats = this.enemyBattleBeats.filter((beat) => now < beat.endAt);
+    this.enemyStrikes = this.enemyStrikes.filter((strike) => now < strike.endAt);
     let activeState = state;
     let holding = false;
     if (this.holdState) {
@@ -1329,6 +1530,7 @@ export class BoardRenderer {
         this.animStart = now;
         this.expansionStart = now;
         this.enemyBattleBeats = [];
+        this.enemyStrikes = [];
         this.scheduledEffects = [];
       }
     }
@@ -1388,6 +1590,7 @@ export class BoardRenderer {
     this.drawDangerTargets(ctx, activeState, layout, visibleIntents, now);
     this.drawProjectiles(ctx, activeState, layout, now);
     this.drawGhosts(ctx, activeState, layout, oldLayout, gridChanged, tokenLayout, now);
+    this.drawEnemyStrikes(ctx, layout, now);
     this.drawPlacementHover(ctx, layout, now);
     this.drawPlacementDie(ctx, layout, now);
     this.drawShots(ctx, now);

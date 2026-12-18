@@ -324,7 +324,7 @@ export class BoardInput {
     if (!die) {
       return slot * 0.42;
     }
-    const abilities = getDieAbilities(die.level);
+    const abilities = getDieAbilities(state, die);
     let reach = 1;
     if (abilities.jump) {
       reach = Math.max(reach, 2);

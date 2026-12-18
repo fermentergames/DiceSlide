@@ -10,6 +10,7 @@ import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
+import type { UpgradeId } from './upgrades';
 import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, Pos } from './types';
 
 export type BotPolicy = 'bunker' | 'active';
@@ -449,6 +450,51 @@ function countDiceLost(event: GameEvent): number {
   }
 }
 
+const ACTIVE_UPGRADE_PRIORITY: readonly UpgradeId[] = [
+  'leapfrog',
+  'armor',
+  'sharpenedPips',
+  'stride',
+  'diagonalStrike',
+  'pierce',
+  'backstab',
+  'freshEdge',
+  'quickRack',
+  'loadedDice',
+  'corePlating',
+  'fieldRepair',
+  'rally',
+];
+
+const BUNKER_UPGRADE_PRIORITY: readonly UpgradeId[] = [
+  'corePlating',
+  'fieldRepair',
+  'armor',
+  'quickRack',
+  'loadedDice',
+  'leapfrog',
+  'stride',
+  'sharpenedPips',
+  'diagonalStrike',
+  'pierce',
+  'backstab',
+  'freshEdge',
+  'rally',
+];
+
+function chooseBotUpgrade(state: GameState, policy: BotPolicy): UpgradeId {
+  const offers = state.pendingUpgradeOffers;
+  if (!offers || offers.length === 0) {
+    throw new Error('No pending upgrade offers');
+  }
+  const priority = policy === 'active' ? ACTIVE_UPGRADE_PRIORITY : BUNKER_UPGRADE_PRIORITY;
+  const chosen = priority.find((id) => offers.includes(id)) ?? offers[0];
+  if (!chosen) {
+    throw new Error('No upgrade offer available');
+  }
+  return chosen;
+}
+
 export function runSimulation(
   seed: number,
   policy: BotPolicy,
@@ -464,11 +510,20 @@ export function runSimulation(
   let maxDieLevel = 0;
   const waveLimit = maxWave ?? Number.POSITIVE_INFINITY;
 
-  for (
-    let step = 0;
-    step < maxActions && state.phase === 'playing' && state.waveIndex < waveLimit;
-    step += 1
-  ) {
+  let step = 0;
+  while (step < maxActions && state.waveIndex < waveLimit) {
+    if (state.phase === 'upgrade') {
+      const chosen = chooseBotUpgrade(state, policy);
+      const result = dispatch(state, { type: 'chooseUpgrade', upgradeId: chosen });
+      if (!result.changed) {
+        throw new Error(`Bot upgrade was rejected: ${chosen}`);
+      }
+      state = result.state;
+      continue;
+    }
+    if (state.phase !== 'playing') {
+      break;
+    }
     const action = chooseBotAction(state, policy);
     const result = dispatch(state, action);
     if (!result.changed) {
@@ -493,6 +548,7 @@ export function runSimulation(
     }
     state = result.state;
     actions += 1;
+    step += 1;
     for (const die of state.dice) {
       maxDieLevel = Math.max(maxDieLevel, die.level);
     }

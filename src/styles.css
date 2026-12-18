@@ -1031,3 +1031,170 @@ button:focus-visible {
   font-weight: 450;
   line-height: 1.25;
 }
+
+.modal-actions:empty {
+  display: none;
+}
+
+.upgrade-pill {
+  margin-left: auto;
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 2px 7px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.upgrade-pill:active {
+  transform: translateY(1px);
+}
+
+.upgrade-pill[hidden] {
+  display: none;
+}
+
+.upgrade-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.upgrade-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 3px 0 rgba(36, 50, 74, 0.18);
+  transition: transform 70ms ease, background 100ms ease, box-shadow 70ms ease;
+}
+
+.upgrade-choice:hover {
+  background: var(--sunny-soft);
+}
+
+.upgrade-choice:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(36, 50, 74, 0.18);
+}
+
+.upgrade-choice-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.upgrade-choice-icon,
+.upgrade-list-icon {
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  line-height: 1;
+}
+
+.upgrade-choice-icon {
+  font-size: 1.25rem;
+}
+
+.upgrade-choice-name {
+  margin-right: auto;
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.upgrade-choice-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
+  font-size: 0.66rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.upgrade-choice-badge.is-stack {
+  background: var(--mint-soft);
+  color: var(--ink);
+}
+
+.upgrade-choice-meta {
+  color: var(--ink-soft);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.upgrade-choice-desc {
+  font-size: 0.82rem;
+  font-weight: 450;
+  line-height: 1.35;
+}
+
+.upgrade-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.upgrade-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 2px solid rgba(36, 50, 74, 0.18);
+  border-radius: 14px;
+  background: var(--bg);
+}
+
+.upgrade-list-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.upgrade-list-icon {
+  font-size: 1rem;
+}
+
+.upgrade-list-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.upgrade-list-count {
+  color: var(--coral);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.upgrade-list-category {
+  margin-left: auto;
+  color: var(--ink-soft);
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.upgrade-list-desc {
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 450;
+  line-height: 1.3;
+}

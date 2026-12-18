@@ -1,6 +1,14 @@
 import { ENEMY_STATS } from '../game/balance';
-import { getDieAbilities, TIER_UNLOCKS } from '../game/upgrades';
-import type { CoreState, Enemy, EnemyKind, PlayerDie } from '../game/types';
+import {
+  getDieAbilities,
+  getUpgradeDef,
+  getUpgradeStacks,
+  hasUpgrade,
+  TIER_UNLOCKS,
+  UPGRADE_TUNING,
+  type UpgradeId,
+} from '../game/upgrades';
+import type { CoreState, Enemy, EnemyKind, GameState, PlayerDie } from '../game/types';
 
 export interface TooltipStat {
   icon: string;
@@ -71,11 +79,31 @@ export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
   };
 }
 
-export function buildDieTooltip(die: PlayerDie): TooltipContent {
-  const abilities = getDieAbilities(die.level);
-  const chips = TIER_UNLOCKS.filter((unlock) => Boolean(abilities[unlock.id])).map(
-    (unlock) => `${unlock.icon} ${unlock.short}`,
-  );
+export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipContent {
+  const abilities = getDieAbilities(state, die);
+  const legacy = state.puzzleId !== null || state.labMode;
+  let chips: string[];
+  if (legacy) {
+    chips = TIER_UNLOCKS.filter((unlock) => Boolean(abilities[unlock.id])).map(
+      (unlock) => `${unlock.icon} ${unlock.short}`,
+    );
+  } else {
+    const active: UpgradeId[] = [];
+    if (abilities.jump) active.push('leapfrog');
+    if (abilities.diagonal) active.push('diagonalStrike');
+    if (abilities.pierce) active.push('pierce');
+    if (abilities.armor > 0) active.push('armor');
+    if (abilities.stride) active.push('stride');
+    if (hasUpgrade(state, 'backstab')) active.push('backstab');
+    if (hasUpgrade(state, 'freshEdge')) active.push('freshEdge');
+    if (die.level <= UPGRADE_TUNING.rallyMaxLevel && hasUpgrade(state, 'rally')) active.push('rally');
+    if (hasUpgrade(state, 'sharpenedPips')) active.push('sharpenedPips');
+    chips = active.flatMap((id) => {
+      const def = getUpgradeDef(id);
+      const stacks = getUpgradeStacks(state, id);
+      return [stacks > 1 ? `${def.icon} ${def.name} ×${stacks}` : `${def.icon} ${def.name}`];
+    });
+  }
   return {
     titleIcon: '🎲',
     title: 'Die',
@@ -85,8 +113,8 @@ export function buildDieTooltip(die: PlayerDie): TooltipContent {
       { icon: '♥', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
     ],
     note: null,
-    chipsTitle: '✨ Unlocks',
-    chips: chips.length > 0 ? chips : ['🔒 None'],
+    chipsTitle: legacy ? '✨ Unlocks' : '✨ Upgrades',
+    chips: chips.length > 0 ? chips : [legacy ? '🔒 None' : '— None'],
   };
 }
 

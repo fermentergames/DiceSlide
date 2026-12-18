@@ -184,7 +184,7 @@ export function chooseEnemyStep(state: GameState, enemy: Enemy, from: Pos = enem
   const stats = ENEMY_STATS[enemy.kind];
   const mode: StepMode = stats.diagonalMovement ? 'diagonal' : 'orthogonal';
   if (stats.huntsDice) {
-    const prey = state.dice.filter((die) => canEnemyBeatDie(enemy, die));
+    const prey = state.dice.filter((die) => canEnemyBeatDie(state, enemy, die));
     if (prey.length > 0) {
       const goals = prey.map((die) => die.pos);
       const field = buildDistanceField(state, goals, mode);
@@ -208,7 +208,7 @@ function chooseDiagonalPrey(state: GameState, enemy: Enemy): Pos | null {
       continue;
     }
     const die = findDieAt(state.dice, pos);
-    if (!die || !canEnemyBeatDie(enemy, die)) {
+    if (!die || !canEnemyBeatDie(state, enemy, die)) {
       continue;
     }
     if (best === null || die.hp < best.hp || (die.hp === best.hp && die.id < best.id)) {

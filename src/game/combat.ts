@@ -9,7 +9,7 @@ import {
   rayCellsUntilWall,
 } from './grid';
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
-import { getDieAbilities } from './upgrades';
+import { getDieAbilities, getUpgradeStacks, hasUpgrade, UPGRADE_TUNING } from './upgrades';
 
 export interface PierceTargetPreview {
   enemyId: number;
@@ -17,6 +17,7 @@ export interface PierceTargetPreview {
   enemyAttack: number;
   enemyHpBefore: number;
   enemyHpAfter: number;
+  attackDamage: number;
   returnDamage: number;
   enemyRemoved: boolean;
 }
@@ -63,13 +64,37 @@ export interface AttackTargetStatus {
   preview: AttackPreview;
 }
 
-export function getIncomingDamage(die: PlayerDie, raw: number): number {
-  return Math.max(0, raw - getDieAbilities(die.level).armor);
+export function getIncomingDamage(state: GameState, die: PlayerDie, raw: number): number {
+  return Math.max(0, raw - getDieAbilities(state, die).armor);
+}
+
+/** Player-initiated damage, including global damage upgrades. */
+export function getDieAttackDamage(
+  state: GameState,
+  die: PlayerDie,
+  enemy: Enemy,
+  fromPos: Pos,
+): number {
+  let damage = die.level + getUpgradeStacks(state, 'sharpenedPips');
+  if (die.level <= UPGRADE_TUNING.rallyMaxLevel) {
+    damage += getUpgradeStacks(state, 'rally');
+  }
+  if (hasUpgrade(state, 'freshEdge') && die.hp === die.level) {
+    damage += UPGRADE_TUNING.freshEdgeBonus;
+  }
+  if (hasUpgrade(state, 'backstab') && !enemyIntentThreatensPos(enemy, fromPos)) {
+    damage += UPGRADE_TUNING.backstabBonus;
+  }
+  return damage;
 }
 
 /** True when the enemy kills the die in one exchange and survives the counterattack. */
-export function canEnemyBeatDie(enemy: Pick<Enemy, 'attack' | 'hp'>, die: PlayerDie): boolean {
-  return getIncomingDamage(die, enemy.attack) >= die.hp && die.level < enemy.hp;
+export function canEnemyBeatDie(
+  state: GameState,
+  enemy: Pick<Enemy, 'attack' | 'hp'>,
+  die: PlayerDie,
+): boolean {
+  return getIncomingDamage(state, die, enemy.attack) >= die.hp && die.level < enemy.hp;
 }
 
 export function isEnemyDueThisTurn(enemy: Pick<Enemy, 'countdown'>): boolean {
@@ -116,11 +141,11 @@ function isDirectionallySafe(enemy: Enemy, die: PlayerDie): boolean {
   return !isEnemyDueThisTurn(enemy) || !enemyIntentThreatensPos(enemy, die.pos);
 }
 
-function enemyReturnDamage(enemy: Enemy, die: PlayerDie): number {
+function enemyReturnDamage(state: GameState, enemy: Enemy, die: PlayerDie): number {
   if (COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die)) {
     return 0;
   }
-  return getIncomingDamage(die, enemy.attack);
+  return getIncomingDamage(state, die, enemy.attack);
 }
 
 function pierceDirection(from: Pos, to: Pos): Pos | null {
@@ -159,8 +184,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
   if (!die || isSamePos(from, to)) {
     return null;
   }
-  const abilities = getDieAbilities(die.level);
-  const dieAttack = die.level;
+  const abilities = getDieAbilities(state, die);
 
   if (abilities.pierce) {
     const dir = pierceDirection(from, to);
@@ -175,22 +199,28 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
       if (enemies.length === 0) {
         return null;
       }
+      const chosenEnemy = findEnemyAt(state.enemies, to);
       const targets = enemies.map((enemy): PierceTargetPreview => {
-        const enemyHpAfter = Math.max(0, enemy.hp - dieAttack);
+        const attackDamage = getDieAttackDamage(state, die, enemy, from);
+        const enemyHpAfter = Math.max(0, enemy.hp - attackDamage);
         return {
           enemyId: enemy.id,
           enemyPos: { ...enemy.pos },
           enemyAttack: enemy.attack,
           enemyHpBefore: enemy.hp,
           enemyHpAfter,
-          returnDamage: enemyReturnDamage(enemy, die),
+          attackDamage,
+          returnDamage: enemyReturnDamage(state, enemy, die),
           enemyRemoved: enemyHpAfter <= 0,
         };
       });
       const totalReturnDamage = targets.reduce((total, target) => total + target.returnDamage, 0);
       const dieHpAfter = Math.max(0, die.hp - totalReturnDamage);
       const dieRemoved = dieHpAfter <= 0;
-      const chosenEnemy = findEnemyAt(state.enemies, to);
+      const chosenTarget = chosenEnemy
+        ? targets.find((target) => target.enemyId === chosenEnemy.id)
+        : undefined;
+      const dieAttack = chosenTarget?.attackDamage ?? targets[0]?.attackDamage ?? die.level;
       const chosenRemoved =
         chosenEnemy !== undefined &&
         targets.some((target) => target.enemyId === chosenEnemy.id && target.enemyRemoved);
@@ -221,8 +251,9 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
   if (!enemy) {
     return null;
   }
+  const dieAttack = getDieAttackDamage(state, die, enemy, from);
   const enemyHpAfter = Math.max(0, enemy.hp - dieAttack);
-  const returnDamage = enemyReturnDamage(enemy, die);
+  const returnDamage = enemyReturnDamage(state, enemy, die);
   const dieHpAfter = Math.max(0, die.hp - returnDamage);
   const enemyRemoved = enemyHpAfter <= 0;
   return {
@@ -260,7 +291,7 @@ export function findAttackTargetInDirection(
   if (dc === 0 && dr === 0) {
     return null;
   }
-  const abilities = getDieAbilities(die.level);
+  const abilities = getDieAbilities(state, die);
   if (dc !== 0 && dr !== 0) {
     if (!abilities.diagonal) {
       return null;
@@ -286,7 +317,7 @@ export function getValidAttackTargets(state: GameState, from: Pos): Pos[] {
   if (!die) {
     return [];
   }
-  const abilities = getDieAbilities(die.level);
+  const abilities = getDieAbilities(state, die);
   return state.enemies
     .filter((enemy) => {
       if (isAdjacent(die.pos, enemy.pos)) {

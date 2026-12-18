@@ -16,6 +16,7 @@ import {
   resolveEnemyPhase,
 } from './game/rules';
 import { isValidPlacementCell } from './game/supply';
+import type { UpgradeId } from './game/upgrades';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import {
@@ -475,6 +476,10 @@ function finishBusy(token: number): void {
   busy = false;
   busyTimer = null;
   updateUi(false);
+  if (state.phase === 'upgrade') {
+    showUpgradeChoice();
+    return;
+  }
   if (state.phase !== 'playing') {
     hud.showEnd(
       state,
@@ -483,6 +488,34 @@ function finishBusy(token: number): void {
       undoHistory.canUndo ? () => handleUndo() : undefined,
     );
   }
+}
+
+function showUpgradeChoice(): void {
+  if (state.phase !== 'upgrade' || !state.pendingUpgradeOffers) {
+    return;
+  }
+  hud.showUpgradeChoice(
+    state.waveIndex + 1,
+    state.pendingUpgradeOffers,
+    state.upgradeStacks,
+    (upgradeId) => handleChooseUpgrade(upgradeId),
+    undoHistory.canUndo ? () => handleUndo() : undefined,
+  );
+}
+
+function handleChooseUpgrade(upgradeId: UpgradeId): void {
+  if (busy || state.phase !== 'upgrade') {
+    return;
+  }
+  const prev = state;
+  const result = dispatchPlayerAction(state, { type: 'chooseUpgrade', upgradeId });
+  if (!result.changed) {
+    return;
+  }
+  hud.hideModal();
+  sfx.unlock();
+  sfx.play('ui');
+  applyResult(prev, result);
 }
 
 function applyResult(prev: GameState, result: ReducerResult, skipLock = false): void {
@@ -734,7 +767,7 @@ input = new BoardInput(canvas, renderer, {
       return;
     }
     tooltip.show(
-      buildDieTooltip(die),
+      buildDieTooltip(state, die),
       renderer.clientCenterForCell(pos, state),
       renderer.getSlotSize(state),
     );

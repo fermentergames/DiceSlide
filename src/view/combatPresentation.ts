@@ -1,10 +1,11 @@
-import type { Enemy, EnemyKind, GameEvent, PlayerDie, Pos } from '../game/types';
+import type { Enemy, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos } from '../game/types';
 
 export const COMBAT_LUNGE_MS = 150;
 export const COMBAT_IMPACT_HOLD_MS = 130;
 export const COMBAT_RETURN_MS = 160;
 export const COMBAT_ENEMY_DEATH_MS = 190;
 export const COMBAT_BEAT_GAP_MS = 60;
+export const COMBAT_STRIKE_MS = COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS + COMBAT_RETURN_MS;
 
 export interface EnemyBattleEnemy {
   id: number;
@@ -49,6 +50,19 @@ export interface EnemyBattleEventTiming {
   endMs: number;
 }
 
+export interface EnemyStrikeBeat {
+  eventIndex: number;
+  startMs: number;
+  lungeEndMs: number;
+  holdEndMs: number;
+  endMs: number;
+  attackKind: EnemyStrikeKind;
+  enemyId: number;
+  enemyKind: EnemyKind;
+  origin: Pos;
+  cells: Pos[];
+}
+
 export interface CombatSnapshot {
   dice: readonly PlayerDie[];
   enemies: readonly Enemy[];
@@ -89,9 +103,70 @@ export function getEnemyBattleEventTimings(
   return timings;
 }
 
+function hasEnemyStrikeEvent(events: readonly GameEvent[]): boolean {
+  return events.some(
+    (event) =>
+      event.type === 'enemyMultiAttack' ||
+      (event.type === 'enemyStrike' && event.cells.length > 0),
+  );
+}
+
 export function combatPresentationDurationMs(events: readonly GameEvent[]): number {
   const timings = getEnemyBattleEventTimings(events);
-  return timings[timings.length - 1]?.endMs ?? 0;
+  const battleEndMs = timings[timings.length - 1]?.endMs ?? 0;
+  return Math.max(battleEndMs, hasEnemyStrikeEvent(events) ? COMBAT_STRIKE_MS : 0);
+}
+
+export function buildEnemyStrikeBeats(events: readonly GameEvent[]): EnemyStrikeBeat[] {
+  const battleTimings = new Map(
+    getEnemyBattleEventTimings(events).map((timing) => [timing.eventIndex, timing]),
+  );
+  const beats: EnemyStrikeBeat[] = [];
+
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+    const event = events[eventIndex];
+    if (!event) {
+      continue;
+    }
+    if (event.type === 'battle') {
+      if (event.attacker !== 'enemy') {
+        continue;
+      }
+      const timing = battleTimings.get(eventIndex);
+      if (!timing) {
+        continue;
+      }
+      beats.push({
+        eventIndex,
+        startMs: timing.startMs,
+        lungeEndMs: timing.impactMs,
+        holdEndMs: timing.returnStartMs,
+        endMs: timing.returnStartMs + COMBAT_RETURN_MS,
+        attackKind: event.attackKind === 'diagonal' ? 'diagonal' : 'melee',
+        enemyId: event.enemyId,
+        enemyKind: event.enemyKind,
+        origin: { ...event.enemyPos },
+        cells: [{ ...event.diePos }],
+      });
+      continue;
+    }
+    if (event.type !== 'enemyMultiAttack' && event.type !== 'enemyStrike') {
+      continue;
+    }
+    beats.push({
+      eventIndex,
+      startMs: 0,
+      lungeEndMs: COMBAT_LUNGE_MS,
+      holdEndMs: COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS,
+      endMs: COMBAT_STRIKE_MS,
+      attackKind: event.attackKind,
+      enemyId: event.enemyId,
+      enemyKind: event.enemyKind,
+      origin: { ...event.enemyPos },
+      cells: event.cells.map((cell) => ({ ...cell })),
+    });
+  }
+  return beats;
 }
 
 export function buildEnemyBattleBeats(

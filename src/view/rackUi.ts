@@ -1,5 +1,6 @@
 import { BALANCE } from '../game/balance';
 import type { GameState } from '../game/types';
+import { getRackFillTurns } from '../game/upgrades';
 
 export interface RackUiCallbacks {
   getState: () => GameState;
@@ -66,6 +67,7 @@ export class RackUi {
 
   update(state: GameState, busy: boolean): void {
     const playing = state.phase === 'playing';
+    const fillTurns = getRackFillTurns(state);
     for (let index = 0; index < this.slots.length; index += 1) {
       const button = this.slots[index];
       if (!button) {
@@ -80,22 +82,24 @@ export class RackUi {
       button.classList.toggle('is-dragging', this.drag?.active === true && this.drag.slot === index);
       button.replaceChildren();
       if (isEmpty) {
-        const fill = slot ? slot.fillTurns : 0;
+        const fill = Math.min(fillTurns, slot ? slot.fillTurns : 0);
         const dots = document.createElement('span');
         dots.className = 'rack-fill-dots';
-        for (let pip = 0; pip < BALANCE.rackFillTurns; pip += 1) {
+        for (let pip = 0; pip < fillTurns; pip += 1) {
           const dot = document.createElement('span');
           dot.className = `rack-fill-dot${pip < fill ? ' is-filled' : ''}`;
           dots.append(dot);
         }
         const caption = document.createElement('span');
         caption.className = 'rack-slot-caption';
-        caption.textContent = `${fill}/${BALANCE.rackFillTurns}`;
+        caption.textContent = `${fill}/${fillTurns}`;
         button.append(dots, caption);
-        const remaining = BALANCE.rackFillTurns - fill;
-        const label = `Empty rack slot ${index + 1}, fills in ${remaining} ${
-          remaining === 1 ? 'turn' : 'turns'
-        }`;
+        const remaining = Math.max(0, fillTurns - fill);
+        const timing =
+          remaining === 0
+            ? 'fills next turn'
+            : `fills in ${remaining} ${remaining === 1 ? 'turn' : 'turns'}`;
+        const label = `Empty rack slot ${index + 1}, ${timing}`;
         button.setAttribute('aria-label', label);
         button.title = label;
       } else {

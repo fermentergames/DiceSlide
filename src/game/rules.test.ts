@@ -18,8 +18,8 @@ import {
 } from './rules';
 import { getEnemyIntents } from './selectors';
 import { isValidPlacementCell } from './supply';
-import type { Enemy, EnemyKind, GameState, GridPresetName, PlayerDie, Pos } from './types';
-import { getDieAbilities } from './upgrades';
+import type { Enemy, EnemyKind, GameState, GridPresetName, PlayerDie, Pos, ReducerResult } from './types';
+import { getDieAbilities, getLegacyDieAbilities } from './upgrades';
 import { INTRO_WAVE_COUNT, getWaveForRun, validateWave } from './waveDirector';
 import { LAB_WAVES } from './waves';
 
@@ -72,6 +72,14 @@ function makeState(
 
 function dummyEnemy(pos: Pos = { c: 0, r: 0 }): Enemy {
   return makeEnemy('grunt', 999, pos, { countdown: 5 });
+}
+
+function chooseFirstUpgrade(state: GameState): ReducerResult {
+  const offer = state.pendingUpgradeOffers?.[0];
+  if (!offer) {
+    throw new Error('Expected pending upgrade offers');
+  }
+  return dispatchPlayerAction(state, { type: 'chooseUpgrade', upgradeId: offer });
 }
 
 beforeEach(() => {
@@ -353,45 +361,81 @@ describe('merging and movement tiers', () => {
     expect(canMoveDie(makeState({ dice: [makeDie(1, { c: 2, r: 4 }, 1)] }), { c: 2, r: 4 }, { c: 2, r: 5 })).toBe(false);
   });
 
-  it('locks jumping behind level 2 and stride behind level 8', () => {
+  it('requires drafted movement upgrades in endless while keeping legacy tiers for puzzles', () => {
     const jumpState = makeState({
       dice: [makeDie(1, { c: 1, r: 3 }, 1), makeDie(2, { c: 1, r: 4 }, 1)],
     });
     expect(canMoveDie(jumpState, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(false);
-    const level2 = makeState({
-      dice: [makeDie(1, { c: 1, r: 3 }, 2), makeDie(2, { c: 1, r: 4 }, 1)],
+    const leapfrogState = makeState({
+      dice: [makeDie(1, { c: 1, r: 3 }, 1), makeDie(2, { c: 1, r: 4 }, 1)],
+      upgradeStacks: { leapfrog: 1 },
     });
-    expect(canMoveDie(level2, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(true);
+    expect(canMoveDie(leapfrogState, { c: 1, r: 3 }, { c: 1, r: 5 })).toBe(true);
 
-    const empty = makeState({ dice: [makeDie(1, { c: 0, r: 2 }, 4)] });
+    const empty = makeState({ dice: [makeDie(1, { c: 0, r: 2 }, 8)] });
     expect(canMoveDie(empty, { c: 0, r: 2 }, { c: 0, r: 4 })).toBe(false);
-    const strider = makeState({ dice: [makeDie(1, { c: 0, r: 2 }, 8)] });
+    const strider = makeState({
+      dice: [makeDie(1, { c: 0, r: 2 }, 1)],
+      upgradeStacks: { stride: 1 },
+    });
     expect(canMoveDie(strider, { c: 0, r: 2 }, { c: 0, r: 4 })).toBe(true);
-    expect(getDieAbilities(1)).toEqual({
+
+    expect(getLegacyDieAbilities(1)).toEqual({
       jump: false,
       diagonal: false,
       pierce: false,
       armor: 0,
       stride: false,
     });
-    expect(getDieAbilities(2).jump).toBe(true);
-    expect(getDieAbilities(3).diagonal).toBe(true);
-    expect(getDieAbilities(4).pierce).toBe(true);
-    expect(getDieAbilities(6).armor).toBe(1);
-    expect(getDieAbilities(8).stride).toBe(true);
+    expect(getLegacyDieAbilities(2).jump).toBe(true);
+    expect(getLegacyDieAbilities(3).diagonal).toBe(true);
+    expect(getLegacyDieAbilities(4).pierce).toBe(true);
+    expect(getLegacyDieAbilities(6).armor).toBe(1);
+    expect(getLegacyDieAbilities(8).stride).toBe(true);
+
+    expect(getDieAbilities(empty, makeDie(1, { c: 0, r: 2 }, 8))).toEqual({
+      jump: false,
+      diagonal: false,
+      pierce: false,
+      armor: 0,
+      stride: false,
+    });
+    const upgraded = makeState({
+      upgradeStacks: {
+        leapfrog: 1,
+        diagonalStrike: 1,
+        pierce: 1,
+        armor: 1,
+        stride: 1,
+      },
+    });
+    expect(getDieAbilities(upgraded, makeDie(1, { c: 0, r: 2 }, 4))).toEqual({
+      jump: true,
+      diagonal: true,
+      pierce: true,
+      armor: 1,
+      stride: true,
+    });
+    expect(getDieAbilities(upgraded, makeDie(2, { c: 0, r: 2 }, 2))).toMatchObject({
+      diagonal: false,
+      pierce: false,
+    });
   });
 
-  it('allows level 2+ dice to jump over the Core heart', () => {
-    const level1 = makeState({ dice: [makeDie(1, { c: 1, r: 5 }, 1)] });
-    expect(canMoveDie(level1, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(false);
+  it('allows Leapfrog dice to jump over the Core heart', () => {
+    const noJump = makeState({ dice: [makeDie(1, { c: 1, r: 5 }, 1)] });
+    expect(canMoveDie(noJump, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(false);
 
-    const level2 = makeState({ dice: [makeDie(1, { c: 1, r: 5 }, 2)] });
-    expect(canMoveDie(level2, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(true);
-    expect(findMoveTargetInDirection(level2, { c: 1, r: 5 }, { c: 1, r: 0 })).toEqual({
+    const leaper = makeState({
+      dice: [makeDie(1, { c: 1, r: 5 }, 1)],
+      upgradeStacks: { leapfrog: 1 },
+    });
+    expect(canMoveDie(leaper, { c: 1, r: 5 }, { c: 3, r: 5 })).toBe(true);
+    expect(findMoveTargetInDirection(leaper, { c: 1, r: 5 }, { c: 1, r: 0 })).toEqual({
       c: 3,
       r: 5,
     });
-    const moved = dispatchPlayerAction(level2, {
+    const moved = dispatchPlayerAction(leaper, {
       type: 'moveDie',
       from: { c: 1, r: 5 },
       to: { c: 3, r: 5 },
@@ -549,16 +593,18 @@ describe('combat model and timing', () => {
     COMBAT_TUNING.safeWindow = true;
   });
 
-  it('unlocks diagonal attacks at level 3 and reduces incoming damage with armor 1', () => {
+  it('gates diagonal attacks and pierce behind upgrades and reduces incoming damage with Armor', () => {
     const low = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 2)],
       enemies: [makeEnemy('grunt', 1, { c: 3, r: 3 }, { countdown: 2 })],
+      upgradeStacks: { diagonalStrike: 1 },
     });
     expect(previewPlayerAttack(low, { c: 2, r: 2 }, { c: 3, r: 3 })).toBeNull();
 
     const high = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 3)],
       enemies: [makeEnemy('grunt', 1, { c: 3, r: 3 }, { countdown: 2 })],
+      upgradeStacks: { diagonalStrike: 1 },
     });
     expect(previewPlayerAttack(high, { c: 2, r: 2 }, { c: 3, r: 3 })).toMatchObject({
       kind: 'diagonal',
@@ -567,6 +613,7 @@ describe('combat model and timing', () => {
     const armored = makeDie(1, { c: 2, r: 3 }, 6, 6);
     const armorState = makeState({
       dice: [armored],
+      upgradeStacks: { armor: 1, pierce: 1 },
       enemies: [
         makeEnemy('grunt', 1, { c: 2, r: 4 }, {
           hp: 20,
@@ -577,7 +624,7 @@ describe('combat model and timing', () => {
         }),
       ],
     });
-    expect(getIncomingDamage(armored, 2)).toBe(1);
+    expect(getIncomingDamage(armorState, armored, 2)).toBe(1);
     expect(previewPlayerAttack(armorState, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
       kind: 'pierce',
       dieAttack: 6,
@@ -586,9 +633,10 @@ describe('combat model and timing', () => {
     });
   });
 
-  it('makes level 4 cardinal attacks pierce the next 3 cells and move to the chosen target', () => {
+  it('makes power 4+ dice pierce the next 3 cells and move to the chosen target', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+      upgradeStacks: { pierce: 1 },
       enemies: [
         makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
         makeEnemy('grunt', 2, { c: 3, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
@@ -617,6 +665,7 @@ describe('combat model and timing', () => {
   it('does not advance a piercing die when the chosen target survives', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+      upgradeStacks: { pierce: 1 },
       enemies: [
         makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 1, maxHp: 1, countdown: 2 }),
         makeEnemy('grunt', 2, { c: 3, r: 2 }, { hp: 20, maxHp: 20, countdown: 2 }),
@@ -700,6 +749,97 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     expect(moved?.pos).toEqual({ c: 0, r: 2 });
   });
 
+  it('holds a fully blocked enemy ready at countdown 1 and retries when the blocker clears', () => {
+    const blocked = makeEnemy('grunt', 1, { c: 2, r: 0 }, {
+      countdown: 1,
+      intent: { kind: 'move', path: [{ c: 2, r: 1 }] },
+    });
+    const blocker = makeEnemy('grunt', 2, { c: 2, r: 1 }, { countdown: 2 });
+    const state = makeState({ enemies: [blocked, blocker] });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+
+    expect(getEnemyIntents(state).find((entry) => entry.enemyId === 1)).toMatchObject({
+      countdown: 1,
+      actsNextAction: true,
+      preview: { kind: 'wait' },
+    });
+
+    runEnemyPhase(state, events);
+    expect(state.enemies.find((enemy) => enemy.id === 1)).toMatchObject({
+      pos: { c: 2, r: 0 },
+      countdown: 1,
+      intent: { kind: 'move', path: [{ c: 2, r: 1 }] },
+    });
+    expect(events.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(true);
+
+    expect(getEnemyIntents(state).find((entry) => entry.enemyId === 1)).toMatchObject({
+      countdown: 1,
+      actsNextAction: true,
+      preview: { kind: 'move', to: { c: 2, r: 1 } },
+    });
+
+    runEnemyPhase(state, events);
+    expect(state.enemies.find((enemy) => enemy.id === 1)?.pos).toEqual({ c: 2, r: 1 });
+  });
+
+  it('treats a move blocked by an ally after a partial move as completed', () => {
+    const dasher = makeEnemy('dasher', 1, { c: 0, r: 0 }, {
+      countdown: 1,
+      intent: { kind: 'move', path: [{ c: 0, r: 1 }, { c: 0, r: 2 }] },
+    });
+    const blocker = makeEnemy('grunt', 2, { c: 0, r: 2 }, { countdown: 99 });
+    const state = makeState({ enemies: [dasher, blocker] });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+
+    runEnemyPhase(state, events);
+    expect(state.enemies.find((enemy) => enemy.id === 1)).toMatchObject({
+      pos: { c: 0, r: 1 },
+      countdown: ENEMY_STATS.dasher.speed,
+    });
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.pos).toEqual({ c: 0, r: 2 });
+    expect(events.find((event) => event.type === 'enemyMoved' && event.enemyId === 1)).toMatchObject({
+      to: { c: 0, r: 1 },
+      path: [{ c: 0, r: 1 }],
+    });
+    expect(events.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(false);
+  });
+
+  it('draws a movement strike into the cell a grunt enters with no die target', () => {
+    const state = makeState({
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { countdown: 1 })],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies[0]?.pos).toEqual({ c: 2, r: 4 });
+    expect(events.find((event) => event.type === 'enemyStrike')).toMatchObject({
+      enemyId: 1,
+      enemyKind: 'grunt',
+      enemyPos: { c: 2, r: 3 },
+      attackKind: 'melee',
+      cells: [{ c: 2, r: 4 }],
+    });
+    expect(events.some((event) => event.type === 'enemyMoved' && event.enemyId === 1)).toBe(true);
+  });
+
+  it('draws a melee strike into the Core cell when a grunt reaches it', () => {
+    const state = makeState({
+      debugMode: true,
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 4 }, { countdown: 1 })],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies).toEqual([]);
+    expect(state.core.hp).toBe(BALANCE.coreHp - ENEMY_STATS.grunt.attack);
+    expect(events.find((event) => event.type === 'enemyStrike')).toMatchObject({
+      enemyId: 1,
+      enemyKind: 'grunt',
+      enemyPos: { c: 2, r: 4 },
+      attackKind: 'melee',
+      cells: [{ c: 2, r: 5 }],
+    });
+    expect(events.some((event) => event.type === 'coreDamaged')).toBe(true);
+  });
+
   it('lets a diagonal striker hit from a diagonal and stay in place', () => {
     const striker = makeEnemy('striker', 1, { c: 1, r: 1 }, { countdown: 1 });
     const state = makeState({
@@ -741,6 +881,13 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
       intent: { kind: 'diagonal', target: { c: 2, r: 2 } },
     });
     expect(events.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(true);
+    expect(events.find((event) => event.type === 'enemyStrike')).toMatchObject({
+      enemyId: 1,
+      enemyKind: 'striker',
+      enemyPos: { c: 1, r: 1 },
+      attackKind: 'diagonal',
+      cells: [{ c: 2, r: 2 }],
+    });
 
     runEnemyPhase(state, events);
     runEnemyPhase(state, events);
@@ -991,6 +1138,7 @@ describe('terrain and new enemy types', () => {
     const wallState = makeState(
       {
         dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+        upgradeStacks: { pierce: 1 },
         enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { countdown: 2 })],
         terrain: [{ pos: { c: 1, r: 2 }, kind: 'wall' }],
       },
@@ -1001,6 +1149,7 @@ describe('terrain and new enemy types', () => {
     const voidState = makeState(
       {
         dice: [makeDie(1, { c: 0, r: 2 }, 4, 4)],
+        upgradeStacks: { pierce: 1 },
         enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { countdown: 2 })],
         terrain: [{ pos: { c: 1, r: 2 }, kind: 'void' }],
       },
@@ -1227,6 +1376,63 @@ describe('terrain and new enemy types', () => {
     }
   });
 
+  it('keeps a trident and cross intent after attacking empty cells and emits strike cells', () => {
+    const tridentState = makeState({
+      enemies: [
+        makeEnemy('trident', 1, { c: 2, r: 2 }, {
+          countdown: 1,
+          intent: { kind: 'trident', dir: { c: 0, r: 1 } },
+        }),
+      ],
+    });
+    const tridentEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(tridentState, tridentEvents);
+    expect(tridentEvents.find((event) => event.type === 'enemyStrike')).toMatchObject({
+      enemyId: 1,
+      enemyKind: 'trident',
+      enemyPos: { c: 2, r: 2 },
+      attackKind: 'trident',
+      cells: [
+        { c: 2, r: 3 },
+        { c: 1, r: 3 },
+        { c: 3, r: 3 },
+      ],
+    });
+    expect(tridentEvents.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(true);
+    expect(tridentState.enemies[0]).toMatchObject({
+      countdown: ENEMY_STATS.trident.speed,
+      intent: { kind: 'trident', dir: { c: 0, r: 1 } },
+    });
+
+    const crossState = makeState({
+      enemies: [
+        makeEnemy('cross', 2, { c: 2, r: 3 }, {
+          countdown: 1,
+          intent: { kind: 'cross' },
+        }),
+      ],
+    });
+    const crossEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(crossState, crossEvents);
+    expect(crossEvents.find((event) => event.type === 'enemyStrike')).toMatchObject({
+      enemyId: 2,
+      enemyKind: 'cross',
+      enemyPos: { c: 2, r: 3 },
+      attackKind: 'cross',
+      cells: [
+        { c: 2, r: 4 },
+        { c: 1, r: 3 },
+        { c: 3, r: 3 },
+        { c: 2, r: 2 },
+      ],
+    });
+    expect(crossEvents.some((event) => event.type === 'enemyWaited' && event.enemyId === 2)).toBe(true);
+    expect(crossState.enemies[0]).toMatchObject({
+      countdown: ENEMY_STATS.cross.speed,
+      intent: { kind: 'cross' },
+    });
+  });
+
   it('cross hits all four orthogonal neighbors at once', () => {
     const state = makeState(
       {
@@ -1324,7 +1530,7 @@ describe('terrain and new enemy types', () => {
 });
 
 describe('waves, expansion, and endless progression', () => {
-  it('keeps the tiny arena through Wave 4 then expands to 5x6 and shifts friendly pieces', () => {
+  it('keeps the tiny arena through Wave 4 then expands to 5x6 after the upgrade pick', () => {
     const state = makeState(
       {
         waveIndex: 3,
@@ -1333,7 +1539,16 @@ describe('waves, expansion, and endless progression', () => {
       },
       'tiny',
     );
-    const resolved = resolveEnemyPhase(state);
+    const reward = resolveEnemyPhase(state);
+    expect(reward.state.phase).toBe('upgrade');
+    expect(reward.state.waveIndex).toBe(3);
+    expect(reward.state.grid).toEqual(GRID_PRESETS.tiny);
+    expect(reward.state.pendingUpgradeOffers).toHaveLength(3);
+    expect(reward.state.enemies).toEqual([]);
+
+    const resolved = chooseFirstUpgrade(reward.state);
+    expect(resolved.changed).toBe(true);
+    expect(resolved.state.phase).toBe('playing');
     expect(resolved.state.grid).toEqual(GRID_PRESETS.small);
     expect(resolved.state.core.pos).toEqual({ c: 2, r: 5 });
     expect(resolved.state.dice[0]?.pos).toEqual({ c: 1, r: 4 });
@@ -1342,7 +1557,7 @@ describe('waves, expansion, and endless progression', () => {
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
-  it('keeps the small arena through Wave 8 then expands to 7x8', () => {
+  it('keeps the small arena through Wave 8 then expands to 7x8 after the upgrade pick', () => {
     const state = makeState(
       {
         waveIndex: 7,
@@ -1351,14 +1566,18 @@ describe('waves, expansion, and endless progression', () => {
       },
       'small',
     );
-    const resolved = resolveEnemyPhase(state);
+    const reward = resolveEnemyPhase(state);
+    expect(reward.state.phase).toBe('upgrade');
+    expect(reward.state.grid).toEqual(GRID_PRESETS.small);
+    const resolved = chooseFirstUpgrade(reward.state);
+    expect(resolved.state.phase).toBe('playing');
     expect(resolved.state.grid).toEqual(GRID_PRESETS.large);
     expect(resolved.state.waveIndex).toBe(8);
     expect(resolved.state.enemies).toHaveLength(getWaveForRun(state.seed, 8).spawns.length);
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
-  it('clears hazards and projectiles between waves and continues endlessly', () => {
+  it('clears hazards and projectiles before the upgrade pick and continues endlessly', () => {
     const state = makeState(
       {
         waveIndex: INTRO_WAVE_COUNT + 3,
@@ -1370,23 +1589,28 @@ describe('waves, expansion, and endless progression', () => {
       },
       'large',
     );
-    const resolved = resolveEnemyPhase(state);
+    const reward = resolveEnemyPhase(state);
+    expect(reward.state.phase).toBe('upgrade');
+    expect(reward.state.hazards).toEqual([]);
+    expect(reward.state.projectiles).toEqual([]);
+    expect(reward.events.some((event) => event.type === 'victory')).toBe(false);
+    expect(reward.events.some((event) => event.type === 'waveCleared')).toBe(true);
+    expect(reward.state.waveIndex).toBe(INTRO_WAVE_COUNT + 3);
+
+    const resolved = chooseFirstUpgrade(reward.state);
     expect(resolved.state.phase).toBe('playing');
     expect(resolved.state.waveIndex).toBe(INTRO_WAVE_COUNT + 4);
-    expect(resolved.state.hazards).toEqual([]);
-    expect(resolved.state.projectiles).toEqual([]);
-    expect(resolved.events.some((event) => event.type === 'victory')).toBe(false);
-    expect(resolved.events.some((event) => event.type === 'waveCleared')).toBe(true);
     expect(resolved.state.enemies.length).toBeGreaterThan(0);
     expect(validateWave(getWaveForRun(state.seed, INTRO_WAVE_COUNT + 4)).ok).toBe(true);
   });
 
-  it('triggers wave advance after the last enemy is killed by a player attack', () => {
+  it('pauses for an upgrade after a player attack kills the last enemy', () => {
     const initial = createInitialState(2);
     const state: GameState = {
       ...initial,
-      dice: [makeDie(1, { c: 1, r: 1 }, 6, 6)],
+      // Remove the opening wave and place one killable enemy on the tiny arena.
       enemies: [makeEnemy('grunt', 2, { c: 1, r: 0 }, { hp: 1, maxHp: 2, countdown: 2 })],
+      dice: [makeDie(1, { c: 1, r: 1 }, 6, 6)],
     };
     const result = dispatch(state, {
       type: 'attackEnemy',
@@ -1394,12 +1618,21 @@ describe('waves, expansion, and endless progression', () => {
       to: { c: 1, r: 0 },
     });
     expect(result.changed).toBe(true);
-    expect(result.state.phase).toBe('playing');
+    expect(result.state.phase).toBe('upgrade');
+    expect(result.state.waveIndex).toBe(0);
     expect(result.state.grid).toEqual(GRID_PRESETS.tiny);
-    expect(result.state.waveIndex).toBe(1);
-    expect(result.state.enemies).toHaveLength(getWaveForRun(2, 1).spawns.length);
-    expect(result.events.some((event) => event.type === 'arenaExpanded')).toBe(false);
+    expect(result.state.enemies).toEqual([]);
+    expect(result.state.pendingUpgradeOffers).toHaveLength(3);
     expect(result.events.some((event) => event.type === 'waveCleared')).toBe(true);
+
+    const advanced = chooseFirstUpgrade(result.state);
+    expect(advanced.changed).toBe(true);
+    expect(advanced.state.phase).toBe('playing');
+    expect(advanced.state.grid).toEqual(GRID_PRESETS.tiny);
+    expect(advanced.state.waveIndex).toBe(1);
+    expect(advanced.state.enemies).toHaveLength(getWaveForRun(2, 1).spawns.length);
+    expect(advanced.events.some((event) => event.type === 'arenaExpanded')).toBe(false);
+    expect(advanced.events.some((event) => event.type === 'waveSpawned')).toBe(true);
   });
 });
 

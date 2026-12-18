@@ -1,3 +1,5 @@
+import type { UpgradeId, UpgradeStacks } from './upgrades';
+
 export interface Pos {
   c: number;
   r: number;
@@ -102,7 +104,7 @@ export interface CoreState {
   maxHp: number;
 }
 
-export type Phase = 'playing' | 'victory' | 'defeat';
+export type Phase = 'playing' | 'upgrade' | 'victory' | 'defeat';
 
 export interface RackSlot {
   /** Die value 1–3 when ready; null while empty/filling. */
@@ -174,6 +176,8 @@ export interface GameState {
   hazards: Hazard[];
   terrain: TerrainTile[];
   rack: RackSlot[];
+  upgradeStacks: UpgradeStacks;
+  pendingUpgradeOffers: UpgradeId[] | null;
   actionsTaken: number;
   waveIndex: number;
   phase: Phase;
@@ -190,6 +194,7 @@ export type GameAction =
   | { type: 'swipeMerge'; from: Pos; to: Pos }
   | { type: 'moveDie'; from: Pos; to: Pos }
   | { type: 'attackEnemy'; from: Pos; to: Pos }
+  | { type: 'chooseUpgrade'; upgradeId: UpgradeId }
   | { type: 'wait' }
   | { type: 'debugSetEnabled'; enabled: boolean }
   | { type: 'debugSetCantLose'; enabled: boolean }
@@ -199,6 +204,8 @@ export type GameAction =
 export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie' | 'bothSurvive';
 
 export type AttackKind = 'melee' | 'diagonal' | 'pierce';
+
+export type EnemyStrikeKind = 'melee' | 'diagonal' | 'trident' | 'cross';
 
 export interface EnemyMultiHitResult {
   pos: Pos;
@@ -217,6 +224,7 @@ export interface PierceTargetResult {
   enemyAttack: number;
   enemyHpBefore: number;
   enemyHpAfter: number;
+  attackDamage: number;
   returnDamage: number;
   enemyRemoved: boolean;
 }
@@ -253,6 +261,14 @@ export type GameEvent =
       speed: number;
     }
   | { type: 'enemyWaited'; enemyId: number; pos: Pos }
+  | {
+      type: 'enemyStrike';
+      enemyId: number;
+      enemyKind: EnemyKind;
+      enemyPos: Pos;
+      attackKind: EnemyStrikeKind;
+      cells: Pos[];
+    }
   | {
       type: 'enemyMultiAttack';
       attackKind: 'trident' | 'cross';
@@ -376,6 +392,7 @@ export type GameEvent =
   | { type: 'hazardExpired'; hazardId: number; kind: HazardKind; pos: Pos }
   | { type: 'coreDamaged'; enemyId: number | null; enemyPos: Pos; amount: number; hp: number }
   | { type: 'waveCleared'; waveIndex: number }
+  | { type: 'upgradeChosen'; upgradeId: UpgradeId; stacks: number }
   | { type: 'arenaExpanded'; grid: GridSize; shiftCols: number; shiftRows: number }
   | {
       type: 'waveSpawned';

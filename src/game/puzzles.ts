@@ -106,6 +106,8 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     hazards: [],
     terrain: (def.terrain ?? []).map((tile) => ({ kind: tile.kind, pos: { ...tile.pos } })),
     rack,
+    upgradeStacks: {},
+    pendingUpgradeOffers: null,
     actionsTaken: 0,
     waveIndex: 0,
     phase: 'playing',
@@ -981,7 +983,7 @@ const CURATED_CATALOG: readonly CuratedCatalogEntry[] = [
   { seed: 434, difficulty: 'easy', title: 'Puzzle 1 · Merge Lesson', note: 'Merge required' },
   { seed: 475, difficulty: 'easy', title: 'Puzzle 2 · Sidestep', note: 'Movement required' },
   { seed: 1470, difficulty: 'medium', title: 'Puzzle 3 · Step Up', note: 'Merge and move' },
-  { seed: 611, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
+  { seed: 1872, difficulty: 'medium', title: 'Puzzle 4 · Crossfire', note: 'Tiny board' },
   { seed: 763, difficulty: 'hard', title: 'Puzzle 5 · Sacrifice', note: 'One exact line' },
   { seed: 4618, difficulty: 'hard', title: 'Puzzle 6 · Gunner Row', note: 'Two gunners, three dice' },
   {

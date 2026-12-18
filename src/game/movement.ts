@@ -26,8 +26,9 @@ function hasProjectileAt(state: GameState, pos: Pos): boolean {
 
 /**
  * Legal when a die moves one orthogonal step into an empty, non-Core cell.
- * Higher tiers may jump two cells over an adjacent die or the Core (level 2+)
- * or stride two cells through a clear intermediate cell (level 8+).
+ * Endless movement upgrades may allow a jump over an adjacent piece or a
+ * two-cell stride through a clear intermediate cell; puzzles and the lab use
+ * the fixed legacy level tiers.
  */
 export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   const die = findMovableDie(state, from);
@@ -55,7 +56,7 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   if (Math.abs(dc) + Math.abs(dr) !== 2 || (dc !== 0 && dr !== 0)) {
     return false;
   }
-  const abilities = getDieAbilities(die.level);
+  const abilities = getDieAbilities(state, die);
   const mid = { c: from.c + Math.sign(dc), r: from.r + Math.sign(dr) };
   if (isTerrainBlocked(state.terrain, mid) || isBombHazardAt(state, mid)) {
     return false;
