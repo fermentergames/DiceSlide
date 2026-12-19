@@ -111,6 +111,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     catalysts: [],
     pendingTacticOffers: null,
     actionsTaken: 0,
+    extraActions: 0,
     waveIndex: 0,
     phase: 'playing',
     debugMode: false,

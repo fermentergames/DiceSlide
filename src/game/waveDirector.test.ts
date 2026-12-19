@@ -9,7 +9,7 @@ describe('endless wave director', () => {
     expect(getWaveForRun(1234, 4)).toEqual(getWaveForRun(1234, 4));
   });
 
-  it('introduces at most one new enemy kind at a time and unlocks all fourteen by the end of the intro', () => {
+  it('introduces at most one new enemy kind at a time and unlocks all sixteen by the end of the intro', () => {
     const seen = new Set<string>();
     for (let waveIndex = 0; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
       const wave = getWaveForRun(2, waveIndex);
@@ -20,7 +20,7 @@ describe('endless wave director', () => {
         seen.add(kind);
       }
     }
-    expect(seen.size).toBe(14);
+    expect(seen.size).toBe(16);
   });
 
   it('marks every third wave as a boss wave, including the intro and endless tails', () => {
@@ -33,12 +33,14 @@ describe('endless wave director', () => {
   });
 
   it('adds periodic twists to later non-boss waves', () => {
-    const twistWaves = [INTRO_WAVE_COUNT, INTRO_WAVE_COUNT + 4, INTRO_WAVE_COUNT + 6].map(
-      (waveIndex) => getWaveForRun(11, waveIndex),
-    );
-    expect(twistWaves.every((wave) => wave.twist !== null)).toBe(true);
-    expect(getWaveForRun(11, INTRO_WAVE_COUNT + 1).twist).toBeNull();
-    expect(getWaveForRun(11, INTRO_WAVE_COUNT + 2).twist).toBeNull();
+    const base = INTRO_WAVE_COUNT;
+    const twistWave = getWaveForRun(11, base + 2);
+    expect(twistWave.isBoss).not.toBe(true);
+    expect(twistWave.twist).not.toBeNull();
+    expect(getWaveForRun(11, base).isBoss).toBe(true);
+    expect(getWaveForRun(11, base).twist).toBeNull();
+    expect(getWaveForRun(11, base + 1).isBoss).not.toBe(true);
+    expect(getWaveForRun(11, base + 1).twist).toBeNull();
   });
 
   it('places diagonal walkers on Core-parity cells and rejects mismatched spawns', () => {

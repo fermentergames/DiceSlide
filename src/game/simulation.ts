@@ -55,6 +55,8 @@ const ENEMY_THREAT: Record<EnemyKind, number> = {
   trident: 4,
   cross: 4,
   mother: 5,
+  teleporter: 3.5,
+  rhino: 4.5,
 };
 
 function keyOf(pos: Pos): string {
@@ -597,6 +599,30 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 42;
     case 'leapfrogVitality':
       return 46;
+    case 'leapfrogStep':
+      return 44;
+    case 'leapfrogRelay':
+      return 42;
+    case 'heavyPips':
+      return highDice > 0 ? 96 + highDice * 10 : 55;
+    case 'lastStand':
+      return 54 + diceCount * 2;
+    case 'waveRunner':
+      return 56 + diceCount * 3;
+    case 'recoveryStride':
+      return 46 + diceCount * 2;
+    case 'headStart':
+      return 72 + diceCount * 4;
+    case 'killChain':
+      return 74 + diceCount * 3;
+    case 'coreSurge':
+      return 50 + missingCore * 8;
+    case 'coreStride':
+      return 42 + diceCount * 2;
+    case 'cornerStride':
+      return 38;
+    case 'cornerCut':
+      return 36;
     case 'windStep':
       return 50;
     case 'longReach':

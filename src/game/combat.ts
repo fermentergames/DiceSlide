@@ -11,6 +11,7 @@ import {
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
 import {
   getDieAbilities,
+  getDieBasePower,
   getNextTurnPower,
   hasCatalyst,
   TACTIC_TUNING,
@@ -116,7 +117,7 @@ export function getDieAttackDamage(
   enemy: Enemy,
   fromPos: Pos,
 ): number {
-  let damage = die.level + die.buffs.powerNext + getNextTurnPower(die);
+  let damage = getDieBasePower(state, die) + die.buffs.powerNext + getNextTurnPower(die);
   if (die.buffs.backstabNext > 0 && !enemyIntentThreatensPos(enemy, fromPos)) {
     damage += die.buffs.backstabNext;
   }
@@ -132,7 +133,7 @@ export function canEnemyBeatDie(
   enemy: Pick<Enemy, 'attack' | 'hp'>,
   die: PlayerDie,
 ): boolean {
-  return getIncomingDamage(state, die, enemy.attack) >= die.hp && die.level < enemy.hp;
+  return getIncomingDamage(state, die, enemy.attack) >= die.hp && getDieBasePower(state, die) < enemy.hp;
 }
 
 export function isEnemyDueThisTurn(enemy: Pick<Enemy, 'countdown'>): boolean {
@@ -286,7 +287,8 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
       const chosenTarget = chosenEnemy
         ? targets.find((target) => target.enemyId === chosenEnemy.id)
         : undefined;
-      const dieAttack = chosenTarget?.attackDamage ?? targets[0]?.attackDamage ?? die.level;
+      const dieAttack =
+        chosenTarget?.attackDamage ?? targets[0]?.attackDamage ?? getDieBasePower(state, die);
       const chosenRemoved =
         chosenEnemy !== undefined &&
         targets.some((target) => target.enemyId === chosenEnemy.id && target.enemyRemoved);

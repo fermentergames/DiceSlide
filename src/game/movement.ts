@@ -4,13 +4,14 @@ import {
   findEnemyAt,
   isAdjacent,
   isBombHazardAt,
+  isDiagonalStepBlockedByTerrain,
   isInBounds,
   isSamePos,
   isTerrainBlocked,
   keyOf,
 } from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
-import { getDieAbilities } from './tactics';
+import { canCornerDiagonalMove, getDieAbilities } from './tactics';
 
 export function findMovableDie(state: GameState, from: Pos): PlayerDie | null {
   if (state.phase !== 'playing') {
@@ -53,6 +54,9 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   const dc = to.c - from.c;
   const dr = to.r - from.r;
   if (dc !== 0 && dr !== 0) {
+    if (Math.abs(dc) === 1 && Math.abs(dr) === 1 && canCornerDiagonalMove(state, die)) {
+      return !isDiagonalStepBlockedByTerrain(state.terrain, from, to);
+    }
     return false;
   }
   const distance = Math.abs(dc) + Math.abs(dr);
@@ -97,6 +101,10 @@ export function findMoveTargetInDirection(
   const dc = Math.sign(direction.c);
   const dr = Math.sign(direction.r);
   if (Math.abs(dc) + Math.abs(dr) !== 1) {
+    if (Math.abs(dc) === 1 && Math.abs(dr) === 1) {
+      const diagonal = { c: from.c + dc, r: from.r + dr };
+      return canMoveDie(state, from, diagonal) ? diagonal : null;
+    }
     return null;
   }
   const adjacent = { c: from.c + dc, r: from.r + dr };
@@ -133,6 +141,13 @@ export function getValidMoveTargets(state: GameState, from: Pos): Pos[] {
     const dr = Math.sign(direction.r);
     for (let step = 1; step <= maxDistance; step += 1) {
       add({ c: from.c + dc * step, r: from.r + dr * step });
+    }
+  }
+  if (canCornerDiagonalMove(state, die)) {
+    for (const dc of [-1, 1]) {
+      for (const dr of [-1, 1]) {
+        add({ c: from.c + dc, r: from.r + dr });
+      }
     }
   }
   return targets;

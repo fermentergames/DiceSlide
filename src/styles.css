@@ -1061,10 +1061,54 @@ button:focus-visible {
   display: none;
 }
 
+.extra-actions-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--sunny-soft);
+  color: var(--ink);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.extra-actions-pill[hidden] {
+  display: none;
+}
+
 .upgrade-choices {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.modal-card.is-tactic-choice {
+  width: min(100%, 920px);
+}
+
+.upgrade-choices.tactic-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.upgrade-choices.tactic-choice-grid .upgrade-choice {
+  height: 100%;
+  min-width: 0;
+}
+
+.upgrade-choices.tactic-choice-grid .upgrade-choice-head {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 520px) {
+  .upgrade-choices.tactic-choice-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .upgrade-choice {

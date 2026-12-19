@@ -51,6 +51,8 @@ export const ENEMY_LOOKS = {
   trident: { fill: '#79C7E8', dark: '#3E8FB8' },
   cross: { fill: '#E0A3F5', dark: '#A65DC1' },
   mother: { fill: '#D7A8FF', dark: '#8B5AC2' },
+  teleporter: { fill: '#7FD6F0', dark: '#3995B5' },
+  rhino: { fill: '#C9B8A6', dark: '#8B7763' },
 } as const;
 
 export const FONT = "'Fredoka Variable', 'Fredoka', 'Arial Rounded MT Bold', 'Segoe UI', system-ui, sans-serif";

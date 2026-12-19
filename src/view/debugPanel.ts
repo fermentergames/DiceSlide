@@ -17,6 +17,8 @@ const ENEMY_ORDER: readonly EnemyKind[] = [
   'trident',
   'cross',
   'mother',
+  'teleporter',
+  'rhino',
 ];
 
 export interface DebugPanelCallbacks {

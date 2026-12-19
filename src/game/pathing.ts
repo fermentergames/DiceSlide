@@ -278,6 +278,58 @@ function hasCrossTarget(state: GameState, enemy: Enemy): boolean {
   return false;
 }
 
+function isRhinoBlockedStep(state: GameState, pos: Pos, dir: Pos): boolean {
+  const next = addPos(pos, dir);
+  return !isInBounds(state.grid, next) || isTerrainBlocked(state.terrain, next) || isBombHazardAt(state, next);
+}
+
+/** Picks a deterministic initial cardinal heading, preferring progress toward the Core. */
+export function chooseInitialRhinoHeading(state: GameState, pos: Pos): Pos {
+  const core = state.core.pos;
+  const currentDistance = manhattan(pos, core);
+  let best: Pos = NEIGHBOR_ORDER[0] ?? { c: 0, r: 1 };
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const dir of NEIGHBOR_ORDER) {
+    if (isRhinoBlockedStep(state, pos, dir)) {
+      continue;
+    }
+    const next = addPos(pos, dir);
+    const score = manhattan(next, core) < currentDistance ? 100 : 0;
+    if (score > bestScore) {
+      bestScore = score;
+      best = dir;
+    }
+  }
+  return { ...best };
+}
+
+/** Rotates a Rhino's heading deterministically to an open cardinal direction. */
+export function chooseNextRhinoHeading(state: GameState, pos: Pos, previous: Pos): Pos {
+  const rotations: Pos[] = [
+    { c: -previous.r, r: previous.c },
+    { c: previous.r, r: -previous.c },
+    { c: -previous.c, r: -previous.r },
+  ];
+  for (const dir of rotations) {
+    if ((dir.c !== 0 || dir.r !== 0) && !isRhinoBlockedStep(state, pos, dir)) {
+      return { ...dir };
+    }
+  }
+  return { ...previous };
+}
+
+function planRhinoIntent(state: GameState, enemy: Enemy): EnemyIntentPlan | null {
+  if ((enemy.restTurns ?? 0) > 0) {
+    return null;
+  }
+  const heading = enemy.heading ?? chooseInitialRhinoHeading(state, enemy.pos);
+  const next = addPos(enemy.pos, heading);
+  if (isRhinoBlockedStep(state, enemy.pos, heading)) {
+    return null;
+  }
+  return { kind: 'move', path: [next] };
+}
+
 function planEnemyMove(state: GameState, enemy: Enemy, maxSteps: number): EnemyIntentPlan | null {
   const path: Pos[] = [];
   let cursor = enemy.pos;
@@ -343,6 +395,8 @@ export function planEnemyIntent(state: GameState, enemy: Enemy): EnemyIntentPlan
       }
       break;
     }
+    case 'rhino':
+      return planRhinoIntent(state, enemy);
     default:
       break;
   }

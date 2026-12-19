@@ -142,7 +142,7 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
   }
 
   return state.enemies.map((enemy) => {
-    const actsNextAction = enemy.countdown === 1;
+    const actsNextAction = state.extraActions === 0 && enemy.countdown === 1;
     return {
       enemyId: enemy.id,
       countdown: enemy.countdown,

@@ -1,7 +1,7 @@
 import { BALANCE } from './balance';
 import { nextRandom, rollDie } from './rng';
 import { getLegacyDieAbilities, type DieAbilities } from './upgrades';
-import type { GameEvent, GameState, PlayerDie } from './types';
+import type { GameEvent, GameState, PlayerDie, Pos } from './types';
 
 export interface NextTurnPower {
   amount: number;
@@ -49,6 +49,8 @@ export type CatalystId =
   | 'leapfrogMomentum'
   | 'leapfrogShockwave'
   | 'leapfrogVitality'
+  | 'leapfrogStep'
+  | 'leapfrogRelay'
   | 'highGround'
   | 'plunge'
   | 'executionersChain'
@@ -62,7 +64,17 @@ export type CatalystId =
   | 'placementGuard'
   | 'opportunist'
   | 'keenEdge'
-  | 'corePlating';
+  | 'corePlating'
+  | 'heavyPips'
+  | 'lastStand'
+  | 'waveRunner'
+  | 'recoveryStride'
+  | 'headStart'
+  | 'killChain'
+  | 'coreSurge'
+  | 'coreStride'
+  | 'cornerStride'
+  | 'cornerCut';
 
 export type CommandId =
   | 'battleCry'
@@ -95,12 +107,23 @@ export const TACTIC_TUNING = {
   diagonalMinLevel: 2,
   pierceMinLevel: 3,
   tempStrideDistance: 3,
+  positionalStrideDistance: 5,
   battleCryPower: 4,
   bulwarkBlock: 4,
   aegisWard: 1,
-  leapfrogMomentumPower: 4,
-  leapfrogShockwavePower: 4,
-  leapfrogVitalityHeal: 2,
+  leapfrogMomentumPower: 6,
+  leapfrogShockwavePower: 6,
+  leapfrogVitalityHeal: 3,
+  leapfrogStrideCharges: 1,
+  waveRunnerStrideCharges: 1,
+  recoveryStrideCharges: 1,
+  headStartExtraActions: 2,
+  killChainExtraActions: 1,
+  coreSurgeExtraActions: 1,
+  heavyPipsMinLevel: 3,
+  heavyPipsPower: 1,
+  lastStandMaxHp: 1,
+  lastStandPower: 2,
   highGroundBonus: 2,
   plungeHeal: 2,
   executionersChainPower: 3,
@@ -254,6 +277,90 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     icon: '🧱',
     category: 'catalyst',
     description: 'When a wave is cleared, Core max HP +1 and the Core heals 3 HP.',
+  },
+  {
+    id: 'heavyPips',
+    name: 'Heavy Pips',
+    icon: '🎲',
+    category: 'catalyst',
+    description: `Dice of level ${TACTIC_TUNING.heavyPipsMinLevel}+ get +${TACTIC_TUNING.heavyPipsPower} power.`,
+  },
+  {
+    id: 'lastStand',
+    name: 'Last Stand',
+    icon: '💀',
+    category: 'catalyst',
+    description: `While a die has ${TACTIC_TUNING.lastStandMaxHp} HP left, it gets +${TACTIC_TUNING.lastStandPower} power on attacks.`,
+  },
+  {
+    id: 'leapfrogStep',
+    name: 'Leapfrog Step',
+    icon: '⤴',
+    category: 'catalyst',
+    description: `When a die leapfrogs, the jumper gains ${TACTIC_TUNING.leapfrogStrideCharges} Stride charge.`,
+  },
+  {
+    id: 'leapfrogRelay',
+    name: 'Leapfrog Relay',
+    icon: '⚡',
+    category: 'catalyst',
+    description: `When a die leapfrogs over a friendly die, the hopped-over die gains ${TACTIC_TUNING.leapfrogStrideCharges} Stride charge.`,
+  },
+  {
+    id: 'waveRunner',
+    name: 'Wave Runner',
+    icon: '🌊',
+    category: 'catalyst',
+    description: `At the start of each wave, all live dice gain ${TACTIC_TUNING.waveRunnerStrideCharges} Stride charge.`,
+  },
+  {
+    id: 'recoveryStride',
+    name: 'Recovery Stride',
+    icon: '👟',
+    category: 'catalyst',
+    description: `When a die takes damage and survives, it gains ${TACTIC_TUNING.recoveryStrideCharges} Stride charge.`,
+  },
+  {
+    id: 'headStart',
+    name: 'Head Start',
+    icon: '⚡',
+    category: 'catalyst',
+    description: `At the start of each wave, you get ${TACTIC_TUNING.headStartExtraActions} extra actions before enemies count down.`,
+  },
+  {
+    id: 'killChain',
+    name: 'Kill Chain',
+    icon: '⛓️',
+    category: 'catalyst',
+    description: `When a die’s attack kills an enemy, you get ${TACTIC_TUNING.killChainExtraActions} extra action per enemy killed.`,
+  },
+  {
+    id: 'coreSurge',
+    name: 'Core Surge',
+    icon: '💥',
+    category: 'catalyst',
+    description: `When the Core takes damage, you get ${TACTIC_TUNING.coreSurgeExtraActions} extra action per damaging hit.`,
+  },
+  {
+    id: 'coreStride',
+    name: 'Core Stride',
+    icon: '👟',
+    category: 'catalyst',
+    description: `Dice adjacent to the Core have a Stride charge with distance ${TACTIC_TUNING.positionalStrideDistance} while standing there.`,
+  },
+  {
+    id: 'cornerStride',
+    name: 'Corner Stride',
+    icon: '📐',
+    category: 'catalyst',
+    description: `Dice in grid corners have a Stride charge with distance ${TACTIC_TUNING.positionalStrideDistance} while standing there.`,
+  },
+  {
+    id: 'cornerCut',
+    name: 'Corner Cut',
+    icon: '↗',
+    category: 'catalyst',
+    description: 'Dice in grid corners can move one cell diagonally into a valid empty cell.',
   },
   {
     id: 'battleCry',
@@ -612,11 +719,62 @@ export function expireNextTurnBuffs(state: GameState): void {
   }
 }
 
+export function isEndless(state: Pick<GameState, 'puzzleId' | 'labMode'>): boolean {
+  return state.puzzleId === null && !state.labMode;
+}
+
+export function isCornerPos(state: Pick<GameState, 'grid'>, pos: Pos): boolean {
+  const cornerCol = pos.c === 0 || pos.c === state.grid.cols - 1;
+  const cornerRow = pos.r === 0 || pos.r === state.grid.rows - 1;
+  return cornerCol && cornerRow;
+}
+
+export function isAdjacentToCore(state: Pick<GameState, 'core'>, pos: Pos): boolean {
+  const dc = Math.abs(pos.c - state.core.pos.c);
+  const dr = Math.abs(pos.r - state.core.pos.r);
+  return dc <= 1 && dr <= 1 && (dc > 0 || dr > 0);
+}
+
+function getPositionalStrideDistance(state: GameState, die: PlayerDie): number {
+  if (!isEndless(state)) {
+    return 0;
+  }
+  const fromCore =
+    hasCatalyst(state, 'coreStride') && isAdjacentToCore(state, die.pos)
+      ? TACTIC_TUNING.positionalStrideDistance
+      : 0;
+  const fromCorner =
+    hasCatalyst(state, 'cornerStride') && isCornerPos(state, die.pos)
+      ? TACTIC_TUNING.positionalStrideDistance
+      : 0;
+  return Math.max(fromCore, fromCorner);
+}
+
+export function canCornerDiagonalMove(state: GameState, die: PlayerDie): boolean {
+  return isEndless(state) && hasCatalyst(state, 'cornerCut') && isCornerPos(state, die.pos);
+}
+
+export function getDieBasePower(state: GameState, die: PlayerDie): number {
+  if (!isEndless(state)) {
+    return die.level;
+  }
+  let power = BALANCE.endlessDieBaseDamage;
+  if (hasCatalyst(state, 'heavyPips') && die.level >= TACTIC_TUNING.heavyPipsMinLevel) {
+    power += TACTIC_TUNING.heavyPipsPower;
+  }
+  if (hasCatalyst(state, 'lastStand') && die.hp <= TACTIC_TUNING.lastStandMaxHp) {
+    power += TACTIC_TUNING.lastStandPower;
+  }
+  return power;
+}
+
 export function getDieAbilities(state: GameState, die: PlayerDie): DieAbilities {
-  if (state.puzzleId !== null || state.labMode) {
+  if (!isEndless(state)) {
     return getLegacyDieAbilities(die.level);
   }
-  const stride = die.buffs.strideCharges > 0;
+  const hasStrideCharge = die.buffs.strideCharges > 0;
+  const positionalStride = getPositionalStrideDistance(state, die);
+  const stride = hasStrideCharge || positionalStride > 0;
   return {
     jump: true,
     diagonal:
@@ -624,6 +782,8 @@ export function getDieAbilities(state: GameState, die: PlayerDie): DieAbilities 
     pierce: die.buffs.pierceCharges > 0 && die.level >= TACTIC_TUNING.pierceMinLevel,
     armor: 0,
     stride,
-    strideDistance: stride ? TACTIC_TUNING.tempStrideDistance : 0,
+    strideDistance: stride
+      ? Math.max(hasStrideCharge ? TACTIC_TUNING.tempStrideDistance : 0, positionalStride)
+      : 0,
   };
 }

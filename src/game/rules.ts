@@ -32,8 +32,13 @@ import {
 } from './grid';
 import { findMergePair, getMergedLevel } from './merging';
 import { canMoveDie } from './movement';
-import { computeDistanceField, planEnemyIntent } from './pathing';
-import { rollDie } from './rng';
+import {
+  chooseInitialRhinoHeading,
+  chooseNextRhinoHeading,
+  computeDistanceField,
+  planEnemyIntent,
+} from './pathing';
+import { nextRandom, rollDie } from './rng';
 import { isValidPlacementCell } from './supply';
 import type {
   BattleOutcome,
@@ -62,8 +67,10 @@ import {
   consumeAttackBuffs,
   emptyDieBuffs,
   expireNextTurnBuffs,
+  getDieBasePower,
   getTacticOffers,
   hasCatalyst,
+  isEndless,
   TACTIC_TUNING,
   type TacticId,
 } from './tactics';
@@ -308,6 +315,9 @@ function applyCoreDamage(state: GameState, amount: number): number {
     damage = 0;
   }
   state.core.hp = Math.max(isInvincible(state) ? 1 : 0, state.core.hp - damage);
+  if (damage > 0 && isEndless(state) && hasCatalyst(state, 'coreSurge')) {
+    state.extraActions += TACTIC_TUNING.coreSurgeExtraActions;
+  }
   return damage;
 }
 
@@ -349,6 +359,9 @@ function applyIncomingDamageToDie(state: GameState, die: PlayerDie, raw: number)
     }
     if (damage > 0 && die.hp > 0 && hasCatalyst(state, 'bloodiedFury')) {
       die.buffs.powerNext += TACTIC_TUNING.bloodiedFuryPower;
+    }
+    if (damage > 0 && die.hp > 0 && hasCatalyst(state, 'recoveryStride')) {
+      die.buffs.strideCharges += TACTIC_TUNING.recoveryStrideCharges;
     }
   }
   return damage;
@@ -405,6 +418,128 @@ function applyFireOnEnter(state: GameState, die: PlayerDie, events: GameEvent[])
   }
 }
 
+function isCellFreeForEnemySpawn(state: GameState, pos: Pos): boolean {
+  if (!isInBounds(state.grid, pos)) {
+    return false;
+  }
+  if (isSamePos(pos, state.core.pos) || isTerrainBlocked(state.terrain, pos)) {
+    return false;
+  }
+  if (findDieAt(state.dice, pos) || findEnemyAt(state.enemies, pos)) {
+    return false;
+  }
+  if (
+    state.hazards.some((hazard) => isSamePos(hazard.pos, pos)) ||
+    state.projectiles.some((projectile) => isSamePos(projectile.pos, pos))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Avoids overlapping a player die by preferring free cells above, then beside,
+ * and only below when the displaced die is on the top row.
+ */
+export function findSafeEnemySpawnPos(
+  state: GameState,
+  desired: Pos,
+  requireParity = false,
+): Pos | null {
+  if (isCellFreeForEnemySpawn(state, desired)) {
+    return { ...desired };
+  }
+  const displacedDie = findDieAt(state.dice, desired);
+  const coreParity = (state.core.pos.c + state.core.pos.r) % 2;
+  const candidates: Array<{ pos: Pos; tier: number; distance: number }> = [];
+  for (let r = 0; r < state.grid.rows; r += 1) {
+    for (let c = 0; c < state.grid.cols; c += 1) {
+      const pos = { c, r };
+      if (!isCellFreeForEnemySpawn(state, pos)) {
+        continue;
+      }
+      if (requireParity && (c + r) % 2 !== coreParity) {
+        continue;
+      }
+      let tier: number;
+      if (r < desired.r) {
+        tier = 0;
+      } else if (r === desired.r && c !== desired.c) {
+        tier = 1;
+      } else if (r > desired.r) {
+        if (displacedDie?.pos.r !== 0) {
+          continue;
+        }
+        tier = 2;
+      } else {
+        continue;
+      }
+      candidates.push({
+        pos,
+        tier,
+        distance: Math.abs(c - desired.c) + Math.abs(r - desired.r),
+      });
+    }
+  }
+  candidates.sort(
+    (a, b) =>
+      a.tier - b.tier ||
+      a.distance - b.distance ||
+      a.pos.r - b.pos.r ||
+      a.pos.c - b.pos.c,
+  );
+  return candidates[0] ? { ...candidates[0].pos } : null;
+}
+
+function randomFreeUpperCell(state: GameState, seedExtra: number): Pos | null {
+  const cells: Pos[] = [];
+  const rowLimit = Math.min(2, state.grid.rows);
+  for (let r = 0; r < rowLimit; r += 1) {
+    for (let c = 0; c < state.grid.cols; c += 1) {
+      const pos = { c, r };
+      if (isCellFreeForEnemySpawn(state, pos)) {
+        cells.push(pos);
+      }
+    }
+  }
+  if (cells.length === 0) {
+    return null;
+  }
+  let rngState =
+    (state.seed ^
+      Math.imul(state.actionsTaken + 1, 0x9e3779b1) ^
+      Math.imul(state.nextId + 1, 0x85ebca6b) ^
+      Math.imul(seedExtra + 1, 0xc2b2ae35)) >>>
+    0;
+  const step = nextRandom(rngState);
+  rngState = step.state;
+  const index = Math.floor(step.value * cells.length);
+  return { ...(cells[Math.min(cells.length - 1, index)] ?? cells[0]!) };
+}
+
+function teleportEnemyAfterHit(state: GameState, enemy: Enemy, events: GameEvent[]): void {
+  if (!ENEMY_STATS[enemy.kind].teleportsWhenHit || enemy.hp <= 0) {
+    return;
+  }
+  if (!state.enemies.some((candidate) => candidate.id === enemy.id)) {
+    return;
+  }
+  const destination = randomFreeUpperCell(state, enemy.id);
+  if (!destination) {
+    return;
+  }
+  const from = { ...enemy.pos };
+  enemy.pos = { ...destination };
+  enemy.intent = planEnemyIntent(state, enemy);
+  events.push({
+    type: 'enemyTeleported',
+    enemyId: enemy.id,
+    enemyKind: enemy.kind,
+    from,
+    to: { ...enemy.pos },
+  });
+}
+
 function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   events.push({
     type: 'waveSpawned',
@@ -416,11 +551,15 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   const spawned: Enemy[] = [];
   wave.spawns.forEach((spawn, index) => {
     const stats = ENEMY_STATS[spawn.kind];
+    const safePos = findSafeEnemySpawnPos(state, spawn.pos, stats.diagonalMovement);
+    if (!safePos) {
+      return;
+    }
     const hp = stats.hp + (spawn.hpBonus ?? 0);
     const enemy: Enemy = {
       id: state.nextId,
       kind: spawn.kind,
-      pos: { ...spawn.pos },
+      pos: safePos,
       hp,
       maxHp: hp,
       attack: stats.attack + (spawn.attackBonus ?? 0),
@@ -429,6 +568,10 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       intent: null,
       elite: spawn.elite === true,
     };
+    if (stats.behavior === 'rhino') {
+      enemy.heading = chooseInitialRhinoHeading(state, enemy.pos);
+      enemy.restTurns = 0;
+    }
     state.nextId += 1;
     state.enemies.push(enemy);
     spawned.push(enemy);
@@ -443,6 +586,16 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   });
   for (const enemy of spawned) {
     enemy.intent = planEnemyIntent(state, enemy);
+  }
+  if (isEndless(state)) {
+    if (hasCatalyst(state, 'waveRunner')) {
+      for (const die of state.dice) {
+        die.buffs.strideCharges += TACTIC_TUNING.waveRunnerStrideCharges;
+      }
+    }
+    if (hasCatalyst(state, 'headStart')) {
+      state.extraActions += TACTIC_TUNING.headStartExtraActions;
+    }
   }
 }
 
@@ -483,6 +636,7 @@ function createStateForWave(
     catalysts: [],
     pendingTacticOffers: null,
     actionsTaken: 0,
+    extraActions: 0,
     waveIndex,
     phase: 'playing',
     debugMode: false,
@@ -541,7 +695,7 @@ function applyPlayerAttack(
 
   if (preview.kind === 'pierce') {
     const targets: PierceTargetResult[] = [];
-    const targetEnemies: Array<{ enemy: Enemy; survived: boolean }> = [];
+    const targetEnemies: Array<{ enemy: Enemy; survived: boolean; damaged: boolean }> = [];
     let anyDamage = false;
     let anyAbove = false;
     let anyOutside = false;
@@ -571,7 +725,11 @@ function applyPlayerAttack(
         returnDamage: target.returnDamage,
         enemyRemoved: target.enemyRemoved,
       });
-      targetEnemies.push({ enemy, survived: !target.enemyRemoved });
+      targetEnemies.push({
+        enemy,
+        survived: !target.enemyRemoved,
+        damaged: target.enemyHpBefore > target.enemyHpAfter,
+      });
       if (target.enemyRemoved) {
         const removed = removeEnemyById(state, enemy.id);
         if (removed) {
@@ -595,6 +753,9 @@ function applyPlayerAttack(
     }
     for (const killed of killedEnemies) {
       handleEnemyDeathEffects(state, killed, events);
+    }
+    if (isEndless(state) && hasCatalyst(state, 'killChain') && killedEnemies.length > 0) {
+      state.extraActions += TACTIC_TUNING.killChainExtraActions * killedEnemies.length;
     }
     if (staggerAmount > 0) {
       for (const entry of targetEnemies) {
@@ -645,6 +806,11 @@ function applyPlayerAttack(
       dieRemoved,
       dieAttack: preview.dieAttack,
     });
+    for (const entry of targetEnemies) {
+      if (entry.survived && entry.damaged) {
+        teleportEnemyAfterHit(state, entry.enemy, events);
+      }
+    }
     return true;
   }
 
@@ -678,6 +844,9 @@ function applyPlayerAttack(
   }
   for (const killed of killedEnemies) {
     handleEnemyDeathEffects(state, killed, events);
+  }
+  if (isEndless(state) && hasCatalyst(state, 'killChain') && killedEnemies.length > 0) {
+    state.extraActions += TACTIC_TUNING.killChainExtraActions * killedEnemies.length;
   }
   if (staggerAmount > 0 && !preview.enemyRemoved) {
     const survivor = state.enemies.find((candidate) => candidate.id === preview.enemyId);
@@ -732,6 +901,9 @@ function applyPlayerAttack(
     safeWindow: preview.safeWindow,
     outcome: battleOutcome(preview.enemyRemoved, dieRemoved),
   });
+  if (!preview.enemyRemoved && anyDamage) {
+    teleportEnemyAfterHit(state, enemy, events);
+  }
   return true;
 }
 
@@ -750,7 +922,7 @@ function resolveEnemyAttack(
   const dieLevel = die.level;
   const enemyHpBefore = enemy.hp;
   const dieHpBefore = die.hp;
-  const dieAttack = die.level;
+  const dieAttack = getDieBasePower(state, die);
   const enemyHpAfter = Math.max(0, enemyHpBefore - dieAttack);
   const enemyRemoved = enemyHpAfter <= 0;
   enemy.hp = enemyHpAfter;
@@ -847,7 +1019,7 @@ function resolveEnemyMultiAttack(
       dieId: die.id,
       dieHpBefore,
       dieHpAfter,
-      returnDamage: die.level,
+      returnDamage: getDieBasePower(state, die),
       damage,
       coreHp: null,
     });
@@ -1443,6 +1615,78 @@ function executeEnemyMove(
   return false;
 }
 
+function executeRhinoAction(
+  state: GameState,
+  enemy: Enemy,
+  events: GameEvent[],
+): { keepIntent: boolean; countdown: number } {
+  const stop = (): { keepIntent: boolean; countdown: number } => ({
+    keepIntent: false,
+    countdown: enemy.speed,
+  });
+
+  if (!enemy.heading) {
+    enemy.heading = chooseInitialRhinoHeading(state, enemy.pos);
+  }
+  if ((enemy.restTurns ?? 0) > 0) {
+    enemy.restTurns = Math.max(0, (enemy.restTurns ?? 0) - 1);
+    events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+    if (enemy.restTurns === 0) {
+      enemy.heading = chooseNextRhinoHeading(state, enemy.pos, enemy.heading);
+    }
+    return stop();
+  }
+
+  const heading = enemy.heading;
+  const next = addPos(enemy.pos, heading);
+  if (
+    !isInBounds(state.grid, next) ||
+    isTerrainBlocked(state.terrain, next) ||
+    isBombHazardAt(state, next)
+  ) {
+    enemy.restTurns = 1 + ((enemy.id + state.actionsTaken) % 2);
+    events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+    return stop();
+  }
+
+  if (isSamePos(next, state.core.pos)) {
+    const enemyId = enemy.id;
+    const enemyPos: Pos = { ...enemy.pos };
+    const amount = enemy.attack;
+    pushEnemyStrike(events, enemy, enemyPos, 'melee', [next]);
+    removeEnemyById(state, enemy.id);
+    damageCore(state, amount, enemyId, enemyPos, events);
+    return stop();
+  }
+
+  const targetDie = findDieAt(state.dice, next);
+  if (targetDie) {
+    resolveEnemyAttack(state, enemy, targetDie, 'melee', events);
+    return stop();
+  }
+
+  const blockingEnemy = findEnemyAt(state.enemies, next);
+  if (blockingEnemy && blockingEnemy.id !== enemy.id) {
+    enemy.restTurns = 1 + ((enemy.id + state.actionsTaken) % 2);
+    events.push({ type: 'enemyWaited', enemyId: enemy.id, pos: { ...enemy.pos } });
+    return stop();
+  }
+
+  const from: Pos = { ...enemy.pos };
+  enemy.pos = { ...next };
+  events.push({
+    type: 'enemyMoved',
+    enemyId: enemy.id,
+    from,
+    to: { ...enemy.pos },
+    path: [{ ...enemy.pos }],
+    hp: enemy.hp,
+    attack: enemy.attack,
+    speed: enemy.speed,
+  });
+  return stop();
+}
+
 function executeEnemyLaunch(
   state: GameState,
   enemy: Enemy,
@@ -1530,6 +1774,7 @@ function handleChooseTactic(state: GameState, tacticId: TacticId): ReducerResult
   const nextWave = getWaveForRun(state.seed, nextIndex);
   const next = structuredClone(state);
   const events: GameEvent[] = [{ type: 'tacticChosen', tacticId }];
+  next.extraActions = 0;
   applyTactic(next, tacticId, events);
   next.pendingTacticOffers = null;
   next.waveIndex = nextIndex;
@@ -1582,6 +1827,12 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       break;
     }
     if (!state.enemies.some((candidate) => candidate.id === enemy.id)) {
+      continue;
+    }
+
+    if (ENEMY_STATS[enemy.kind].behavior === 'rhino') {
+      const rhinoResult = executeRhinoAction(state, enemy, events);
+      finishEnemyAction(state, enemy, rhinoResult);
       continue;
     }
 
@@ -1744,6 +1995,21 @@ export function resolveEnemyPhase(state: GameState): ReducerResult {
   }
   const next = structuredClone(state);
   const events: GameEvent[] = [];
+  if (next.extraActions > 0) {
+    next.extraActions -= 1;
+    events.push({ type: 'extraActionSpent', remaining: next.extraActions });
+    if (next.phase === 'playing') {
+      if (next.puzzleId !== null) {
+        if (next.enemies.length === 0) {
+          next.phase = 'victory';
+          events.push({ type: 'victory' });
+        }
+      } else if (!next.debugMode && next.enemies.length === 0) {
+        advanceAfterClear(next, events);
+      }
+    }
+    return { state: next, events, changed: true };
+  }
   runEnemyPhase(next, events);
   if (next.phase === 'playing') {
     if (next.puzzleId !== null) {
@@ -1887,8 +2153,16 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
           healDie(next, jumpedOverDie, TACTIC_TUNING.leapfrogVitalityHeal, events);
         }
       }
+      if (hasCatalyst(next, 'leapfrogStep')) {
+        die.buffs.strideCharges += TACTIC_TUNING.leapfrogStrideCharges;
+      }
+      if (jumpedOverDie && hasCatalyst(next, 'leapfrogRelay')) {
+        jumpedOverDie.buffs.strideCharges += TACTIC_TUNING.leapfrogStrideCharges;
+      }
     } else if (straight && distance >= 2) {
-      die.buffs.strideCharges = Math.max(0, die.buffs.strideCharges - 1);
+      if (die.buffs.strideCharges > 0) {
+        die.buffs.strideCharges = Math.max(0, die.buffs.strideCharges - 1);
+      }
     }
   }
   applyFireOnEnter(next, die, events);
@@ -1970,6 +2244,10 @@ function handleDebugPlaceEnemy(state: GameState, kind: EnemyKind, pos: Pos): Red
     countdown: stats.speed,
     intent: null,
   };
+  if (stats.behavior === 'rhino') {
+    enemy.heading = chooseInitialRhinoHeading(next, enemy.pos);
+    enemy.restTurns = 0;
+  }
   next.nextId += 1;
   next.enemies.push(enemy);
   const events: GameEvent[] = [
@@ -2083,6 +2361,9 @@ export function dispatch(state: GameState, action: GameAction): ReducerResult {
 
 /** Pure simulation of the next action's enemy phase, used for intent previews. */
 export function simulateNextEnemyPhase(state: GameState): GameEvent[] {
+  if (state.extraActions > 0) {
+    return [];
+  }
   const clone = structuredClone(state);
   const events: GameEvent[] = [];
   runEnemyPhase(clone, events);

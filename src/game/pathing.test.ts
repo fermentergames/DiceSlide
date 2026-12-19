@@ -156,7 +156,10 @@ describe('pathfinding', () => {
   });
 
   it('ignores dice that would survive the counterattack', () => {
-    const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 4, 1)] });
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 0 }, 4, 1)],
+      catalysts: ['lastStand'],
+    });
     const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
     expect(chooseEnemyStep(state, grunt)).toEqual(nextStep(state, grunt.pos));
   });

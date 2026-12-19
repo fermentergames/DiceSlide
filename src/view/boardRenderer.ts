@@ -32,6 +32,7 @@ import {
   COMBAT_IMPACT_HOLD_MS,
   COMBAT_LUNGE_MS,
   COMBAT_RETURN_MS,
+  ENEMY_STRIKE_LEAD_MS,
   type EnemyBattleBeat,
   type EnemyBattleDie,
   type EnemyBattleEnemy,
@@ -79,6 +80,8 @@ const IDLE_ANIM: Record<EnemyKind | 'core' | 'die', IdleConfig> = {
   trident: { period: 1600, amount: 0.045, lift: 0.028 },
   cross: { period: 1400, amount: 0.055, lift: 0.035 },
   mother: { period: 2400, amount: 0.04, lift: 0.022 },
+  teleporter: { period: 1700, amount: 0.055, lift: 0.04 },
+  rhino: { period: 2600, amount: 0.045, lift: 0.02 },
 };
 
 function idlePhaseOffset(seed: number, period: number): number {
@@ -631,6 +634,14 @@ export class BoardRenderer {
       });
       this.prevValues.set(`enemy-${enemy.id}`, enemy.attack * 10000 + enemy.hp);
     }
+    for (const event of events) {
+      if (event.type === 'enemyTeleported') {
+        const entry = prevEnemies.get(event.enemyId);
+        if (entry) {
+          entry.pos = { ...event.to };
+        }
+      }
+    }
     this.prev = {
       grid: { ...prev.grid },
       corePos: { ...prev.core.pos },
@@ -922,6 +933,13 @@ export class BoardRenderer {
             COLORS.card,
           ], now);
           break;
+        case 'enemyTeleported': {
+          const from = cellCenter(event.from, layout);
+          const to = cellCenter(event.to, layout);
+          this.spawnParticles(from, layout.slot, 8, [COLORS.sky, COLORS.card, COLORS.coral], now);
+          this.spawnParticles(to, layout.slot, 8, [COLORS.sky, COLORS.card, COLORS.coral], now);
+          break;
+        }
         case 'coreDamaged': {
           this.coreHitStart = now;
           const center = cellCenter(next.core.pos, layout);
@@ -2361,6 +2379,7 @@ export class BoardRenderer {
     gridChanged: boolean,
     now: number,
     duration: number,
+    startDelayMs = 0,
   ): { x: number; y: number } {
     const to = cellCenter(nextPos, layout);
     if (!this.prev) {
@@ -2372,7 +2391,7 @@ export class BoardRenderer {
     const from = cellCenter(prevPos, gridChanged ? oldLayout : layout);
     const p = gridChanged
       ? progressBetween(now, this.expansionStart, EXPAND_ZOOM_MS, this.reducedMotion)
-      : progressBetween(now, this.animStart, duration, this.reducedMotion);
+      : progressBetween(now, this.animStart + startDelayMs, duration, this.reducedMotion);
     const eased = easeOutCubic(p);
     return { x: lerp(from.x, to.x, eased), y: lerp(from.y, to.y, eased) };
   }
@@ -2741,7 +2760,16 @@ export class BoardRenderer {
       const isNew = this.prev !== null && prev === undefined;
       let center: { x: number; y: number };
       if (prev) {
-        center = this.entityCenter(prev.pos, enemy.pos, layout, oldLayout, gridChanged, now, 200);
+        center = this.entityCenter(
+          prev.pos,
+          enemy.pos,
+          layout,
+          oldLayout,
+          gridChanged,
+          now,
+          200,
+          ENEMY_STRIKE_LEAD_MS,
+        );
       } else {
         center = cellCenter(enemy.pos, layout);
       }
@@ -3083,6 +3111,47 @@ export class BoardRenderer {
         ctx.fill();
         ctx.stroke();
       }
+      ctx.restore();
+    } else if (kind === 'teleporter') {
+      const r = baseSize * 0.42;
+      ctx.beginPath();
+      ctx.arc(bodyCx, bodyCy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.strokeStyle = look.dark;
+      ctx.lineWidth = Math.max(1.6, stroke * 0.55);
+      ctx.beginPath();
+      ctx.ellipse(bodyCx, bodyCy, r * 0.72, r * 0.32, Math.PI / 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(bodyCx, bodyCy, r * 0.72, r * 0.32, -Math.PI / 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (kind === 'rhino') {
+      const bodyW = baseSize * 0.9;
+      const bodyH = baseSize * 0.6;
+      roundedRectPath(
+        ctx,
+        bodyCx - bodyW / 2,
+        bodyCy - bodyH / 2,
+        bodyW,
+        bodyH,
+        bodyH * 0.42,
+      );
+      ctx.fill();
+      ctx.stroke();
+      ctx.save();
+      ctx.fillStyle = COLORS.card;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.5, stroke * 0.55);
+      ctx.beginPath();
+      ctx.moveTo(bodyCx + bodyW * 0.28, bodyCy - bodyH * 0.18);
+      ctx.lineTo(bodyCx + bodyW * 0.48, bodyCy - bodyH * 0.42);
+      ctx.lineTo(bodyCx + bodyW * 0.36, bodyCy + bodyH * 0.02);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     } else {
       ctx.beginPath();

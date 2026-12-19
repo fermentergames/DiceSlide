@@ -322,7 +322,7 @@ describe('temporary buff lifecycle', () => {
     const event = result.events.find((candidate) => candidate.type === 'pierce');
     expect(event?.type).toBe('pierce');
     if (event?.type === 'pierce') {
-      expect(event.targets.map((target) => target.attackDamage)).toEqual([7, 7]);
+      expect(event.targets.map((target) => target.attackDamage)).toEqual([5, 5]);
     }
     expect(result.state.dice[0]?.buffs.powerNext).toBe(0);
     expect(result.state.dice[0]?.buffs.pierceCharges).toBe(0);
@@ -348,14 +348,14 @@ describe('temporary buff lifecycle', () => {
     });
     addNextTurnPower(state.dice[0] as PlayerDie, 4, 1);
     const preview = previewPlayerAttack(state, { c: 2, r: 3 }, { c: 2, r: 4 });
-    expect(preview).toMatchObject({ dieAttack: 7 });
+    expect(preview).toMatchObject({ dieAttack: 5 });
     const result = dispatchPlayerAction(state, {
       type: 'attackEnemy',
       from: { c: 2, r: 3 },
       to: { c: 2, r: 4 },
     });
     expect(result.changed).toBe(true);
-    expect(result.state.enemies[0]?.hp).toBe(13);
+    expect(result.state.enemies[0]?.hp).toBe(15);
     expect(result.state.dice[0]?.buffs.powerNextTurn).toEqual([]);
   });
 
@@ -524,17 +524,17 @@ describe('catalysts', () => {
     });
     const above = state.enemies[0] as Enemy;
     expect(getDieAttackDamage(state, state.dice[0] as PlayerDie, above, { c: 2, r: 2 })).toBe(
-      4 + TACTIC_TUNING.highGroundBonus,
+      1 + TACTIC_TUNING.highGroundBonus,
     );
     const belowPreview = previewPlayerAttack(state, { c: 2, r: 2 }, { c: 2, r: 3 });
-    expect(belowPreview).toMatchObject({ dieAttack: 6 });
+    expect(belowPreview).toMatchObject({ dieAttack: 3 });
     const result = dispatchPlayerAction(state, {
       type: 'attackEnemy',
       from: { c: 2, r: 2 },
       to: { c: 2, r: 3 },
     });
     expect(result.changed).toBe(true);
-    expect(result.state.enemies[0]?.hp).toBe(20 - 4 - TACTIC_TUNING.highGroundBonus);
+    expect(result.state.enemies[0]?.hp).toBe(20 - 1 - TACTIC_TUNING.highGroundBonus);
     expect(result.state.dice[0]?.hp).toBe(4);
   });
 
@@ -551,7 +551,8 @@ describe('catalysts', () => {
         c: 2,
         r: 3,
       }),
-    ).toBe(4);
+
+    ).toBe(1);
   });
 
   it('triggers Executioner’s Chain, Rampage, Opportunist, and Keen Edge after a kill', () => {
@@ -670,5 +671,170 @@ describe('catalysts', () => {
     runEnemyPhase(state, events);
     expect(state.core.hp).toBe(10);
     expect(state.core.wardNext).toBe(0);
+  });
+});
+
+describe('new endless power, stride, and extra-action catalysts', () => {
+  it('uses 1 base power in endless and scales with Heavy Pips and Last Stand', () => {
+    const matchup = (level: number, hp: number, catalysts: CatalystId[], extra: Partial<GameState> = {}) => {
+      const state = makeState({
+        dice: [makeDie(1, { c: 2, r: 2 }, level, hp)],
+        enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 20, maxHp: 20, countdown: 2 })],
+        catalysts,
+        ...extra,
+      });
+      return getDieAttackDamage(
+        state,
+        state.dice[0] as PlayerDie,
+        state.enemies[0] as Enemy,
+        { c: 2, r: 2 },
+      );
+    };
+
+    expect(matchup(3, 3, [])).toBe(1);
+    expect(matchup(3, 3, ['heavyPips'])).toBe(2);
+    expect(matchup(2, 2, ['heavyPips'])).toBe(1);
+    expect(matchup(3, 1, ['lastStand'])).toBe(3);
+    expect(matchup(3, 1, ['heavyPips', 'lastStand'])).toBe(4);
+    expect(matchup(3, 3, [], { puzzleId: 'legacy', labMode: false })).toBe(3);
+    expect(matchup(3, 3, [], { puzzleId: null, labMode: true })).toBe(3);
+  });
+
+  it('grants stride to the jumper and hopped-over die from Leapfrog Step and Relay', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 1 }, 3, 1),
+        makeDie(2, { c: 2, r: 2 }, 3, 1),
+      ],
+      catalysts: ['leapfrogStep', 'leapfrogRelay'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 1 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    const jumper = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    const hopped = result.state.dice.find((die) => die.id === 2) as PlayerDie;
+    expect(jumper.buffs.strideCharges).toBe(TACTIC_TUNING.leapfrogStrideCharges);
+    expect(hopped.buffs.strideCharges).toBe(TACTIC_TUNING.leapfrogStrideCharges);
+  });
+
+  it('grants Recovery Stride after a die takes damage and survives', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+      catalysts: ['recoveryStride'],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.dice[0]?.hp).toBe(3);
+    expect(result.state.dice[0]?.buffs.strideCharges).toBe(TACTIC_TUNING.recoveryStrideCharges);
+  });
+
+  it('grants distance-5 stride near the Core or in corners and allows corner diagonal moves', () => {
+    const coreState = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3, 3)],
+      catalysts: ['coreStride'],
+    });
+    expect(getDieAbilities(coreState, coreState.dice[0] as PlayerDie)).toMatchObject({
+      stride: true,
+      strideDistance: TACTIC_TUNING.positionalStrideDistance,
+    });
+
+    const cornerState = makeState({
+      dice: [makeDie(1, { c: 0, r: 0 }, 3, 3)],
+      catalysts: ['cornerStride', 'cornerCut'],
+    });
+    expect(getDieAbilities(cornerState, cornerState.dice[0] as PlayerDie)).toMatchObject({
+      stride: true,
+      strideDistance: TACTIC_TUNING.positionalStrideDistance,
+    });
+    expect(canMoveDie(cornerState, { c: 0, r: 0 }, { c: 1, r: 1 })).toBe(true);
+
+    const nonCorner = makeState({
+      dice: [makeDie(1, { c: 1, r: 1 }, 3, 3)],
+      catalysts: ['cornerCut'],
+    });
+    expect(canMoveDie(nonCorner, { c: 1, r: 1 }, { c: 2, r: 2 })).toBe(false);
+  });
+
+  it('skips the enemy phase while extra actions remain', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 3, 3)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 3,
+          maxHp: 3,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+      extraActions: 1,
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.extraActions).toBe(0);
+    expect(result.state.dice[0]?.hp).toBe(3);
+    expect(result.state.enemies[0]).toMatchObject({ pos: { c: 2, r: 3 }, countdown: 1 });
+    expect(result.events.some((event) => event.type === 'extraActionSpent')).toBe(true);
+    expect(result.events.some((event) => event.type === 'battle')).toBe(false);
+  });
+
+  it('applies Head Start and Wave Runner when the next wave spawns', () => {
+    const state = makeState({
+      phase: 'reward',
+      pendingTacticOffers: ['battleCry'],
+      catalysts: ['headStart', 'waveRunner'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 3, 3)],
+      waveIndex: 0,
+      seed: 1,
+    });
+    const result = dispatch(state, { type: 'chooseTactic', tacticId: 'battleCry' });
+    expect(result.changed).toBe(true);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.headStartExtraActions);
+    expect(result.state.dice[0]?.buffs.strideCharges).toBe(
+      TACTIC_TUNING.waveRunnerStrideCharges,
+    );
+  });
+
+  it('grants Kill Chain extra actions on player-initiated kills', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 3)],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, countdown: 2 })],
+      catalysts: ['killChain'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.killChainExtraActions);
+  });
+
+  it('grants Core Surge an extra action on a damaging Core hit', () => {
+    const state = makeState({
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 3,
+          maxHp: 3,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 5 }] },
+        }),
+      ],
+      catalysts: ['coreSurge'],
+    });
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.core.hp).toBe(8);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.coreSurgeExtraActions);
   });
 });

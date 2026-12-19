@@ -27,6 +27,7 @@ export interface ModalConfig {
   body: HTMLElement[];
   actions: ModalButton[];
   dismissible?: boolean;
+  cardClass?: string;
 }
 
 export interface ModeMenuPuzzle {
@@ -90,10 +91,12 @@ export class Hud {
   private readonly modeLabel: HTMLElement;
   private readonly waveValue: HTMLElement;
   private readonly actionsValue: HTMLElement;
+  private readonly extraActionsPill: HTMLElement;
   private readonly upgradeBtn: HTMLButtonElement;
   private readonly banner: HTMLElement;
   private readonly tip: HTMLElement;
   private readonly modal: HTMLElement;
+  private readonly modalCard: HTMLElement;
   private readonly modalTitle: HTMLElement;
   private readonly modalBody: HTMLElement;
   private readonly modalActions: HTMLElement;
@@ -114,10 +117,12 @@ export class Hud {
     this.modeLabel = getById('mode-label');
     this.waveValue = getById('wave-value');
     this.actionsValue = getById('actions-value');
+    this.extraActionsPill = getById('extra-actions-pill');
     this.upgradeBtn = getById<HTMLButtonElement>('upgrade-btn');
     this.banner = getById('banner');
     this.tip = getById('tip');
     this.modal = getById('modal');
+    this.modalCard = this.modal.querySelector<HTMLElement>('.modal-card') ?? this.modal;
     this.modalTitle = getById('modal-title');
     this.modalBody = getById('modal-body');
     this.modalActions = getById('modal-actions');
@@ -166,6 +171,11 @@ export class Hud {
     this.waveValue.textContent =
       state.puzzleId !== null ? state.puzzleId.toUpperCase() : String(state.waveIndex + 1);
     this.actionsValue.textContent = `${state.actionsTaken} ${state.actionsTaken === 1 ? 'turn' : 'turns'}`;
+    this.extraActionsPill.hidden = state.extraActions <= 0;
+    if (state.extraActions > 0) {
+      this.extraActionsPill.textContent = `⚡ ${state.extraActions}`;
+      this.extraActionsPill.title = `${state.extraActions} extra action${state.extraActions === 1 ? '' : 's'} — enemy countdowns paused`;
+    }
     const catalystTotal = state.catalysts.length;
     this.upgradeBtn.hidden = catalystTotal === 0;
     this.upgradeBtn.textContent = `✦ ${catalystTotal}`;
@@ -200,6 +210,8 @@ export class Hud {
     } else if (state.puzzleId !== null) {
       this.tip.textContent =
         'Clear every enemy while keeping the Core untouched — dice may fall. Racks do not refill.';
+    } else if (state.extraActions > 0) {
+      this.tip.textContent = `${state.extraActions} extra action${state.extraActions === 1 ? '' : 's'} — enemy countdowns are paused until they run out.`;
     } else if (rack.reason === 'zoneFull') {
       this.tip.textContent = 'Place zone is full — merge dice to make room.';
     } else if (rack.reason === 'noDice') {
@@ -314,7 +326,7 @@ export class Hud {
         'Choose one tactic. Catalysts are unique trigger rules that last for the run; commands, abilities, and field cards are repeatable one-time effects.',
       ),
     ];
-    const choices = makeEl('div', 'upgrade-choices');
+    const choices = makeEl('div', 'upgrade-choices tactic-choice-grid');
     for (const id of offers) {
       const def = getTacticDef(id);
       const button = makeEl('button', `upgrade-choice tactic-choice category-${def.category}`);
@@ -357,6 +369,7 @@ export class Hud {
       body,
       actions,
       dismissible: false,
+      cardClass: 'is-tactic-choice',
     });
     this.modalBody.querySelector<HTMLButtonElement>('.tactic-choice')?.focus({ preventScroll: true });
   }
@@ -405,6 +418,9 @@ export class Hud {
     }
     this.modalActions.replaceChildren();
     this.modalDismissible = config.dismissible === true;
+    this.modalCard.className = config.cardClass
+      ? `modal-card ${config.cardClass}`
+      : 'modal-card';
 
     let firstButton: HTMLButtonElement | null = null;
     for (const action of config.actions) {
@@ -428,6 +444,7 @@ export class Hud {
     this.modal.hidden = true;
     this.modalBody.replaceChildren();
     this.modalActions.replaceChildren();
+    this.modalCard.className = 'modal-card';
     this.modalDismissible = false;
   }
 
@@ -436,17 +453,17 @@ export class Hud {
     const tierText = TIER_UNLOCKS.map((unlock) => `${unlock.level}+: ${unlock.name}`).join(' · ');
     list.append(
       ruleItem('Rack:', 'the rack holds up to three ready dice. Drag a die from a rack slot onto a highlighted mint deploy cell to place it, or tap the slot to select it and then tap a mint cell. Placed dice take a turn. Empty slots fill one at a time, taking 3 turns each; the empty slot closest to finishing fills next. A slot shows only progress until its new die is ready. Tactics like Rack Surge and Loaded Dice can speed the rack up.'),
-      ruleItem('Swipe:', 'a short drag moves one cell into an empty cell or into an enemy to attack, even when an equal die lies farther along that row or column. Drag beyond the die\'s movement reach in a direction to merge with an equal die along that row or column (the destination rises by 1 level and repairs to full HP, so two 2s make a 3); if no move or attack is possible, a short drag into an equal die still merges. When several equal dice line up, drag to the nearer or farther one to choose which merge you get; in endless every die can leapfrog an adjacent die or the Core by default. Diagonal drags target diagonal strikes only, never row or column merges. Stride 3, Diagonal, and Pierce charges come from temporary tactics; puzzles and the lab keep fixed level tiers.'),
+      ruleItem('Swipe:', 'a short drag moves one cell into an empty cell or into an enemy to attack, even when an equal die lies farther along that row or column. Drag beyond the die\'s movement reach in a direction to merge with an equal die along that row or column (the destination rises by 1 level and repairs to full HP, so two 2s make a 3); if no move or attack is possible, a short drag into an equal die still merges. When several equal dice line up, drag to the nearer or farther one to choose which merge you get; in endless every die can leapfrog an adjacent die or the Core by default. Diagonal drags target diagonal strikes, never row or column merges. Stride 3, Diagonal, and Pierce charges come from temporary tactics; Core Stride and Corner Stride grant distance-5 stride while standing in those spots, and Corner Cut lets corner dice move one cell diagonally. Puzzles and the lab keep fixed level tiers.'),
       ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or a die\'s temporary buffs and ability charges (fixed unlocks in puzzles and the lab). Buff icons and numbers also appear directly over dice on the board; the ✦ button lists your catalysts.'),
       ruleItem('Tap to target:', 'tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range; mint attack rings mean the enemy deals no return damage.'),
-      ruleItem('Stats:', 'a die\'s level is both its attack and maximum HP. Damage dims its pips but never lowers its attack. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),
+      ruleItem('Stats:', 'a die\'s level is its maximum HP. In endless every die deals 1 base damage, while buffs and catalysts add power — Heavy Pips gives level 3+ dice +1 power and Last Stand gives a die at 1 HP +2 power. Damage dims a die\'s pips but never lowers its attack. Puzzles and the lab keep attack equal to level. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),
       ruleItem('Attack timing:', 'attacking an enemy whose counter is 2+ is safe: it is not acting this turn, so it deals no return damage. Attacking a pulsing-1 enemy is safe if your die stands outside its marked attack path or lane; if your die is in that direction, it counterattacks at full attack and still acts this turn if it survives.'),
-      ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters and rack fill progress tick down each turn; at 0 the enemy acts. Multi-turn enemies start with staggered counters, so some act sooner than others. Arrows, rays, lanes, and red danger tiles preview what happens after your next turn.'),
+      ruleItem('Clock:', 'every merge, move, attack, placement, or Wait is one turn. Enemy counters and rack fill progress tick down each turn; at 0 the enemy acts. Multi-turn enemies start with staggered counters, so some act sooner than others. Extra actions (from Head Start, Kill Chain, or Core Surge) skip the enemy phase for that action and pause enemy counters, projectiles, and hazards. Arrows, rays, lanes, and red danger tiles preview what happens after your next turn.'),
       ruleItem('Undo:', 'press Undo beside Wait or Ctrl/Cmd+Z to rewind the last full turn — your action and the enemy response, including rack progress and RNG. Up to 100 turns are kept per run, and history clears when you restart or switch modes. Undo also cancels a turn that is still resolving, and is available after a puzzle failure, victory, or defeat. The tactic pick belongs to the wave-clearing turn; undoing while the pick-3 modal is open or after choosing returns to before that turn and discards the pick.'),
-      ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death.'),
+      ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death. Teleporters leap to a random free cell in the top two rows when damaged but still alive. Rhinos charge one cell straight per action until a wall stops them, then rest 1-2 turns and turn. New enemy spawns never overlap your dice and relocate above or beside them.'),
       ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Bombs explode after 3 turns in a radius-2 cross; their blast is shown with red diagonal danger stripes. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Terrain:', 'void tiles cannot be moved or placed on, but projectiles, shots, flame, pierce, and bomb blasts pass over them. Walls cannot be moved or placed on and also stop projectiles, shots, flame, pierce, and bomb blast arms.'),
-      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a pick-3 tactic draft in place of the next wave. All dice can Leapfrog an adjacent die or the Core by default, and dragging past a nearer equal die lets you merge with a farther equal die. Catalysts are unique persistent trigger rules that shape your run; commands, abilities, and field cards are repeatable one-time effects. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Ability charges are spent only when that special move or attack is used. No automatic level-based unlocks apply in endless.'),
+      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +6, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; commands, abilities, and field cards are repeatable one-time effects. Extra actions from Head Start, Kill Chain, and Core Surge skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Ability charges are spent only when that special move or attack is used. No automatic level-based unlocks apply in endless.'),
       ruleItem('Puzzle & lab tiers:', `puzzles and the lab keep fixed, cumulative level unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),

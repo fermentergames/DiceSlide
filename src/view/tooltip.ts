@@ -1,5 +1,5 @@
 import { ENEMY_STATS } from '../game/balance';
-import { getDieAbilities, TACTIC_TUNING } from '../game/tactics';
+import { getDieAbilities, getDieBasePower, TACTIC_TUNING } from '../game/tactics';
 import { TIER_UNLOCKS } from '../game/upgrades';
 import type { CoreState, Enemy, EnemyKind, GameState, PlayerDie } from '../game/types';
 
@@ -45,6 +45,8 @@ const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
   trident: { icon: '🔱', gimmickIcon: '🔱', gimmick: 'Hits 3 cells ahead' },
   cross: { icon: '✚', gimmickIcon: '✚', gimmick: 'Hits all 4 adjacent cells' },
   mother: { icon: '🐣', gimmickIcon: '🥚', gimmick: 'Spawns Runners on death' },
+  teleporter: { icon: '🌀', gimmickIcon: '📡', gimmick: 'Teleports above when hit' },
+  rhino: { icon: '🦏', gimmickIcon: '🧱', gimmick: 'Charges straight; rests on walls' },
 };
 
 export function getEnemyIcon(kind: EnemyKind): string {
@@ -74,6 +76,7 @@ export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
 
 export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipContent {
   const abilities = getDieAbilities(state, die);
+  const attackPower = getDieBasePower(state, die);
   const legacy = state.puzzleId !== null || state.labMode;
   let chips: string[];
   if (legacy) {
@@ -91,8 +94,12 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     if (buffs.wardNext > 0) chips.push(`✨ Ward ×${buffs.wardNext}`);
     if (buffs.staggerNext > 0) chips.push(`💫 Stagger +${buffs.staggerNext}`);
     if (buffs.leechNext > 0) chips.push(`🩸 Leech ${buffs.leechNext}`);
-    if (buffs.strideCharges > 0) {
-      chips.push(`👟 Stride ${TACTIC_TUNING.tempStrideDistance} ×${buffs.strideCharges}`);
+    if (abilities.stride) {
+      chips.push(
+        buffs.strideCharges > 0
+          ? `👟 Stride ${abilities.strideDistance} ×${buffs.strideCharges}`
+          : `👟 Stride ${abilities.strideDistance}`,
+      );
     }
     if (buffs.diagonalCharges > 0) {
       const gate =
@@ -114,7 +121,7 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     title: 'Die',
     badge: `Lv ${die.level}`,
     stats: [
-      { icon: '⚔', text: String(die.level), label: `Attack ${die.level}` },
+      { icon: '⚔', text: String(attackPower), label: `Attack ${attackPower}` },
       { icon: '♥', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
     ],
     note: null,

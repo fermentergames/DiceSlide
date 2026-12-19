@@ -87,14 +87,14 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'tiny',
     expandAfterClear: false,
     isBoss: false,
-    counts: { grunt: 3 },
+    counts: { grunt: 2 },
     unlocked: ['grunt'],
   },
   {
     grid: 'tiny',
     expandAfterClear: false,
     isBoss: false,
-    counts: { grunt: 4 },
+    counts: { grunt: 3 },
     unlocked: ['grunt'],
   },
   {
@@ -102,21 +102,21 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     expandAfterClear: false,
     isBoss: true,
     leader: { kind: 'grunt', hpBonus: 1, attackBonus: 0 },
-    counts: { grunt: 2 },
+    counts: { grunt: 1 },
     unlocked: ['grunt'],
   },
   {
     grid: 'tiny',
     expandAfterClear: true,
     isBoss: false,
-    counts: { grunt: 2, runner: 2 },
+    counts: { grunt: 1, runner: 2 },
     unlocked: ['grunt', 'runner'],
   },
   {
     grid: 'small',
     expandAfterClear: false,
     isBoss: false,
-    counts: { grunt: 3, runner: 2 },
+    counts: { grunt: 2, runner: 2 },
     unlocked: ['grunt', 'runner'],
   },
   {
@@ -124,21 +124,21 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     expandAfterClear: false,
     isBoss: true,
     leader: { kind: 'brute', hpBonus: 0, attackBonus: 0 },
-    counts: { grunt: 2, runner: 1 },
+    counts: { grunt: 1, runner: 1 },
     unlocked: ['grunt', 'runner', 'brute'],
   },
   {
     grid: 'small',
     expandAfterClear: false,
     isBoss: false,
-    counts: { grunt: 2, runner: 2, brute: 1 },
+    counts: { grunt: 1, runner: 1, brute: 1 },
     unlocked: ['grunt', 'runner', 'brute'],
   },
   {
     grid: 'small',
     expandAfterClear: true,
     isBoss: false,
-    counts: { grunt: 1, runner: 2, dasher: 2 },
+    counts: { grunt: 1, runner: 1, dasher: 1 },
     unlocked: ['grunt', 'runner', 'brute', 'dasher'],
   },
   {
@@ -146,7 +146,7 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     expandAfterClear: false,
     isBoss: true,
     leader: { kind: 'dasher', hpBonus: 2, attackBonus: 1 },
-    counts: { grunt: 2, runner: 2 },
+    counts: { grunt: 1, runner: 1 },
     unlocked: ['grunt', 'runner', 'brute', 'dasher'],
   },
   {
@@ -428,6 +428,52 @@ const INTRO_SPECS: readonly IntroSpec[] = [
       'mother',
     ],
   },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { teleporter: 2, grunt: 2, runner: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+      'cross',
+      'mother',
+      'teleporter',
+    ],
+  },
+  {
+    grid: 'large',
+    expandAfterClear: false,
+    isBoss: false,
+    counts: { rhino: 2, grunt: 2, runner: 1 },
+    unlocked: [
+      'grunt',
+      'runner',
+      'brute',
+      'dasher',
+      'striker',
+      'gunner',
+      'launcher',
+      'torch',
+      'toxic',
+      'bombDropper',
+      'trident',
+      'flameThrower',
+      'cross',
+      'mother',
+      'rhino',
+    ],
+  },
 ];
 
 export const INTRO_WAVE_COUNT = INTRO_SPECS.length;
@@ -464,6 +510,8 @@ const ENEMY_KINDS: readonly EnemyKind[] = [
   'trident',
   'cross',
   'mother',
+  'teleporter',
+  'rhino',
 ];
 
 const ENEMY_COST: Record<EnemyKind, number> = {
@@ -481,6 +529,8 @@ const ENEMY_COST: Record<EnemyKind, number> = {
   trident: 2,
   cross: 2,
   mother: 3,
+  teleporter: 2,
+  rhino: 3,
 };
 
 const LEADER_KINDS: readonly EnemyKind[] = [
@@ -496,6 +546,8 @@ const LEADER_KINDS: readonly EnemyKind[] = [
   'trident',
   'cross',
   'mother',
+  'teleporter',
+  'rhino',
 ];
 
 function assignPositions(

@@ -14,6 +14,7 @@ import {
   createInitialState,
   dispatch,
   dispatchPlayerAction,
+  findSafeEnemySpawnPos,
   resolveEnemyPhase,
   runEnemyPhase,
 } from './rules';
@@ -102,7 +103,7 @@ describe('setup and rolls', () => {
     expect(state.core.pos).toEqual({ c: 1, r: 4 });
     expect(state.projectiles).toEqual([]);
     expect(state.hazards).toEqual([]);
-    expect(state.enemies).toHaveLength(3);
+    expect(state.enemies).toHaveLength(2);
     for (const enemy of state.enemies) {
       expect(enemy.kind).toBe('grunt');
       expect(enemy.hp).toBe(ENEMY_STATS.grunt.hp);
@@ -489,10 +490,10 @@ describe('combat model and timing', () => {
     const preview = previewPlayerAttack(state, { c: 2, r: 3 }, { c: 2, r: 4 });
     expect(preview).toMatchObject({
       kind: 'melee',
-      dieAttack: 3,
+      dieAttack: 1,
       returnDamage: 0,
       dieHpAfter: 1,
-      enemyHpAfter: 3,
+      enemyHpAfter: 5,
       enemyRemoved: false,
       dieAdvances: false,
       safeWindow: true,
@@ -504,11 +505,11 @@ describe('combat model and timing', () => {
     });
     expect(result.changed).toBe(true);
     expect(result.state.dice[0]).toMatchObject({ level: 3, hp: 1, pos: { c: 2, r: 3 } });
-    expect(result.state.enemies[0]).toMatchObject({ hp: 3, attack: 2 });
+    expect(result.state.enemies[0]).toMatchObject({ hp: 5, attack: 2 });
     expect(result.events[0]).toMatchObject({
       type: 'battle',
       attacker: 'die',
-      dieAttack: 3,
+      dieAttack: 1,
       enemyAttack: 0,
       safeWindow: true,
       outcome: 'bothSurvive',
@@ -523,10 +524,10 @@ describe('combat model and timing', () => {
       ],
     });
     expect(previewPlayerAttack(safe, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
-      dieAttack: 3,
+      dieAttack: 1,
       returnDamage: 0,
       dieHpAfter: 3,
-      enemyHpAfter: 2,
+      enemyHpAfter: 4,
       safeWindow: true,
     });
 
@@ -543,10 +544,10 @@ describe('combat model and timing', () => {
       ],
     });
     expect(previewPlayerAttack(risky, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
-      dieAttack: 3,
+      dieAttack: 1,
       returnDamage: 2,
       dieHpAfter: 1,
-      enemyHpAfter: 2,
+      enemyHpAfter: 4,
       safeWindow: false,
     });
 
@@ -556,7 +557,7 @@ describe('combat model and timing', () => {
       to: { c: 2, r: 4 },
     });
     expect(result.state.dice[0]?.hp).toBe(1);
-    expect(result.state.enemies[0]?.hp).toBe(2);
+    expect(result.state.enemies[0]?.hp).toBe(4);
   });
 
   it('lets a die flank a due enemy from outside its locked attack direction', () => {
@@ -573,10 +574,10 @@ describe('combat model and timing', () => {
       ],
     });
     expect(previewPlayerAttack(state, { c: 1, r: 4 }, { c: 2, r: 4 })).toMatchObject({
-      dieAttack: 3,
+      dieAttack: 1,
       returnDamage: 0,
       dieHpAfter: 3,
-      enemyHpAfter: 2,
+      enemyHpAfter: 4,
       safeWindow: true,
     });
   });
@@ -617,10 +618,10 @@ describe('combat model and timing', () => {
       ],
     });
     expect(previewPlayerAttack(state, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
-      dieAttack: 3,
+      dieAttack: 1,
       returnDamage: 2,
       dieHpAfter: 1,
-      enemyHpAfter: 2,
+      enemyHpAfter: 4,
       safeWindow: false,
     });
     COMBAT_TUNING.safeWindow = true;
@@ -657,7 +658,7 @@ describe('combat model and timing', () => {
     expect(getIncomingDamage(armorState, armored, 2)).toBe(1);
     expect(previewPlayerAttack(armorState, { c: 2, r: 3 }, { c: 2, r: 4 })).toMatchObject({
       kind: 'pierce',
-      dieAttack: 6,
+      dieAttack: 1,
       totalReturnDamage: 1,
       dieHpAfter: 5,
     });
@@ -710,7 +711,7 @@ describe('combat model and timing', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice[0]?.pos).toEqual({ c: 0, r: 2 });
     expect(result.state.enemies.find((enemy) => enemy.id === 1)).toBeUndefined();
-    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(17);
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(19);
     expect(result.events[0]).toMatchObject({ type: 'pierce', dieTo: null });
   });
 });
@@ -732,12 +733,12 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     const events: Parameters<typeof runEnemyPhase>[1] = [];
     runEnemyPhase(state, events);
     expect(state.dice[0]).toMatchObject({ level: 3, hp: 1 });
-    expect(state.enemies[0]).toMatchObject({ hp: 1, attack: 2, pos: { c: 2, r: 3 } });
+    expect(state.enemies[0]).toMatchObject({ hp: 3, attack: 2, pos: { c: 2, r: 3 } });
     const battle = events.find((event) => event.type === 'battle');
     expect(battle).toMatchObject({
       attacker: 'enemy',
       enemyAttack: 2,
-      dieAttack: 3,
+      dieAttack: 1,
       outcome: 'bothSurvive',
     });
   });
@@ -1125,7 +1126,7 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     });
     expect(result.changed).toBe(true);
     expect(result.state.dice[0]).toMatchObject({ pos: { c: 2, r: 4 }, hp: 1 });
-    expect(result.state.enemies[0]).toMatchObject({ pos: { c: 2, r: 3 }, hp: 2 });
+    expect(result.state.enemies[0]).toMatchObject({ pos: { c: 2, r: 3 }, hp: 4 });
     const moveIndex = result.events.findIndex((event) => event.type === 'dieMoved');
     const battleIndex = result.events.findIndex(
       (event) => event.type === 'battle' && event.attacker === 'enemy',
@@ -1395,9 +1396,9 @@ describe('terrain and new enemy types', () => {
     const events: Parameters<typeof runEnemyPhase>[1] = [];
     runEnemyPhase(state, events);
     expect(state.dice).toEqual([]);
-    expect(state.enemies[0]).toMatchObject({ hp: 6, pos: { c: 2, r: 3 } });
+    expect(state.enemies[0]).toMatchObject({ hp: 7, pos: { c: 2, r: 3 } });
     const multi = events.find((event) => event.type === 'enemyMultiAttack');
-    expect(multi).toMatchObject({ attackKind: 'trident', enemyRemoved: false, enemyHpAfter: 6 });
+    expect(multi).toMatchObject({ attackKind: 'trident', enemyRemoved: false, enemyHpAfter: 7 });
     if (multi?.type === 'enemyMultiAttack') {
       expect(multi.hits).toHaveLength(3);
     }
@@ -1797,5 +1798,125 @@ describe('debug mode', () => {
     );
     runEnemyPhase(normal, []);
     expect(normal.phase).toBe('defeat');
+  });
+});
+
+describe('teleporter, rhino, and safe enemy spawns', () => {
+  it('teleporter jumps to a free upper cell when damaged but alive', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 3)],
+      enemies: [makeEnemy('teleporter', 1, { c: 2, r: 3 }, { hp: 5, maxHp: 5, countdown: 2 })],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    const enemy = result.state.enemies.find((candidate) => candidate.id === 1);
+    expect(enemy).toBeDefined();
+    expect(enemy?.hp).toBe(4);
+    expect(enemy?.pos.r).toBeLessThan(2);
+    expect(enemy?.pos).not.toEqual({ c: 2, r: 3 });
+    expect(result.events.find((event) => event.type === 'enemyTeleported')).toMatchObject({
+      enemyId: 1,
+      enemyKind: 'teleporter',
+      from: { c: 2, r: 3 },
+    });
+  });
+
+  it('rhino moves one cell straight and rests then turns when it hits a wall', () => {
+    const moving = makeState(
+      {
+        enemies: [
+          makeEnemy('rhino', 1, { c: 2, r: 1 }, { countdown: 1, heading: { c: 1, r: 0 } }),
+        ],
+      },
+      'small',
+    );
+    const moveEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(moving, moveEvents);
+    expect(moving.enemies[0]?.pos).toEqual({ c: 3, r: 1 });
+    expect(moveEvents.some((event) => event.type === 'enemyMoved')).toBe(true);
+
+    const walled = makeState(
+      {
+        enemies: [
+          makeEnemy('rhino', 1, { c: 4, r: 1 }, { countdown: 1, heading: { c: 1, r: 0 } }),
+        ],
+      },
+      'small',
+    );
+    const wallEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(walled, wallEvents);
+    expect(walled.enemies[0]?.pos).toEqual({ c: 4, r: 1 });
+    expect(walled.enemies[0]?.restTurns).toBeGreaterThan(0);
+    expect(wallEvents.some((event) => event.type === 'enemyWaited')).toBe(true);
+
+    for (let step = 0; step < 3; step += 1) {
+      const rhino = walled.enemies[0];
+      if (!rhino) {
+        break;
+      }
+      rhino.countdown = 1;
+      runEnemyPhase(walled, []);
+    }
+    expect(walled.enemies[0]?.pos).toEqual({ c: 4, r: 2 });
+  });
+
+  it('relocates enemy spawns above first, then beside, and never below unless the die is on the top row', () => {
+    const aboveState = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
+    });
+    expect(findSafeEnemySpawnPos(aboveState, { c: 2, r: 3 })).toEqual({ c: 2, r: 2 });
+
+    const blockedAbove = makeState({
+      grid: GRID_PRESETS.tiny,
+      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, wardNext: 0 },
+      dice: [
+        makeDie(1, { c: 1, r: 3 }, 3, 3),
+        makeDie(2, { c: 0, r: 0 }, 1, 1),
+        makeDie(3, { c: 1, r: 0 }, 1, 1),
+        makeDie(4, { c: 2, r: 0 }, 1, 1),
+        makeDie(5, { c: 0, r: 1 }, 1, 1),
+        makeDie(6, { c: 1, r: 1 }, 1, 1),
+        makeDie(7, { c: 2, r: 1 }, 1, 1),
+        makeDie(8, { c: 0, r: 2 }, 1, 1),
+        makeDie(9, { c: 1, r: 2 }, 1, 1),
+        makeDie(10, { c: 2, r: 2 }, 1, 1),
+      ],
+    });
+    expect(findSafeEnemySpawnPos(blockedAbove, { c: 1, r: 3 })).toEqual({ c: 0, r: 3 });
+
+    const topRow = makeState({
+      grid: GRID_PRESETS.tiny,
+      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, wardNext: 0 },
+      dice: [
+        makeDie(1, { c: 1, r: 0 }, 3, 3),
+        makeDie(2, { c: 0, r: 0 }, 1, 1),
+        makeDie(3, { c: 2, r: 0 }, 1, 1),
+      ],
+    });
+    expect(findSafeEnemySpawnPos(topRow, { c: 1, r: 0 })).toEqual({ c: 1, r: 1 });
+
+    const neverBelow = makeState({
+      grid: GRID_PRESETS.tiny,
+      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, wardNext: 0 },
+      dice: [
+        makeDie(1, { c: 1, r: 3 }, 3, 3),
+        makeDie(2, { c: 0, r: 3 }, 1, 1),
+        makeDie(3, { c: 2, r: 3 }, 1, 1),
+        makeDie(4, { c: 0, r: 0 }, 1, 1),
+        makeDie(5, { c: 1, r: 0 }, 1, 1),
+        makeDie(6, { c: 2, r: 0 }, 1, 1),
+        makeDie(7, { c: 0, r: 1 }, 1, 1),
+        makeDie(8, { c: 1, r: 1 }, 1, 1),
+        makeDie(9, { c: 2, r: 1 }, 1, 1),
+        makeDie(10, { c: 0, r: 2 }, 1, 1),
+        makeDie(11, { c: 1, r: 2 }, 1, 1),
+        makeDie(12, { c: 2, r: 2 }, 1, 1),
+      ],
+    });
+    expect(findSafeEnemySpawnPos(neverBelow, { c: 1, r: 3 })).toBeNull();
   });
 });

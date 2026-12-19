@@ -6,6 +6,8 @@ export const COMBAT_RETURN_MS = 160;
 export const COMBAT_ENEMY_DEATH_MS = 190;
 export const COMBAT_BEAT_GAP_MS = 60;
 export const COMBAT_STRIKE_MS = COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS + COMBAT_RETURN_MS;
+/** Let the strike slash lead the enemy's slide by a small beat. */
+export const ENEMY_STRIKE_LEAD_MS = 80;
 
 export interface EnemyBattleEnemy {
   id: number;

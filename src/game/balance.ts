@@ -10,6 +10,8 @@ export const BALANCE = {
   coreHp: 10,
   /** Dice only roll values 1, 2, or 3. */
   dieSides: 3,
+  /** Base attack power of every die in endless mode; puzzles and the lab use die.level. */
+  endlessDieBaseDamage: 1,
   /** Path cost for stepping into a cell with a player die: empty = 1. */
   diceStepCost: 4,
   /** Bottom rows of the grid that form the deploy zone (Core excluded). */
@@ -60,6 +62,8 @@ export interface EnemyStats {
   deathBombDamage: number;
   /** Enemy kind spawned in free orthogonal neighbors on death; null for none. */
   deathSpawnKind: EnemyKind | null;
+  /** Teleports to a random free upper cell after surviving a player attack. */
+  teleportsWhenHit?: boolean;
 }
 
 export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
@@ -286,6 +290,39 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     deathBombFuse: 0,
     deathBombDamage: 0,
     deathSpawnKind: 'runner',
+  },
+  teleporter: {
+    name: 'Teleporter',
+    speed: 2,
+    hp: 3,
+    attack: 2,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'walker',
+    projectileSpeed: 0,
+    leavesFire: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
+    teleportsWhenHit: true,
+  },
+  rhino: {
+    name: 'Rhino',
+    speed: 2,
+    hp: 5,
+    attack: 3,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'rhino',
+    projectileSpeed: 0,
+    leavesFire: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
   },
 };
 

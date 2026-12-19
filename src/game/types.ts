@@ -36,7 +36,9 @@ export type EnemyKind =
   | 'flameThrower'
   | 'trident'
   | 'cross'
-  | 'mother';
+  | 'mother'
+  | 'teleporter'
+  | 'rhino';
 
 export type EnemyBehavior =
   | 'walker'
@@ -47,7 +49,8 @@ export type EnemyBehavior =
   | 'toxic'
   | 'flamer'
   | 'trident'
-  | 'cross';
+  | 'cross'
+  | 'rhino';
 
 export type EnemyIntentPlan =
   | { kind: 'move'; path: Pos[] }
@@ -71,6 +74,10 @@ export interface Enemy {
   intent: EnemyIntentPlan | null;
   /** Empowered boss/elite variant. */
   elite?: boolean;
+  /** Rhino's current straight-line cardinal heading. */
+  heading?: Pos;
+  /** Turns a Rhino still waits after hitting a wall before changing heading. */
+  restTurns?: number;
 }
 
 export interface Projectile {
@@ -183,6 +190,8 @@ export interface GameState {
   catalysts: CatalystId[];
   pendingTacticOffers: TacticId[] | null;
   actionsTaken: number;
+  /** Number of upcoming player actions that skip the enemy phase. */
+  extraActions: number;
   waveIndex: number;
   phase: Phase;
   debugMode: boolean;
@@ -399,6 +408,14 @@ export type GameEvent =
   | { type: 'coreHealed'; amount: number; hp: number }
   | { type: 'waveCleared'; waveIndex: number }
   | { type: 'tacticChosen'; tacticId: TacticId }
+  | { type: 'extraActionSpent'; remaining: number }
+  | {
+      type: 'enemyTeleported';
+      enemyId: number;
+      enemyKind: EnemyKind;
+      from: Pos;
+      to: Pos;
+    }
   | { type: 'arenaExpanded'; grid: GridSize; shiftCols: number; shiftRows: number }
   | {
       type: 'waveSpawned';

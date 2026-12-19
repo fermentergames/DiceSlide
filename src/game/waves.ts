@@ -30,6 +30,8 @@ export const LAB_WAVES: Record<EnemyKind, WaveDef> = {
   trident: makeLabWave('trident'),
   cross: makeLabWave('cross'),
   mother: makeLabWave('mother'),
+  teleporter: makeLabWave('teleporter'),
+  rhino: makeLabWave('rhino'),
 };
 
 export function getLabWave(kind: EnemyKind): WaveDef {
