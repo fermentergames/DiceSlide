@@ -499,7 +499,6 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'piercingTips',
   'rackSurge',
   'loadedDice',
-  'hazardPurge',
   'staggeringBlow',
   'backstab',
   'freshEdge',
@@ -633,8 +632,6 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 36;
     case 'loadedDice':
       return 36;
-    case 'hazardPurge':
-      return state.hazards.length > 0 ? 48 : 5;
     default:
       return 40;
   }

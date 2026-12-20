@@ -43,7 +43,7 @@ export function emptyDieBuffs(): DieBuffs {
   };
 }
 
-export type TacticCategory = 'catalyst' | 'command' | 'ability' | 'field';
+export type TacticCategory = 'catalyst' | 'command' | 'field';
 
 export type CatalystId =
   | 'leapfrogMomentum'
@@ -86,13 +86,14 @@ export type CommandId =
   | 'backstab'
   | 'freshEdge'
   | 'sharpenedPips'
-  | 'rally';
+  | 'rally'
+  | 'windStep'
+  | 'longReach'
+  | 'piercingTips';
 
-export type AbilityId = 'windStep' | 'longReach' | 'piercingTips';
+export type FieldId = 'rackSurge' | 'loadedDice' | 'coreWard' | 'fieldRepair';
 
-export type FieldId = 'rackSurge' | 'loadedDice' | 'coreWard' | 'fieldRepair' | 'hazardPurge';
-
-export type TacticId = CatalystId | CommandId | AbilityId | FieldId;
+export type TacticId = CatalystId | CommandId | FieldId;
 
 export interface TacticDef {
   id: TacticId;
@@ -154,7 +155,6 @@ export const TACTIC_TUNING = {
 export const TACTIC_CATEGORY_LABELS: Record<TacticCategory, string> = {
   catalyst: 'Catalyst',
   command: 'Command',
-  ability: 'Ability',
   field: 'Field',
 };
 
@@ -436,21 +436,21 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     id: 'windStep',
     name: 'Wind Step',
     icon: '👟',
-    category: 'ability',
+    category: 'command',
     description: `All live dice gain 1 Stride charge: move up to ${TACTIC_TUNING.tempStrideDistance} cells in a straight line through a clear path.`,
   },
   {
     id: 'longReach',
     name: 'Long Reach',
     icon: '↗',
-    category: 'ability',
+    category: 'command',
     description: `All live dice gain 1 diagonal-attack charge; usable by dice with power ${TACTIC_TUNING.diagonalMinLevel}+.`,
   },
   {
     id: 'piercingTips',
     name: 'Piercing Tips',
     icon: '➤',
-    category: 'ability',
+    category: 'command',
     description: `All live dice gain 1 Pierce-attack charge; usable by dice with power ${TACTIC_TUNING.pierceMinLevel}+.`,
   },
   {
@@ -480,14 +480,6 @@ export const TACTIC_DEFS: readonly TacticDef[] = [
     icon: '🩹',
     category: 'field',
     description: `Heal the Core ${TACTIC_TUNING.fieldRepairHeal} HP. Only offered while the Core is damaged.`,
-  },
-  {
-    id: 'hazardPurge',
-    name: 'Hazard Purge',
-    icon: '💨',
-    category: 'field',
-    description:
-      'Remove all fire, poison, and bomb hazards immediately. Only offered while hazards exist.',
   },
 ];
 
@@ -519,8 +511,6 @@ function isTacticAvailable(state: GameState, def: TacticDef): boolean {
   switch (def.id) {
     case 'fieldRepair':
       return state.core.hp < state.core.maxHp;
-    case 'hazardPurge':
-      return state.hazards.length > 0;
     case 'rackSurge':
     case 'loadedDice':
       return state.rack.some((slot) => slot.die === null);
@@ -650,17 +640,6 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
       break;
     case 'fieldRepair':
       state.core.hp = Math.min(state.core.maxHp, state.core.hp + TACTIC_TUNING.fieldRepairHeal);
-      break;
-    case 'hazardPurge':
-      for (const hazard of state.hazards) {
-        events.push({
-          type: 'hazardExpired',
-          hazardId: hazard.id,
-          kind: hazard.kind,
-          pos: { ...hazard.pos },
-        });
-      }
-      state.hazards = [];
       break;
     default:
       break;

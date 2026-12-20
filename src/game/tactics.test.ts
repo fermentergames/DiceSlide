@@ -117,14 +117,13 @@ describe('tactic offers', () => {
       const offers = getTacticOffers(state);
       expect(offers).not.toContain('fieldRepair');
       expect(offers).not.toContain('fieldMending');
-      expect(offers).not.toContain('hazardPurge');
       expect(offers).not.toContain('rackSurge');
       expect(offers).not.toContain('loadedDice');
     }
   });
 });
 
-describe('commands, abilities, and field cards', () => {
+describe('commands and field cards', () => {
   it('applies commands to current live dice only', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 1, r: 3 }, 3, 3), makeDie(2, { c: 2, r: 3 }, 2, 1)],
@@ -267,7 +266,7 @@ describe('commands, abilities, and field cards', () => {
     expect(canMoveDie(overCore, { c: 2, r: 1 }, { c: 2, r: 3 })).toBe(true);
   });
 
-  it('implements rack, Core, and hazard field cards', () => {
+  it('implements rack, Core, and Field Repair cards', () => {
     const state = makeState({
       rack: [
         { die: null, fillTurns: 0 },
@@ -275,10 +274,6 @@ describe('commands, abilities, and field cards', () => {
         { die: null, fillTurns: 2 },
       ],
       core: { pos: { c: 2, r: 5 }, hp: 4, maxHp: 10, wardNext: 0 },
-      hazards: [
-        { id: 40, kind: 'fire', pos: { c: 0, r: 3 }, turnsLeft: 2, damage: 1, createdAtAction: 0 },
-        { id: 41, kind: 'poison', pos: { c: 2, r: 3 }, turnsLeft: 3, damage: 2, createdAtAction: 0 },
-      ],
     });
     const events: GameEvent[] = [];
     applyTactic(state, 'rackSurge', events);
@@ -297,10 +292,6 @@ describe('commands, abilities, and field cards', () => {
     expect(state.core.wardNext).toBe(1);
     applyTactic(state, 'fieldRepair', []);
     expect(state.core.hp).toBe(8);
-    const purgeEvents: GameEvent[] = [];
-    applyTactic(state, 'hazardPurge', purgeEvents);
-    expect(state.hazards).toEqual([]);
-    expect(purgeEvents.filter((event) => event.type === 'hazardExpired')).toHaveLength(2);
   });
 });
 

@@ -458,12 +458,84 @@ button:focus-visible {
   box-shadow: 0 6px 0 rgba(36, 50, 74, 0.22);
 }
 
+.modal-header {
+  min-width: 0;
+}
+
 .modal-title {
   margin: 0 0 10px;
   font-size: 1.55rem;
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.01em;
+}
+
+.modal-subtitle-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: -4px 0 10px;
+}
+
+.modal-subtitle-row[hidden],
+.modal-subtitle[hidden],
+.modal-help-btn[hidden],
+.modal-help-popover[hidden],
+.modal-footer[hidden] {
+  display: none;
+}
+
+.modal-subtitle {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.modal-help-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 2px 0 rgba(36, 50, 74, 0.18);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.modal-help-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(36, 50, 74, 0.18);
+}
+
+.modal-help-popover {
+  width: min(100%, 340px);
+  margin: 0 auto 10px;
+  padding: 8px 11px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 3px 0 rgba(36, 50, 74, 0.16);
+  font-size: 0.78rem;
+  font-weight: 450;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.modal-footer {
+  margin-top: 16px;
 }
 
 .modal-body {
@@ -1085,30 +1157,87 @@ button:focus-visible {
   gap: 10px;
 }
 
+.modal.is-tactic-choice {
+  padding: clamp(8px, 2.4vw, 18px);
+  background: rgba(36, 50, 74, 0.16);
+}
+
 .modal-card.is-tactic-choice {
-  width: min(100%, 920px);
+  width: min(100%, 980px);
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.modal-card.is-tactic-choice::-webkit-scrollbar {
+  display: none;
+}
+
+.modal-card.is-tactic-choice .modal-header {
+  text-align: center;
+}
+
+.modal-card.is-tactic-choice .modal-title {
+  margin-bottom: 6px;
+  font-size: clamp(2.35rem, 9vw, 3.4rem);
+  line-height: 1.02;
+  text-shadow: 0 2px 0 rgba(255, 253, 248, 0.9), 0 0 14px rgba(255, 253, 248, 0.95);
+}
+
+.modal-card.is-tactic-choice .modal-subtitle-row {
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.modal-card.is-tactic-choice .modal-subtitle {
+  color: var(--ink);
+  font-size: clamp(1.45rem, 6vw, 2rem);
+  line-height: 1.08;
+  text-shadow: 0 1px 0 rgba(255, 253, 248, 0.9), 0 0 12px rgba(255, 253, 248, 0.95);
+}
+
+.modal-card.is-tactic-choice .modal-help-btn {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: rgba(255, 253, 248, 0.35);
+  color: var(--ink-soft);
+  box-shadow: none;
+  font-size: 0.95rem;
+  font-weight: 550;
+  opacity: 0.72;
+  transition: opacity 80ms ease, background 80ms ease, color 80ms ease;
+}
+
+.modal-card.is-tactic-choice .modal-help-btn:hover,
+.modal-card.is-tactic-choice .modal-help-btn[aria-expanded='true'] {
+  opacity: 1;
+  background: rgba(255, 253, 248, 0.95);
+  color: var(--ink);
+}
+
+.modal-card.is-tactic-choice .modal-help-btn:active {
+  transform: none;
+  box-shadow: none;
 }
 
 .upgrade-choices.tactic-choice-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: clamp(5px, 1.8vw, 12px);
   align-items: stretch;
+  width: 100%;
 }
 
 .upgrade-choices.tactic-choice-grid .upgrade-choice {
   height: 100%;
   min-width: 0;
-}
-
-.upgrade-choices.tactic-choice-grid .upgrade-choice-head {
-  flex-wrap: wrap;
-}
-
-@media (max-width: 520px) {
-  .upgrade-choices.tactic-choice-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .upgrade-choice {
@@ -1159,29 +1288,6 @@ button:focus-visible {
   font-size: 1.02rem;
   font-weight: 600;
   line-height: 1.15;
-}
-
-.upgrade-choice-badge {
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--card);
-  font-size: 0.66rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.upgrade-choice-badge.is-stack {
-  background: var(--mint-soft);
-  color: var(--ink);
-}
-
-.upgrade-choice-meta {
-  color: var(--ink-soft);
-  font-size: 0.66rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .upgrade-choice-desc {
@@ -1245,51 +1351,232 @@ button:focus-visible {
 
 /* Temporary tactics cards */
 .upgrade-choice.tactic-choice {
+  gap: clamp(3px, 1vw, 6px);
+  padding: clamp(6px, 2vw, 12px);
   border-color: var(--ink);
+  border-width: clamp(1.5px, 0.55vw, 2.5px);
+  border-radius: clamp(10px, 2.8vw, 16px);
+  background: linear-gradient(180deg, var(--card) 0%, var(--tactic-tint) 70%);
 }
 
-.tactic-badge {
-  border: 1.5px solid var(--ink);
+.upgrade-choice.tactic-choice:hover {
+  background: var(--tactic-hover);
 }
 
-.tactic-badge.category-catalyst {
-  background: var(--sunny-soft);
-  color: var(--ink);
+.upgrade-choice.tactic-choice .upgrade-choice-head {
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  text-align: center;
 }
 
-.tactic-badge.category-command {
-  background: var(--coral-soft);
-  color: var(--ink);
+.upgrade-choice.tactic-choice .upgrade-choice-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  font-size: clamp(1.1rem, 3.4vw, 1.5rem);
+  line-height: 1;
 }
 
-.tactic-badge.category-ability {
-  background: var(--mint-soft);
-  color: var(--ink);
+.upgrade-choice.tactic-choice .upgrade-choice-icon.is-svg {
+  display: block;
+  width: clamp(20px, 6vw, 32px);
+  height: clamp(20px, 6vw, 32px);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.tactic-badge.category-field {
-  background: var(--bg);
-  color: var(--ink);
+.upgrade-choice.tactic-choice .upgrade-choice-name {
+  margin-right: 0;
+  font-size: clamp(0.72rem, 2.35vw, 1rem);
+  font-weight: 600;
+  line-height: 1.12;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.tactic-type-label {
+  display: inline-block;
+  margin-top: 1px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--tactic-label-bg, var(--sunny-soft));
+  color: var(--tactic-label-ink, var(--ink));
+  font-size: clamp(0.48rem, 1.55vw, 0.6rem);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.upgrade-choice.tactic-choice .upgrade-choice-desc {
+  font-size: clamp(0.65rem, 2.15vw, 0.82rem);
+  font-weight: 450;
+  line-height: 1.26;
+  text-align: left;
+  overflow-wrap: break-word;
+}
+
+.inline-buff-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.14em;
+  vertical-align: -0.14em;
+  color: currentColor;
+}
+
+.inline-buff-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .upgrade-choice.tactic-choice.category-catalyst {
-  background: linear-gradient(180deg, var(--card), var(--bg));
+  --tactic-tint: #fff3c4;
+  --tactic-hover: #ffe8a2;
+  --tactic-label-bg: #ffe39a;
+  --tactic-label-ink: #7a5200;
 }
 
-.upgrade-choice.tactic-choice.category-catalyst:hover {
-  background: var(--sunny-soft);
+.upgrade-choice.tactic-choice.category-command {
+  --tactic-tint: #ffe2da;
+  --tactic-hover: #ffcfc4;
+  --tactic-label-bg: #ffc7ba;
+  --tactic-label-ink: #8f2c20;
 }
 
-.upgrade-choice.tactic-choice.category-command:hover {
-  background: var(--coral-soft);
+.upgrade-choice.tactic-choice.category-field {
+  --tactic-tint: #e1eefc;
+  --tactic-hover: #cbe1fa;
+  --tactic-label-bg: #c2dcf8;
+  --tactic-label-ink: #1e5799;
 }
 
-.upgrade-choice.tactic-choice.category-ability:hover {
-  background: var(--mint-soft);
+.modal-card.is-tactic-choice .modal-header,
+.modal-card.is-tactic-choice .modal-help-popover,
+.upgrade-choices.tactic-choice-grid,
+.tactic-undo-btn {
+  transition: opacity 80ms ease;
 }
 
-.upgrade-choice.tactic-choice.category-field:hover {
+.tactic-modal-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(4px, 1.5vw, 10px);
+  width: 100%;
+  margin-top: clamp(8px, 2.5vw, 14px);
+}
+
+.tactic-footer-slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tactic-footer-slot.is-left {
+  justify-content: flex-end;
+}
+
+.tactic-footer-slot.is-center {
+  justify-content: center;
+}
+
+.tactic-footer-slot.is-right {
+  justify-content: flex-start;
+}
+
+.tactic-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: inherit;
+  font-size: clamp(0.66rem, 2.1vw, 0.8rem);
+  font-weight: 500;
+  line-height: 1.1;
+  text-decoration: underline;
+  text-decoration-color: rgba(93, 107, 130, 0.45);
+  text-underline-offset: 2px;
+  text-shadow: 0 1px 0 rgba(255, 253, 248, 0.7);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tactic-undo-btn:hover {
+  background: rgba(255, 253, 248, 0.55);
+  color: var(--ink);
+}
+
+.tactic-peek-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
   background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: clamp(0.66rem, 2.1vw, 0.8rem);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 rgba(36, 50, 74, 0.18);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 60ms ease, background 80ms ease, box-shadow 60ms ease;
+}
+
+.tactic-peek-btn[aria-pressed='true'] {
+  background: var(--sunny-soft);
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(36, 50, 74, 0.18);
+}
+
+.tactic-peek-btn svg {
+  flex: 0 0 auto;
+  width: 1.05em;
+  height: 1.05em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.modal.is-tactic-choice.is-peeking {
+  background: transparent;
+}
+
+.modal.is-tactic-choice.is-peeking .modal-header,
+.modal.is-tactic-choice.is-peeking .modal-help-popover,
+.modal.is-tactic-choice.is-peeking .tactic-choice-grid,
+.modal.is-tactic-choice.is-peeking .tactic-undo-btn {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Per-die SVG buff overlay, positioned over the canvas each render frame. */

@@ -148,8 +148,26 @@
 
     <div id="modal" class="modal" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <h2 id="modal-title" class="modal-title"></h2>
+        <div class="modal-header">
+          <h2 id="modal-title" class="modal-title"></h2>
+          <div id="modal-subtitle-row" class="modal-subtitle-row" hidden>
+            <p id="modal-subtitle" class="modal-subtitle"></p>
+            <button
+              id="modal-help-btn"
+              class="modal-help-btn"
+              type="button"
+              aria-label="About upgrade types"
+              aria-expanded="false"
+              aria-controls="modal-help-popover"
+              hidden
+            >
+              ?
+            </button>
+          </div>
+        </div>
+        <div id="modal-help-popover" class="modal-help-popover" role="tooltip" hidden></div>
         <div id="modal-body" class="modal-body"></div>
+        <div id="modal-footer" class="modal-footer" hidden></div>
         <div id="modal-actions" class="modal-actions"></div>
       </div>
     </div>

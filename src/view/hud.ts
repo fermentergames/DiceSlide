@@ -8,6 +8,11 @@ import {
 } from '../game/tactics';
 import { TIER_UNLOCKS } from '../game/upgrades';
 import type { GameState } from '../game/types';
+import {
+  createBuffIcon,
+  TACTIC_BUFF_ICON,
+  tokenizeTacticDescription,
+} from './buffIcons';
 
 export interface HudCallbacks {
   onWait: () => void;
@@ -24,10 +29,14 @@ export interface ModalButton {
 
 export interface ModalConfig {
   title: string;
+  subtitle?: string;
+  helpText?: string;
   body: HTMLElement[];
   actions: ModalButton[];
+  footer?: HTMLElement[];
   dismissible?: boolean;
   cardClass?: string;
+  modalClass?: string;
 }
 
 export interface ModeMenuPuzzle {
@@ -81,6 +90,36 @@ function statBox(label: string, value: string): HTMLDivElement {
   return box;
 }
 
+function buildTacticDescription(description: string): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  for (const segment of tokenizeTacticDescription(description)) {
+    if (segment.icon) {
+      const icon = makeEl('span', 'inline-buff-icon');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.append(createBuffIcon(segment.icon));
+      fragment.append(icon);
+    }
+    fragment.append(document.createTextNode(segment.text));
+  }
+  return fragment;
+}
+
+function createPeekIcon(): SVGSVGElement {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const outline = document.createElementNS(namespace, 'path');
+  outline.setAttribute('d', 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z');
+  const pupil = document.createElementNS(namespace, 'circle');
+  pupil.setAttribute('cx', '12');
+  pupil.setAttribute('cy', '12');
+  pupil.setAttribute('r', '2.6');
+  svg.append(outline, pupil);
+  return svg;
+}
+
 export class Hud {
   private readonly callbacks: HudCallbacks;
 
@@ -98,7 +137,12 @@ export class Hud {
   private readonly modal: HTMLElement;
   private readonly modalCard: HTMLElement;
   private readonly modalTitle: HTMLElement;
+  private readonly modalSubtitleRow: HTMLElement;
+  private readonly modalSubtitle: HTMLElement;
+  private readonly modalHelpBtn: HTMLButtonElement;
+  private readonly modalHelpPopover: HTMLElement;
   private readonly modalBody: HTMLElement;
+  private readonly modalFooter: HTMLElement;
   private readonly modalActions: HTMLElement;
 
   private state: GameState | null = null;
@@ -106,6 +150,9 @@ export class Hud {
   private undoAvailable = false;
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
   private modalDismissible = false;
+  private helpOpen = false;
+  private peekActive = false;
+  private peekBtn: HTMLButtonElement | null = null;
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
@@ -124,7 +171,12 @@ export class Hud {
     this.modal = getById('modal');
     this.modalCard = this.modal.querySelector<HTMLElement>('.modal-card') ?? this.modal;
     this.modalTitle = getById('modal-title');
+    this.modalSubtitleRow = getById('modal-subtitle-row');
+    this.modalSubtitle = getById('modal-subtitle');
+    this.modalHelpBtn = getById<HTMLButtonElement>('modal-help-btn');
+    this.modalHelpPopover = getById('modal-help-popover');
     this.modalBody = getById('modal-body');
+    this.modalFooter = getById('modal-footer');
     this.modalActions = getById('modal-actions');
 
     this.waitBtn.addEventListener('click', () => this.callbacks.onWait());
@@ -139,14 +191,45 @@ export class Hud {
       }
     });
 
+    this.modalHelpBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      this.setHelpOpen(!this.helpOpen);
+    });
     this.modal.addEventListener('click', (event) => {
+      if (
+        this.helpOpen &&
+        event.target instanceof Node &&
+        !this.modalHelpPopover.contains(event.target) &&
+        event.target !== this.modalHelpBtn
+      ) {
+        this.setHelpOpen(false);
+      }
       if (event.target === this.modal && this.modalDismissible) {
         this.hideModal();
       }
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !this.modal.hidden && this.modalDismissible) {
+      if (event.key !== 'Escape' || this.modal.hidden) {
+        return;
+      }
+      if (this.helpOpen) {
+        this.setHelpOpen(false);
+        return;
+      }
+      if (this.peekActive) {
+        this.stopPeek();
+        return;
+      }
+      if (this.modalDismissible) {
         this.hideModal();
+      }
+    });
+    window.addEventListener('blur', () => this.endPeek());
+    window.addEventListener('pointerup', () => this.endPeek());
+    window.addEventListener('pointercancel', () => this.endPeek());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.endPeek();
       }
     });
   }
@@ -194,7 +277,7 @@ export class Hud {
     this.undoBtn.title = this.undoAvailable ? `${undoLabel} (Ctrl+Z / Cmd+Z)` : undoLabel;
 
     if (state.phase === 'reward') {
-      this.tip.textContent = 'Wave cleared — choose one tactic to continue.';
+      this.tip.textContent = 'Wave cleared — pick 1 upgrade to continue.';
     } else if (!playing) {
       if (state.puzzleId !== null) {
         this.tip.textContent =
@@ -319,59 +402,158 @@ export class Hud {
     onChoose: (id: TacticId) => void,
     onUndo?: () => void,
   ): void {
-    const body: HTMLElement[] = [
-      makeEl(
-        'p',
-        undefined,
-        'Choose one tactic. Catalysts are unique trigger rules that last for the run; commands, abilities, and field cards are repeatable one-time effects.',
-      ),
-    ];
     const choices = makeEl('div', 'upgrade-choices tactic-choice-grid');
     for (const id of offers) {
       const def = getTacticDef(id);
       const button = makeEl('button', `upgrade-choice tactic-choice category-${def.category}`);
       button.type = 'button';
       button.dataset.tactic = id;
-      button.setAttribute('aria-label', `${def.name}: ${def.description}`);
+      const typeLabel = TACTIC_CATEGORY_LABELS[def.category];
+      button.setAttribute('aria-label', `${def.name} (${typeLabel}): ${def.description}`);
+
       const head = makeEl('span', 'upgrade-choice-head');
+      const iconKey = TACTIC_BUFF_ICON[id];
+      const icon = iconKey
+        ? createBuffIcon(iconKey, 'upgrade-choice-icon is-svg')
+        : makeEl('span', 'upgrade-choice-icon', def.icon);
       head.append(
-        makeEl('span', 'upgrade-choice-icon', def.icon),
+        icon,
         makeEl('span', 'upgrade-choice-name', def.name),
-        makeEl(
-          'span',
-          `upgrade-choice-badge tactic-badge category-${def.category}`,
-          TACTIC_CATEGORY_LABELS[def.category],
-        ),
+        makeEl('span', 'tactic-type-label', typeLabel),
       );
-      const meta =
-        def.category === 'catalyst'
-          ? 'Unique · persistent trigger rule'
-          : 'Repeatable · one-time effect';
-      button.append(
-        head,
-        makeEl('span', 'upgrade-choice-meta', meta),
-        makeEl('span', 'upgrade-choice-desc', def.description),
-      );
+
+      const description = makeEl('span', 'upgrade-choice-desc');
+      description.append(buildTacticDescription(def.description));
+      button.append(head, description);
+
       button.addEventListener('click', () => {
         this.hideModal();
         onChoose(id);
       });
       choices.append(button);
     }
-    body.push(choices);
 
-    const actions: ModalButton[] = [];
+    const controls = makeEl('div', 'tactic-modal-footer');
+    const leftSlot = makeEl('div', 'tactic-footer-slot is-left');
     if (onUndo) {
-      actions.push({ label: 'Undo last turn', variant: 'secondary', onClick: onUndo });
+      const undoBtn = makeEl('button', 'tactic-undo-btn');
+      undoBtn.type = 'button';
+      undoBtn.setAttribute('aria-label', 'Undo last turn');
+      undoBtn.title = 'Undo last turn';
+      undoBtn.append(makeEl('span', undefined, '↶'), makeEl('span', undefined, 'Undo last turn'));
+      undoBtn.addEventListener('click', () => {
+        this.hideModal();
+        onUndo();
+      });
+      leftSlot.append(undoBtn);
     }
+    const centerSlot = makeEl('div', 'tactic-footer-slot is-center');
+    centerSlot.append(this.createPeekButton());
+    const rightSlot = makeEl('div', 'tactic-footer-slot is-right');
+    rightSlot.setAttribute('aria-hidden', 'true');
+    controls.append(leftSlot, centerSlot, rightSlot);
+
     this.showModal({
-      title: `Wave ${waveNumber} cleared!`,
-      body,
-      actions,
+      title: `Wave ${waveNumber} Cleared!`,
+      subtitle: 'Pick 1 upgrade',
+      helpText:
+        'Catalysts are unique trigger rules that last for the run; commands and field cards are repeatable one-time effects.',
+      body: [choices],
+      footer: [controls],
+      actions: [],
       dismissible: false,
       cardClass: 'is-tactic-choice',
+      modalClass: 'is-tactic-choice',
     });
     this.modalBody.querySelector<HTMLButtonElement>('.tactic-choice')?.focus({ preventScroll: true });
+  }
+
+  private createPeekButton(): HTMLButtonElement {
+    const button = makeEl('button', 'tactic-peek-btn');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Hold to peek at the board');
+    button.setAttribute('aria-pressed', 'false');
+    button.title = 'Hold to peek at the board';
+    button.append(createPeekIcon(), makeEl('span', undefined, 'Hold to Peek'));
+
+    const begin = (): void => this.startPeek(button);
+    const end = (): void => this.stopPeek(button);
+
+    button.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      button.focus({ preventScroll: true });
+      try {
+        button.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture is not available for every synthetic/browser event path.
+      }
+      begin();
+    });
+    button.addEventListener('pointerup', end);
+    button.addEventListener('pointercancel', end);
+    button.addEventListener('lostpointercapture', end);
+    button.addEventListener('contextmenu', (event) => event.preventDefault());
+    button.addEventListener('dragstart', (event) => event.preventDefault());
+    button.addEventListener('keydown', (event) => {
+      if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) {
+        event.preventDefault();
+        begin();
+      }
+    });
+    button.addEventListener('keyup', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        end();
+      }
+    });
+    button.addEventListener('blur', end);
+    return button;
+  }
+
+  private startPeek(button: HTMLButtonElement): void {
+    if (this.peekActive) {
+      return;
+    }
+    this.setHelpOpen(false);
+    this.peekActive = true;
+    this.peekBtn = button;
+    button.setAttribute('aria-pressed', 'true');
+    this.modal.classList.add('is-peeking');
+  }
+
+  private stopPeek(button?: HTMLButtonElement): void {
+    if (!this.peekActive) {
+      return;
+    }
+    if (button && this.peekBtn && button !== this.peekBtn) {
+      return;
+    }
+    this.peekActive = false;
+    const activeButton = this.peekBtn;
+    this.peekBtn = null;
+    activeButton?.setAttribute('aria-pressed', 'false');
+    this.modal.classList.remove('is-peeking');
+  }
+
+  private endPeek(): void {
+    this.stopPeek();
+  }
+
+  private setHelpOpen(open: boolean): void {
+    this.helpOpen = open;
+    this.modalHelpBtn.setAttribute('aria-expanded', String(open));
+    this.modalHelpPopover.hidden = !open || this.modalHelpPopover.textContent.trim().length === 0;
+  }
+
+  private resetModalTransientState(): void {
+    this.endPeek();
+    this.helpOpen = false;
+    this.modalHelpBtn.setAttribute('aria-expanded', 'false');
+    this.modalHelpPopover.hidden = true;
+    this.peekBtn = null;
   }
 
   showTacticList(catalysts: readonly CatalystId[]): void {
@@ -385,7 +567,7 @@ export class Hud {
         ),
       );
     } else {
-      body.push(makeEl('p', undefined, 'Catalysts for this run. Commands, abilities, and field cards are one-time effects.'));
+      body.push(makeEl('p', undefined, 'Catalysts for this run. Commands and field cards are one-time effects.'));
       const list = makeEl('div', 'upgrade-list');
       for (const id of catalysts) {
         const def = getTacticDef(id);
@@ -411,13 +593,31 @@ export class Hud {
 
   showModal(config: ModalConfig): void {
     this.hideBannerNow();
+    this.resetModalTransientState();
     this.modalTitle.textContent = config.title;
+    this.modalSubtitle.textContent = config.subtitle ?? '';
+    this.modalSubtitle.hidden = !config.subtitle;
+    this.modalHelpBtn.hidden = !config.helpText;
+    this.modalHelpPopover.textContent = config.helpText ?? '';
+    this.modalHelpPopover.hidden = true;
+    this.modalSubtitleRow.hidden = !(config.subtitle || config.helpText);
+
     this.modalBody.replaceChildren();
     for (const node of config.body) {
       this.modalBody.append(node);
     }
+    this.modalFooter.replaceChildren();
+    if (config.footer && config.footer.length > 0) {
+      for (const node of config.footer) {
+        this.modalFooter.append(node);
+      }
+      this.modalFooter.hidden = false;
+    } else {
+      this.modalFooter.hidden = true;
+    }
     this.modalActions.replaceChildren();
     this.modalDismissible = config.dismissible === true;
+    this.modal.className = config.modalClass ? `modal ${config.modalClass}` : 'modal';
     this.modalCard.className = config.cardClass
       ? `modal-card ${config.cardClass}`
       : 'modal-card';
@@ -441,9 +641,20 @@ export class Hud {
   }
 
   hideModal(): void {
+    this.resetModalTransientState();
     this.modal.hidden = true;
     this.modalBody.replaceChildren();
+    this.modalFooter.replaceChildren();
+    this.modalFooter.hidden = true;
     this.modalActions.replaceChildren();
+    this.modalTitle.textContent = '';
+    this.modalSubtitle.textContent = '';
+    this.modalSubtitle.hidden = true;
+    this.modalSubtitleRow.hidden = true;
+    this.modalHelpBtn.hidden = true;
+    this.modalHelpPopover.textContent = '';
+    this.modalHelpPopover.hidden = true;
+    this.modal.className = 'modal';
     this.modalCard.className = 'modal-card';
     this.modalDismissible = false;
   }
@@ -454,7 +665,7 @@ export class Hud {
     list.append(
       ruleItem('Rack:', 'the rack holds up to three ready dice. Drag a die from a rack slot onto a highlighted mint deploy cell to place it, or tap the slot to select it and then tap a mint cell. Placed dice take a turn. Empty slots fill one at a time, taking 3 turns each; the empty slot closest to finishing fills next. A slot shows only progress until its new die is ready. Tactics like Rack Surge and Loaded Dice can speed the rack up.'),
       ruleItem('Swipe:', 'a short drag moves one cell into an empty cell or into an enemy to attack, even when an equal die lies farther along that row or column. Drag beyond the die\'s movement reach in a direction to merge with an equal die along that row or column (the destination rises by 1 level and repairs to full HP, so two 2s make a 3); if no move or attack is possible, a short drag into an equal die still merges. When several equal dice line up, drag to the nearer or farther one to choose which merge you get; in endless every die can leapfrog an adjacent die or the Core by default. Diagonal drags target diagonal strikes, never row or column merges. Stride 3, Diagonal, and Pierce charges come from temporary tactics; Core Stride and Corner Stride grant distance-5 stride while standing in those spots, and Corner Cut lets corner dice move one cell diagonally. Puzzles and the lab keep fixed level tiers.'),
-      ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or a die\'s temporary buffs and ability charges (fixed unlocks in puzzles and the lab). Buff icons and numbers also appear directly over dice on the board; the ✦ button lists your catalysts.'),
+      ruleItem('Inspect:', 'tap any enemy or die for a concise tooltip: stats and gimmick for enemies, or a die\'s temporary buffs and move/attack charges (fixed unlocks in puzzles and the lab). Buff icons and numbers also appear directly over dice on the board; the ✦ button lists your catalysts.'),
       ruleItem('Tap to target:', 'tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range; mint attack rings mean the enemy deals no return damage.'),
       ruleItem('Stats:', 'a die\'s level is its maximum HP. In endless every die deals 1 base damage, while buffs and catalysts add power — Heavy Pips gives level 3+ dice +1 power and Last Stand gives a die at 1 HP +2 power. Damage dims a die\'s pips but never lowers its attack. Puzzles and the lab keep attack equal to level. An enemy\'s sword number is its attack; the small bar above its badge is its HP. Wounded enemies still hit at full attack.'),
       ruleItem('Attack timing:', 'attacking an enemy whose counter is 2+ is safe: it is not acting this turn, so it deals no return damage. Attacking a pulsing-1 enemy is safe if your die stands outside its marked attack path or lane; if your die is in that direction, it counterattacks at full attack and still acts this turn if it survives.'),
@@ -463,7 +674,7 @@ export class Hud {
       ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death. Teleporters leap to a random free cell in the top two rows when damaged but still alive. Rhinos charge one cell straight per action until a wall stops them, then rest 1-2 turns and turn. New enemy spawns never overlap your dice and relocate above or beside them.'),
       ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Bombs explode after 3 turns in a radius-2 cross; their blast is shown with red diagonal danger stripes. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Terrain:', 'void tiles cannot be moved or placed on, but projectiles, shots, flame, pierce, and bomb blasts pass over them. Walls cannot be moved or placed on and also stop projectiles, shots, flame, pierce, and bomb blast arms.'),
-      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +6, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; commands, abilities, and field cards are repeatable one-time effects. Extra actions from Head Start, Kill Chain, and Core Surge skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Ability charges are spent only when that special move or attack is used. No automatic level-based unlocks apply in endless.'),
+      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +6, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; commands and field cards are repeatable one-time effects. Extra actions from Head Start, Kill Chain, and Core Surge skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Stride, diagonal, and Pierce charges are spent only when that special move or attack is used. No automatic level-based unlocks apply in endless.'),
       ruleItem('Puzzle & lab tiers:', `puzzles and the lab keep fixed, cumulative level unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),

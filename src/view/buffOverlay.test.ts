@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { emptyDieBuffs } from '../game/tactics';
 import type { PlayerDie } from '../game/types';
-import { BUFF_ICON_PATHS, getDieBuffBadges, type BuffIconKey } from './buffOverlay';
+import { BUFF_ICON_PATHS, type BuffIconKey } from './buffIcons';
+import { getDieBuffBadges } from './buffOverlay';
 
 function makeDie(buffs: Partial<PlayerDie['buffs']> = {}): PlayerDie {
   return {

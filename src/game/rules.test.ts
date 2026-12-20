@@ -97,18 +97,19 @@ beforeEach(() => {
 });
 
 describe('setup and rolls', () => {
-  it('creates a deterministic tiny Wave 1 with statted enemies and empty effect lists', () => {
+  it('creates a deterministic tiny Wave 1 with a Grunt, a Runner, and empty effect lists', () => {
     const state = createInitialState(2);
     expect(state.grid).toEqual(GRID_PRESETS.tiny);
     expect(state.core.pos).toEqual({ c: 1, r: 4 });
     expect(state.projectiles).toEqual([]);
     expect(state.hazards).toEqual([]);
     expect(state.enemies).toHaveLength(2);
+    expect(state.enemies.map((enemy) => enemy.kind).sort()).toEqual(['grunt', 'runner']);
     for (const enemy of state.enemies) {
-      expect(enemy.kind).toBe('grunt');
-      expect(enemy.hp).toBe(ENEMY_STATS.grunt.hp);
-      expect(enemy.maxHp).toBe(ENEMY_STATS.grunt.hp);
-      expect(enemy.attack).toBe(ENEMY_STATS.grunt.attack);
+      const stats = ENEMY_STATS[enemy.kind];
+      expect(enemy.hp).toBe(stats.hp);
+      expect(enemy.maxHp).toBe(stats.hp);
+      expect(enemy.attack).toBe(stats.attack);
     }
     expect(createInitialState(2)).toEqual(state);
   });

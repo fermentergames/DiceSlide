@@ -87,8 +87,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'tiny',
     expandAfterClear: false,
     isBoss: false,
-    counts: { grunt: 2 },
-    unlocked: ['grunt'],
+    counts: { runner: 1, grunt: 1 },
+    unlocked: ['grunt', 'runner'],
   },
   {
     grid: 'tiny',

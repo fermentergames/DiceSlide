@@ -9,9 +9,12 @@ describe('endless wave director', () => {
     expect(getWaveForRun(1234, 4)).toEqual(getWaveForRun(1234, 4));
   });
 
-  it('introduces at most one new enemy kind at a time and unlocks all sixteen by the end of the intro', () => {
-    const seen = new Set<string>();
-    for (let waveIndex = 0; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
+  it('opens with one Grunt and one Runner, then introduces at most one new enemy kind at a time', () => {
+    const first = getWaveForRun(2, 0);
+    expect(first.spawns.filter((spawn) => spawn.kind === 'grunt')).toHaveLength(1);
+    expect(first.spawns.filter((spawn) => spawn.kind === 'runner')).toHaveLength(1);
+    const seen = new Set<string>(first.spawns.map((spawn) => spawn.kind));
+    for (let waveIndex = 1; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
       const wave = getWaveForRun(2, waveIndex);
       const kinds = new Set(wave.spawns.map((spawn) => spawn.kind));
       const newKinds = [...kinds].filter((kind) => !seen.has(kind));
