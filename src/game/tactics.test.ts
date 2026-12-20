@@ -862,7 +862,7 @@ describe('catalysts', () => {
 });
 
 describe('new endless power, stride, and extra-action catalysts', () => {
-  it('uses 1 base power in endless and scales with Heavy Pips and Last Stand', () => {
+  it('uses 1 base power in endless and scales with level-threshold pips and Last Stand', () => {
     const matchup = (level: number, hp: number, catalysts: CatalystId[], extra: Partial<GameState> = {}) => {
       const state = makeState({
         dice: [makeDie(1, { c: 2, r: 2 }, level, hp)],
@@ -878,13 +878,51 @@ describe('new endless power, stride, and extra-action catalysts', () => {
       );
     };
 
+    expect(getTacticDef('reinforcedPips')).toMatchObject({
+      category: 'catalyst',
+      rarity: 'common',
+    });
+    expect(getTacticDef('titanPips')).toMatchObject({
+      category: 'catalyst',
+      rarity: 'common',
+    });
     expect(matchup(3, 3, [])).toBe(1);
     expect(matchup(3, 3, ['heavyPips'])).toBe(2);
     expect(matchup(2, 2, ['heavyPips'])).toBe(1);
+    expect(matchup(3, 3, ['reinforcedPips'])).toBe(1);
+    expect(matchup(4, 4, ['reinforcedPips'])).toBe(2);
+    expect(matchup(4, 4, ['titanPips'])).toBe(1);
+    expect(matchup(5, 5, ['titanPips'])).toBe(2);
+    expect(matchup(4, 4, ['heavyPips', 'reinforcedPips'])).toBe(3);
+    expect(matchup(5, 5, ['heavyPips', 'reinforcedPips', 'titanPips'])).toBe(4);
     expect(matchup(3, 1, ['lastStand'])).toBe(3);
     expect(matchup(3, 1, ['heavyPips', 'lastStand'])).toBe(4);
     expect(matchup(3, 3, [], { puzzleId: 'legacy', labMode: false })).toBe(3);
     expect(matchup(3, 3, [], { puzzleId: null, labMode: true })).toBe(3);
+  });
+
+  it('keeps level-threshold pips active across repeated attacks', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 5, 5)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 20, maxHp: 20, attack: 0, countdown: 99 }),
+      ],
+      catalysts: ['heavyPips', 'reinforcedPips', 'titanPips'],
+    });
+    const first = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(first.changed).toBe(true);
+    expect(first.state.enemies[0]?.hp).toBe(16);
+    const second = dispatchPlayerAction(first.state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(second.changed).toBe(true);
+    expect(second.state.enemies[0]?.hp).toBe(12);
   });
 
   it('grants stride to the jumper and hopped-over die from Leapfrog Step and Relay', () => {

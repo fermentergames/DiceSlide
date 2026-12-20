@@ -68,6 +68,8 @@ export type CatalystId =
   | 'keenEdge'
   | 'corePlating'
   | 'heavyPips'
+  | 'reinforcedPips'
+  | 'titanPips'
   | 'lastStand'
   | 'waveRunner'
   | 'recoveryStride'
@@ -145,6 +147,10 @@ export const TACTIC_TUNING = {
   coreSurgeExtraActions: 1,
   heavyPipsMinLevel: 3,
   heavyPipsPower: 1,
+  reinforcedPipsMinLevel: 4,
+  reinforcedPipsPower: 1,
+  titanPipsMinLevel: 5,
+  titanPipsPower: 1,
   lastStandMaxHp: 1,
   lastStandPower: 2,
   highGroundBonus: 2,
@@ -230,7 +236,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Leapfrog Vitality',
     icon: '💚',
     category: 'catalyst',
-    description: `On jump: heal the jumper and each hopped friendly die ${TACTIC_TUNING.leapfrogVitalityHeal} HP; Core jumps heal only the jumper.`,
+    description: `On jump: heal the jumper and hopped dice ${TACTIC_TUNING.leapfrogVitalityHeal} HP; Core jumps heal only the jumper.`,
   },
   {
     id: 'highGround',
@@ -244,7 +250,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Plunge',
     icon: '🗡️',
     category: 'catalyst',
-    description: `On attack from above: heal the attacker ${TACTIC_TUNING.plungeHeal} HP.`,
+    description: `On attack from above: heal ${TACTIC_TUNING.plungeHeal} HP.`,
   },
   {
     id: 'executionersChain',
@@ -258,7 +264,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Bloodied Fury',
     icon: '🔥',
     category: 'catalyst',
-    description: `On damage: +${TACTIC_TUNING.bloodiedFuryPower} power on the die's next attack.`,
+    description: `On damage taken: +${TACTIC_TUNING.bloodiedFuryPower} power on the die's next attack.`,
   },
   {
     id: 'mergePulse',
@@ -338,6 +344,20 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `Level ${TACTIC_TUNING.heavyPipsMinLevel}+ dice get +${TACTIC_TUNING.heavyPipsPower} power.`,
   },
   {
+    id: 'reinforcedPips',
+    name: 'Reinforced Pips',
+    icon: '⚙️',
+    category: 'catalyst',
+    description: `Level ${TACTIC_TUNING.reinforcedPipsMinLevel}+ dice get +${TACTIC_TUNING.reinforcedPipsPower} power.`,
+  },
+  {
+    id: 'titanPips',
+    name: 'Titan Pips',
+    icon: '💎',
+    category: 'catalyst',
+    description: `Level ${TACTIC_TUNING.titanPipsMinLevel}+ dice get +${TACTIC_TUNING.titanPipsPower} power.`,
+  },
+  {
     id: 'lastStand',
     name: 'Last Stand',
     icon: '💀',
@@ -370,7 +390,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Recovery Stride',
     icon: '👟',
     category: 'catalyst',
-    description: `On damage: gain ${TACTIC_TUNING.recoveryStrideCharges} Stride charge.`,
+    description: `On damage taken: gain ${TACTIC_TUNING.recoveryStrideCharges} Stride charge.`,
   },
   {
     id: 'headStart',
@@ -510,7 +530,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Field Mending',
     icon: '🩹',
     category: 'command',
-    description: 'Heal all dice to full HP.',
+    description: 'Heal all dice to full.',
   },
   {
     id: 'staggeringBlow',
@@ -524,7 +544,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Leeching Strike',
     icon: '🩸',
     category: 'command',
-    description: `Each die's next attack heals the attacker ${TACTIC_TUNING.leechingStrikeHeal} HP once if it deals damage.`,
+    description: `Live dice heal ${TACTIC_TUNING.leechingStrikeHeal} on next attack.`,
   },
   {
     id: 'backstab',
@@ -661,6 +681,8 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   keenEdge: 'common',
   corePlating: 'epic',
   heavyPips: 'rare',
+  reinforcedPips: 'common',
+  titanPips: 'common',
   lastStand: 'rare',
   waveRunner: 'rare',
   recoveryStride: 'common',
@@ -1059,6 +1081,12 @@ export function getDieBasePower(state: GameState, die: PlayerDie): number {
   let power = BALANCE.endlessDieBaseDamage;
   if (hasCatalyst(state, 'heavyPips') && die.level >= TACTIC_TUNING.heavyPipsMinLevel) {
     power += TACTIC_TUNING.heavyPipsPower;
+  }
+  if (hasCatalyst(state, 'reinforcedPips') && die.level >= TACTIC_TUNING.reinforcedPipsMinLevel) {
+    power += TACTIC_TUNING.reinforcedPipsPower;
+  }
+  if (hasCatalyst(state, 'titanPips') && die.level >= TACTIC_TUNING.titanPipsMinLevel) {
+    power += TACTIC_TUNING.titanPipsPower;
   }
   if (hasCatalyst(state, 'lastStand') && die.hp <= TACTIC_TUNING.lastStandMaxHp) {
     power += TACTIC_TUNING.lastStandPower;

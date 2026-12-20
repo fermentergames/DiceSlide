@@ -13,7 +13,13 @@ import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
-import { isAdjacentToCore, isCornerPos, TACTIC_TUNING, type TacticId } from './tactics';
+import {
+  getTacticDef,
+  isAdjacentToCore,
+  isCornerPos,
+  TACTIC_TUNING,
+  type TacticId,
+} from './tactics';
 import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, PlayerDie, Pos } from './types';
 
 export type BotPolicy = 'bunker' | 'active';
@@ -507,6 +513,9 @@ function countDiceLost(event: GameEvent): number {
   }
 }
 
+/** Persistent catalysts generally outperform comparable one-shot picks. */
+const CATALYST_SELECTION_BONUS = 20;
+
 const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'corePlating',
   'placementGuard',
@@ -568,7 +577,9 @@ function chooseBotTactic(state: GameState, policy: BotPolicy): TacticId {
     let best = offers[0];
     let bestScore = Number.NEGATIVE_INFINITY;
     for (const id of offers) {
-      const score = activeTacticScore(state, id);
+      const score =
+        activeTacticScore(state, id) +
+        (getTacticDef(id).category === 'catalyst' ? CATALYST_SELECTION_BONUS : 0);
       if (score > bestScore) {
         bestScore = score;
         best = id;
@@ -593,6 +604,12 @@ function activeTacticScore(state: GameState, id: TacticId): number {
   const missingHp = state.dice.reduce((sum, die) => sum + (die.level - die.hp), 0);
   const fullDice = state.dice.filter((die) => die.hp === die.level).length;
   const highDice = state.dice.filter((die) => die.level >= 3).length;
+  const veteranDice = state.dice.filter(
+    (die) => die.level >= TACTIC_TUNING.reinforcedPipsMinLevel,
+  ).length;
+  const eliteDice = state.dice.filter(
+    (die) => die.level >= TACTIC_TUNING.titanPipsMinLevel,
+  ).length;
   const lowDice = state.dice.filter((die) => die.level <= 2).length;
   const promotableDice = state.dice.filter(
     (die) => die.level < TACTIC_TUNING.fieldPromotionMaxLevel,
@@ -699,6 +716,10 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 42;
     case 'heavyPips':
       return highDice > 0 ? 96 + highDice * 10 : 55;
+    case 'reinforcedPips':
+      return veteranDice > 0 ? 90 + veteranDice * 10 : 52;
+    case 'titanPips':
+      return eliteDice > 0 ? 84 + eliteDice * 12 : 46;
     case 'lastStand':
       return 54 + diceCount * 2;
     case 'waveRunner':
