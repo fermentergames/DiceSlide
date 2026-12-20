@@ -60,6 +60,17 @@ export const TACTIC_BUFF_ICON: Partial<Record<TacticId, BuffIconKey>> = {
   backstab: 'backstab',
   leechingStrike: 'leech',
   staggeringBlow: 'stagger',
+  sidestepGuard: 'block',
+  mergeWard: 'ward',
+  cornerPocket: 'powerNext',
+  killersStride: 'stride',
+  intimidatingKill: 'stagger',
+  coreSentinel: 'block',
+  brawler: 'powerNext',
+  toeToToe: 'block',
+  pressForward: 'stride',
+  holdTheLine: 'block',
+  lastPush: 'powerNext',
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

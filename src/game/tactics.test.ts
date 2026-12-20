@@ -9,10 +9,15 @@ import {
   applyTactic,
   emptyDieBuffs,
   getDieAbilities,
+  getDieBasePower,
   getNextTurnPower,
+  getTacticDef,
   getTacticOffers,
   hasCatalyst,
+  isTacticAvailable,
   TACTIC_DEFS,
+  TACTIC_RARITY_LABELS,
+  TACTIC_RARITY_WEIGHTS,
   TACTIC_TUNING,
   type CatalystId,
   type DieBuffs,
@@ -86,21 +91,67 @@ beforeEach(() => {
 });
 
 describe('tactic offers', () => {
-  it('rolls three deterministic offers from the mixed pool', () => {
+  it('rolls three deterministic, unique offers from the mixed pool', () => {
     const state = makeState({ seed: 77 });
     const first = getTacticOffers(state);
     expect(first).toHaveLength(TACTIC_TUNING.offerCount);
+    expect(new Set(first).size).toBe(first.length);
     expect(getTacticOffers(state)).toEqual(first);
     for (const id of first) {
       expect(TACTIC_DEFS.some((def) => def.id === id)).toBe(true);
     }
   });
 
-  it('excludes owned catalysts while repeatable tactics keep the pool alive', () => {
+  it('guarantees catalyst and non-catalyst offers while both pools remain', () => {
+    for (let seed = 1; seed <= 20; seed += 1) {
+      for (let waveIndex = 0; waveIndex < 8; waveIndex += 1) {
+        const offers = getTacticOffers(makeState({ seed, waveIndex }));
+        expect(offers).toHaveLength(3);
+        expect(new Set(offers).size).toBe(3);
+        expect(offers.some((id) => getTacticDef(id).category === 'catalyst')).toBe(true);
+        expect(offers.some((id) => getTacticDef(id).category !== 'catalyst')).toBe(true);
+      }
+    }
+  });
+
+  it('excludes owned catalysts and fills all offers from repeatable tactics', () => {
     const state = makeState({ catalysts: allCatalystIds });
     const offers = getTacticOffers(state);
     expect(offers).toHaveLength(3);
+    expect(new Set(offers).size).toBe(3);
     expect(offers.every((id) => !allCatalystIds.includes(id as CatalystId))).toBe(true);
+  });
+
+  it('assigns complete, valid rarity metadata', () => {
+    expect(new Set(TACTIC_DEFS.map((def) => def.id)).size).toBe(TACTIC_DEFS.length);
+    for (const def of TACTIC_DEFS) {
+      expect(TACTIC_RARITY_LABELS[def.rarity]).toBeTruthy();
+      expect(TACTIC_RARITY_WEIGHTS[def.rarity]).toBeGreaterThan(0);
+    }
+  });
+
+  it('offers Rack Tune only while a ready rack die below 3 exists', () => {
+    const rackTune = TACTIC_DEFS.find((def) => def.id === 'rackTune');
+    if (!rackTune) {
+      throw new Error('Expected Rack Tune definition');
+    }
+    const upgradeable = makeState({
+      rack: [
+        { die: 2, fillTurns: 0 },
+        { die: 3, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    expect(isTacticAvailable(upgradeable, rackTune)).toBe(true);
+
+    const maxed = makeState({
+      rack: [
+        { die: 3, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    expect(isTacticAvailable(maxed, rackTune)).toBe(false);
   });
 
   it('filters unusable field cards from offers', () => {
@@ -119,6 +170,7 @@ describe('tactic offers', () => {
       expect(offers).not.toContain('fieldMending');
       expect(offers).not.toContain('rackSurge');
       expect(offers).not.toContain('loadedDice');
+      expect(offers).not.toContain('rackTune');
     }
   });
 });
@@ -193,6 +245,31 @@ describe('commands and field cards', () => {
     applyTactic(state, 'fieldMending', []);
     expect(state.dice[0]?.hp).toBe(4);
     expect(state.dice[1]?.hp).toBe(2);
+  });
+
+  it('promotes all live dice below level 3 with Field Promotion', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 0, r: 3 }, 1, 1),
+        makeDie(2, { c: 1, r: 3 }, 2, 1, { powerNext: 3 }),
+        makeDie(3, { c: 2, r: 3 }, 3, 3),
+        makeDie(4, { c: 3, r: 3 }, 4, 2),
+      ],
+      rack: [
+        { die: 1, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    applyTactic(state, 'fieldPromotion', []);
+    expect(state.dice.map((die) => ({ level: die.level, hp: die.hp }))).toEqual([
+      { level: 2, hp: 2 },
+      { level: 3, hp: 3 },
+      { level: 3, hp: 3 },
+      { level: 4, hp: 2 },
+    ]);
+    expect(state.dice[1]?.buffs.powerNext).toBe(3);
+    expect(state.rack[0]?.die).toBe(1);
   });
 
   it('grants level-gated movement and attack charges', () => {
@@ -827,5 +904,289 @@ describe('new endless power, stride, and extra-action catalysts', () => {
     const result = dispatch(state, { type: 'wait' });
     expect(result.state.core.hp).toBe(8);
     expect(result.state.extraActions).toBe(TACTIC_TUNING.coreSurgeExtraActions);
+  });
+});
+
+describe('rarity pool expansion', () => {
+  it('grants Merge Ward to the merged die', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 2, 2), makeDie(2, { c: 2, r: 4 }, 2, 2)],
+      catalysts: ['mergeWard'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    const merged = result.state.dice[0] as PlayerDie;
+    expect(merged).toMatchObject({ pos: { c: 2, r: 3 }, level: 3, hp: 3 });
+    expect(merged.buffs.wardNext).toBe(TACTIC_TUNING.mergeWardCharges);
+  });
+
+  it('grants Corner Pocket base power only to dice in grid corners', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 0 }, 3, 3), makeDie(2, { c: 2, r: 2 }, 3, 3)],
+      catalysts: ['cornerPocket'],
+    });
+    expect(getDieBasePower(state, state.dice[0] as PlayerDie)).toBe(
+      BALANCE.endlessDieBaseDamage + TACTIC_TUNING.cornerPocketPower,
+    );
+    expect(getDieBasePower(state, state.dice[1] as PlayerDie)).toBe(BALANCE.endlessDieBaseDamage);
+  });
+
+  it("grants Killer's Stride once per surviving attack that kills", () => {
+    const kill = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 3)],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, countdown: 2 })],
+      catalysts: ['killersStride'],
+    });
+    const killed = dispatchPlayerAction(kill, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(killed.state.dice[0]?.buffs.strideCharges).toBe(TACTIC_TUNING.killersStrideCharges);
+
+    const noKill = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 3)],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, countdown: 2 })],
+      catalysts: ['killersStride'],
+    });
+    const survived = dispatchPlayerAction(noKill, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(survived.state.dice[0]?.buffs.strideCharges).toBe(0);
+  });
+
+  it('staggers enemies adjacent to a killed enemy with Intimidating Kill', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 4, 4)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, countdown: 2 }),
+        makeEnemy('grunt', 2, { c: 3, r: 3 }, { hp: 10, maxHp: 10, countdown: 3 }),
+        makeEnemy('grunt', 3, { c: 0, r: 0 }, { hp: 10, maxHp: 10, countdown: 3 }),
+      ],
+      catalysts: ['intimidatingKill'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.countdown).toBe(
+      3 + TACTIC_TUNING.intimidatingKillStagger,
+    );
+    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.countdown).toBe(3);
+  });
+
+  it('grants Core Sentinel Block at wave start only to dice adjacent to the Core', () => {
+    const base = makeState();
+    const corePos = base.core.pos;
+    const state = makeState({
+      phase: 'reward',
+      pendingTacticOffers: ['coreWard'],
+      catalysts: ['coreSentinel'],
+      dice: [
+        makeDie(1, { c: corePos.c, r: corePos.r - 1 }, 3, 3),
+        makeDie(2, { c: 0, r: 0 }, 3, 3),
+      ],
+      waveIndex: 0,
+      seed: 1,
+    });
+    const result = dispatch(state, { type: 'chooseTactic', tacticId: 'coreWard' });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice.find((die) => die.id === 1)?.buffs.blockNext).toBe(
+      TACTIC_TUNING.coreSentinelBlock,
+    );
+    expect(result.state.dice.find((die) => die.id === 2)?.buffs.blockNext).toBe(0);
+  });
+
+  it('rewards in-path aggression only for surviving attacks inside the enemy path', () => {
+    const catalysts: CatalystId[] = [
+      'sidestepGuard',
+      'brawler',
+      'toeToToe',
+      'pressForward',
+      'intoTheBreach',
+    ];
+    const inside = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 6, 6)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 20,
+          maxHp: 20,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
+      ],
+      catalysts,
+    });
+    const insideResult = dispatchPlayerAction(inside, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 4 },
+    });
+    const insideDie = insideResult.state.dice[0] as PlayerDie;
+    expect(insideResult.changed).toBe(true);
+    expect(insideDie).toMatchObject({
+      hp: 4,
+      buffs: {
+        powerNext: TACTIC_TUNING.brawlerPower,
+        blockNext: TACTIC_TUNING.toeToToeBlock,
+        strideCharges: TACTIC_TUNING.pressForwardStrideCharges,
+      },
+    });
+    expect(insideResult.state.extraActions).toBe(TACTIC_TUNING.intoTheBreachExtraActions);
+
+    const outside = makeState({
+      dice: [makeDie(1, { c: 1, r: 4 }, 6, 6)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 20,
+          maxHp: 20,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
+      ],
+      catalysts,
+    });
+    const outsideResult = dispatchPlayerAction(outside, {
+      type: 'attackEnemy',
+      from: { c: 1, r: 4 },
+      to: { c: 2, r: 4 },
+    });
+    const outsideDie = outsideResult.state.dice[0] as PlayerDie;
+    expect(outsideResult.changed).toBe(true);
+    expect(outsideDie.buffs).toMatchObject({
+      powerNext: 0,
+      blockNext: TACTIC_TUNING.sidestepGuardBlock,
+      strideCharges: 0,
+    });
+    expect(outsideResult.state.extraActions).toBe(0);
+  });
+
+  it('does not grant in-path or kill-triggered rewards when the attacker dies', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 1, 1)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 1,
+          maxHp: 1,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
+      ],
+      catalysts: ['brawler', 'toeToToe', 'pressForward', 'intoTheBreach', 'killersStride'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 4 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toHaveLength(0);
+    expect(result.state.extraActions).toBe(0);
+  });
+
+  it('triggers in-path and Killer\'s Stride rewards once on a multi-kill Pierce attack', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 2 }, 3, 3, { pierceCharges: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 1, r: 2 }, {
+          hp: 1,
+          maxHp: 1,
+          attack: 0,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 0, r: 2 }] },
+        }),
+        makeEnemy('grunt', 2, { c: 3, r: 2 }, {
+          hp: 1,
+          maxHp: 1,
+          attack: 0,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 0, r: 2 }] },
+        }),
+      ],
+      catalysts: ['brawler', 'toeToToe', 'pressForward', 'intoTheBreach', 'killersStride'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 0, r: 2 },
+      to: { c: 3, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies).toHaveLength(0);
+    const die = result.state.dice[0] as PlayerDie;
+    expect(die.buffs.powerNext).toBe(TACTIC_TUNING.brawlerPower);
+    expect(die.buffs.blockNext).toBe(TACTIC_TUNING.toeToToeBlock);
+    expect(die.buffs.strideCharges).toBe(
+      TACTIC_TUNING.pressForwardStrideCharges + TACTIC_TUNING.killersStrideCharges,
+    );
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.intoTheBreachExtraActions);
+  });
+
+  it('applies Hold the Line and Last Push only to qualifying live dice', () => {
+    const base = makeState();
+    const corePos = base.core.pos;
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: corePos.c, r: corePos.r - 1 }, 4, 4),
+        makeDie(2, { c: 2, r: 1 }, 4, 1),
+        makeDie(3, { c: 3, r: 1 }, 4, 3),
+      ],
+    });
+    applyTactic(state, 'holdTheLine', []);
+    expect(state.dice.find((die) => die.id === 1)?.buffs).toMatchObject({
+      blockNext: TACTIC_TUNING.holdTheLineBlock,
+      wardNext: TACTIC_TUNING.holdTheLineWard,
+    });
+    expect(state.dice.find((die) => die.id === 2)?.buffs.blockNext).toBe(0);
+    expect(state.dice.find((die) => die.id === 3)?.buffs.wardNext).toBe(0);
+
+    applyTactic(state, 'lastPush', []);
+    expect(state.dice.find((die) => die.id === 2)?.buffs).toMatchObject({
+      powerNext: TACTIC_TUNING.lastPushPower,
+      blockNext: TACTIC_TUNING.lastPushBlock,
+    });
+    expect(state.dice.find((die) => die.id === 3)?.buffs.powerNext).toBe(0);
+    expect(state.dice.find((die) => die.id === 3)?.buffs.blockNext).toBe(0);
+  });
+
+  it('carries Tactical Reserve extra action into the next wave', () => {
+    const state = makeState({
+      phase: 'reward',
+      pendingTacticOffers: ['tacticalReserve'],
+      waveIndex: 0,
+      seed: 1,
+    });
+    const result = dispatch(state, { type: 'chooseTactic', tacticId: 'tacticalReserve' });
+    expect(result.changed).toBe(true);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.tacticalReserveExtraActions);
+  });
+
+  it('upgrades the leftmost ready rack die below 3 with Rack Tune', () => {
+    const state = makeState({
+      rack: [
+        { die: 3, fillTurns: 0 },
+        { die: 2, fillTurns: 0 },
+        { die: 1, fillTurns: 0 },
+      ],
+    });
+    const events: GameEvent[] = [];
+    applyTactic(state, 'rackTune', events);
+    expect(state.rack).toEqual([
+      { die: 3, fillTurns: 0 },
+      { die: 3, fillTurns: 0 },
+      { die: 1, fillTurns: 0 },
+    ]);
+    expect(events).toContainEqual({ type: 'rackSlotFilled', slot: 1, value: 3 });
   });
 });

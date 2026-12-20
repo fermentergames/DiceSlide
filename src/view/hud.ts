@@ -3,8 +3,10 @@ import { getRackAvailability } from '../game/supply';
 import {
   getTacticDef,
   TACTIC_CATEGORY_LABELS,
+  TACTIC_RARITY_LABELS,
   type CatalystId,
   type TacticId,
+  type TacticRarity,
 } from '../game/tactics';
 import { TIER_UNLOCKS } from '../game/upgrades';
 import type { GameState } from '../game/types';
@@ -102,6 +104,26 @@ function buildTacticDescription(description: string): DocumentFragment {
     fragment.append(document.createTextNode(segment.text));
   }
   return fragment;
+}
+
+const RARITY_PIP_COUNTS: Record<TacticRarity, number> = {
+  common: 1,
+  rare: 2,
+  epic: 3,
+};
+
+function createRarityPips(rarity: TacticRarity, accessible = false): HTMLSpanElement {
+  const pips = makeEl('span', 'tactic-rarity-pips');
+  if (accessible) {
+    pips.setAttribute('role', 'img');
+    pips.setAttribute('aria-label', `Rarity: ${TACTIC_RARITY_LABELS[rarity]}`);
+  } else {
+    pips.setAttribute('aria-hidden', 'true');
+  }
+  for (let index = 0; index < RARITY_PIP_COUNTS[rarity]; index += 1) {
+    pips.append(makeEl('span', 'tactic-rarity-pip'));
+  }
+  return pips;
 }
 
 function createPeekIcon(): SVGSVGElement {
@@ -405,22 +427,28 @@ export class Hud {
     const choices = makeEl('div', 'upgrade-choices tactic-choice-grid');
     for (const id of offers) {
       const def = getTacticDef(id);
-      const button = makeEl('button', `upgrade-choice tactic-choice category-${def.category}`);
+      const button = makeEl(
+        'button',
+        `upgrade-choice tactic-choice category-${def.category} rarity-${def.rarity}`,
+      );
       button.type = 'button';
       button.dataset.tactic = id;
+      button.dataset.rarity = def.rarity;
       const typeLabel = TACTIC_CATEGORY_LABELS[def.category];
-      button.setAttribute('aria-label', `${def.name} (${typeLabel}): ${def.description}`);
+      const rarityLabel = TACTIC_RARITY_LABELS[def.rarity];
+      button.setAttribute(
+        'aria-label',
+        `${def.name} (${rarityLabel} ${typeLabel}): ${def.description}`,
+      );
 
       const head = makeEl('span', 'upgrade-choice-head');
       const iconKey = TACTIC_BUFF_ICON[id];
       const icon = iconKey
         ? createBuffIcon(iconKey, 'upgrade-choice-icon is-svg')
         : makeEl('span', 'upgrade-choice-icon', def.icon);
-      head.append(
-        icon,
-        makeEl('span', 'upgrade-choice-name', def.name),
-        makeEl('span', 'tactic-type-label', typeLabel),
-      );
+      const meta = makeEl('span', 'tactic-meta-row');
+      meta.append(makeEl('span', 'tactic-type-label', typeLabel), createRarityPips(def.rarity));
+      head.append(icon, makeEl('span', 'upgrade-choice-name', def.name), meta);
 
       const description = makeEl('span', 'upgrade-choice-desc');
       description.append(buildTacticDescription(def.description));
@@ -457,7 +485,7 @@ export class Hud {
       title: `Wave ${waveNumber} Cleared!`,
       subtitle: 'Pick 1 upgrade',
       helpText:
-        'Catalysts are unique trigger rules that last for the run; commands and field cards are repeatable one-time effects.',
+        'Catalysts are unique trigger rules that last for the run; commands and field cards are repeatable one-time effects. Every draft includes at least one catalyst and one repeatable card while available; more pips mean rarer.',
       body: [choices],
       footer: [controls],
       actions: [],
@@ -567,7 +595,13 @@ export class Hud {
         ),
       );
     } else {
-      body.push(makeEl('p', undefined, 'Catalysts for this run. Commands and field cards are one-time effects.'));
+      body.push(
+        makeEl(
+          'p',
+          undefined,
+          'Catalysts for this run. Commands and field cards are one-time effects. More pips mean rarer.',
+        ),
+      );
       const list = makeEl('div', 'upgrade-list');
       for (const id of catalysts) {
         const def = getTacticDef(id);
@@ -577,6 +611,7 @@ export class Hud {
           makeEl('span', 'upgrade-list-icon', def.icon),
           makeEl('span', 'upgrade-list-name', def.name),
           makeEl('span', 'upgrade-list-category', TACTIC_CATEGORY_LABELS[def.category]),
+          createRarityPips(def.rarity, true),
         );
         item.append(head, makeEl('span', 'upgrade-list-desc', def.description));
         list.append(item);
@@ -674,7 +709,7 @@ export class Hud {
       ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death. Teleporters leap to a random free cell in the top two rows when damaged but still alive. Rhinos charge one cell straight per action until a wall stops them, then rest 1-2 turns and turn. New enemy spawns never overlap your dice and relocate above or beside them.'),
       ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Bombs explode after 3 turns in a radius-2 cross; their blast is shown with red diagonal danger stripes. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Terrain:', 'void tiles cannot be moved or placed on, but projectiles, shots, flame, pierce, and bomb blasts pass over them. Walls cannot be moved or placed on and also stop projectiles, shots, flame, pierce, and bomb blast arms.'),
-      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +6, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; commands and field cards are repeatable one-time effects. Extra actions from Head Start, Kill Chain, and Core Surge skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Stride, diagonal, and Pierce charges are spent only when that special move or attack is used. No automatic level-based unlocks apply in endless.'),
+      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +6, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; commands and field cards are repeatable one-time effects. Rarity pips run from one (Common) to three (Epic) with an Epic glow; each draft guarantees at least one catalyst and one non-catalyst while those pools remain, with rarity weighting. Catalysts can reward attacking outside an enemy\'s locked path (Backstab, Opportunist) or inside it (Brawler, Toe to Toe, Press Forward, Into the Breach). Extra actions from Head Start, Kill Chain, Core Surge, Tactical Reserve, and Into the Breach skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Stride, diagonal, and Pierce charges are spent only when that special move or attack is used. No automatic level-based unlocks apply in endless.'),
       ruleItem('Puzzle & lab tiers:', `puzzles and the lab keep fixed, cumulative level unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells through a clear path.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a spawn menu lets you pick any enemy then tap an empty cell to place it. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn.'),

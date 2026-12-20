@@ -70,6 +70,7 @@ import {
   getDieBasePower,
   getTacticOffers,
   hasCatalyst,
+  isAdjacentToCore,
   isEndless,
   TACTIC_TUNING,
   type TacticId,
@@ -301,6 +302,49 @@ function handleEnemyDeathEffects(state: GameState, enemy: Enemy, events: GameEve
   }
   for (const child of spawned) {
     child.intent = planEnemyIntent(state, child);
+  }
+}
+
+function applyIntimidatingKill(state: GameState, killedEnemies: readonly Enemy[]): void {
+  if (!hasCatalyst(state, 'intimidatingKill')) {
+    return;
+  }
+  for (const killed of killedEnemies) {
+    const adjacent = getAdjacent8Cells(state.grid, killed.pos);
+    for (const enemy of state.enemies) {
+      if (adjacent.some((cell) => isSamePos(cell, enemy.pos))) {
+        enemy.countdown += TACTIC_TUNING.intimidatingKillStagger;
+      }
+    }
+  }
+}
+
+function applyPostAttackCatalystRewards(
+  state: GameState,
+  die: PlayerDie,
+  anyOutside: boolean,
+  anyInside: boolean,
+  kills: number,
+): void {
+  if (hasCatalyst(state, 'sidestepGuard') && anyOutside) {
+    die.buffs.blockNext += TACTIC_TUNING.sidestepGuardBlock;
+  }
+  if (anyInside) {
+    if (hasCatalyst(state, 'brawler')) {
+      die.buffs.powerNext += TACTIC_TUNING.brawlerPower;
+    }
+    if (hasCatalyst(state, 'toeToToe')) {
+      die.buffs.blockNext += TACTIC_TUNING.toeToToeBlock;
+    }
+    if (hasCatalyst(state, 'pressForward')) {
+      die.buffs.strideCharges += TACTIC_TUNING.pressForwardStrideCharges;
+    }
+    if (hasCatalyst(state, 'intoTheBreach')) {
+      state.extraActions += TACTIC_TUNING.intoTheBreachExtraActions;
+    }
+  }
+  if (kills > 0 && hasCatalyst(state, 'killersStride')) {
+    die.buffs.strideCharges += TACTIC_TUNING.killersStrideCharges;
   }
 }
 
@@ -588,6 +632,13 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
     enemy.intent = planEnemyIntent(state, enemy);
   }
   if (isEndless(state)) {
+    if (hasCatalyst(state, 'coreSentinel')) {
+      for (const die of state.dice) {
+        if (isAdjacentToCore(state, die.pos)) {
+          die.buffs.blockNext += TACTIC_TUNING.coreSentinelBlock;
+        }
+      }
+    }
     if (hasCatalyst(state, 'waveRunner')) {
       for (const die of state.dice) {
         die.buffs.strideCharges += TACTIC_TUNING.waveRunnerStrideCharges;
@@ -699,6 +750,7 @@ function applyPlayerAttack(
     let anyDamage = false;
     let anyAbove = false;
     let anyOutside = false;
+    let anyInside = false;
 
     for (const target of preview.targets) {
       const enemy = state.enemies.find((candidate) => candidate.id === target.enemyId);
@@ -712,7 +764,9 @@ function applyPlayerAttack(
       if (isAbovePos(diePos, enemy.pos)) {
         anyAbove = true;
       }
-      if (!enemyIntentThreatensPos(enemy, diePos)) {
+      if (enemyIntentThreatensPos(enemy, diePos)) {
+        anyInside = true;
+      } else {
         anyOutside = true;
       }
       targets.push({
@@ -751,6 +805,7 @@ function applyPlayerAttack(
       die.pos = { ...preview.dieTo };
       dieTo = { ...preview.dieTo };
     }
+    applyIntimidatingKill(state, killedEnemies);
     for (const killed of killedEnemies) {
       handleEnemyDeathEffects(state, killed, events);
     }
@@ -786,6 +841,7 @@ function applyPlayerAttack(
       if (hasCatalyst(state, 'keenEdge') && dieWasFull) {
         die.buffs.powerNext += TACTIC_TUNING.keenEdgePower;
       }
+      applyPostAttackCatalystRewards(state, die, anyOutside, anyInside, killedEnemies.length);
     }
 
     const dieRemoved = die.hp <= 0;
@@ -822,7 +878,8 @@ function applyPlayerAttack(
   const enemyPos: Pos = { ...enemy.pos };
   const anyDamage = preview.enemyHpBefore > preview.enemyHpAfter;
   const anyAbove = isAbovePos(diePos, enemyPos);
-  const anyOutside = !enemyIntentThreatensPos(enemy, diePos);
+  const anyInside = enemyIntentThreatensPos(enemy, diePos);
+  const anyOutside = !anyInside;
   enemy.hp = preview.enemyHpAfter;
 
   if (preview.enemyRemoved) {
@@ -842,6 +899,7 @@ function applyPlayerAttack(
     die.pos = { ...enemyPos };
     dieTo = { ...enemyPos };
   }
+  applyIntimidatingKill(state, killedEnemies);
   for (const killed of killedEnemies) {
     handleEnemyDeathEffects(state, killed, events);
   }
@@ -873,6 +931,7 @@ function applyPlayerAttack(
     if (hasCatalyst(state, 'keenEdge') && dieWasFull) {
       die.buffs.powerNext += TACTIC_TUNING.keenEdgePower;
     }
+    applyPostAttackCatalystRewards(state, die, anyOutside, anyInside, killedEnemies.length);
   }
 
   const dieRemoved = die.hp <= 0;
@@ -2085,6 +2144,9 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
   next.dice = next.dice.filter((die) => die.id !== source.id);
   target.level = mergedLevel;
   target.hp = mergedLevel;
+  if (hasCatalyst(next, 'mergeWard')) {
+    target.buffs.wardNext += TACTIC_TUNING.mergeWardCharges;
+  }
 
   const events: GameEvent[] = [
     {

@@ -1399,6 +1399,14 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.tactic-meta-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: clamp(2px, 0.9vw, 5px);
+}
+
 .tactic-type-label {
   display: inline-block;
   margin-top: 1px;
@@ -1413,6 +1421,28 @@ button:focus-visible {
   text-transform: uppercase;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.tactic-rarity-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--tactic-label-ink, var(--ink));
+  flex: 0 0 auto;
+}
+
+.tactic-rarity-pip {
+  display: block;
+  width: clamp(3.5px, 0.9vw, 5px);
+  height: clamp(3.5px, 0.9vw, 5px);
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 0.5px rgba(255, 253, 248, 0.65);
+}
+
+.upgrade-list-head .tactic-rarity-pips {
+  margin-left: 2px;
 }
 
 .upgrade-choice.tactic-choice .upgrade-choice-desc {
@@ -1449,6 +1479,7 @@ button:focus-visible {
   --tactic-hover: #ffe8a2;
   --tactic-label-bg: #ffe39a;
   --tactic-label-ink: #7a5200;
+  --tactic-glow: rgba(255, 201, 74, 0.55);
 }
 
 .upgrade-choice.tactic-choice.category-command {
@@ -1456,6 +1487,7 @@ button:focus-visible {
   --tactic-hover: #ffcfc4;
   --tactic-label-bg: #ffc7ba;
   --tactic-label-ink: #8f2c20;
+  --tactic-glow: rgba(255, 127, 112, 0.48);
 }
 
 .upgrade-choice.tactic-choice.category-field {
@@ -1463,6 +1495,15 @@ button:focus-visible {
   --tactic-hover: #cbe1fa;
   --tactic-label-bg: #c2dcf8;
   --tactic-label-ink: #1e5799;
+  --tactic-glow: rgba(111, 188, 240, 0.52);
+}
+
+.upgrade-choice.tactic-choice.rarity-epic {
+  box-shadow: 0 0 12px 2px var(--tactic-glow), 0 3px 0 rgba(36, 50, 74, 0.18);
+}
+
+.upgrade-choice.tactic-choice.rarity-epic:active {
+  box-shadow: 0 0 12px 2px var(--tactic-glow), 0 1px 0 rgba(36, 50, 74, 0.18);
 }
 
 .modal-card.is-tactic-choice .modal-header,

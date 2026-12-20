@@ -49,7 +49,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 
 ### Endless tactics (pick-3)
 
-Clearing a wave in **endless** opens a pick-1 temporary tactic draft, displayed as three cards side by side on every screen size, including mobile. The modal shows `Wave N Cleared!` / `Pick 1 upgrade`; a `?` button toggles the catalyst-versus-repeatable explainer, and holding **Peek** reveals the board beneath the modal until released. Each card shows its icon, name, small type label, and description, tinted by type (catalyst, command, or field) and reusing the board's buff SVG icons for matching tactics and terms like power, Stride, Block, and Ward. The modal's Undo action is intentionally quiet, while the normal footer Undo stays prominent. Hazards and projectiles clear when the wave ends; choosing a tactic is not a turn, and then applies the card, handles arena expansion if needed, and spawns the next wave. Automatic level-based unlocks do **not** apply in endless. Every endless die deals 1 base damage before buffs; Heavy Pips gives level 3+ dice +1 power and Last Stand gives a die at 1 HP +2 power.
+Clearing a wave in **endless** opens a pick-1 temporary tactic draft, displayed as three cards side by side on every screen size, including mobile. The modal shows `Wave N Cleared!` / `Pick 1 upgrade`; a `?` button toggles the catalyst-versus-repeatable explainer, and holding **Peek** reveals the board beneath the modal until released. Each card shows its icon, name, small type label, rarity pips, and description, tinted by type (catalyst, command, or field) and reusing the board's buff SVG icons for matching tactics and terms like power, Stride, Block, and Ward. The modal's Undo action is intentionally quiet, while the normal footer Undo stays prominent. Hazards and projectiles clear when the wave ends; choosing a tactic is not a turn, and then applies the card, handles arena expansion if needed, and spawns the next wave. Automatic level-based unlocks do **not** apply in endless. Every endless die deals 1 base damage before buffs; Heavy Pips gives level 3+ dice +1 power and Last Stand gives a die at 1 HP +2 power.
 
 Cards mix three families:
 
@@ -57,9 +57,19 @@ Cards mix three families:
 - **Commands** are repeatable one-time buffs and movement/attack charges applied to dice currently on the field.
 - **Field cards** are repeatable non-dice utility such as rack or Core help.
 
-Temporary buffs stay on dice until consumed. Most triggered attack bonuses are **next-attack** buffs that persist until that die attacks; Merge Pulse's bonus applies only on the immediately following player turn, then expires. Block reduces the next damaging hit and Ward fully negates it; both are consumed by any enemy attack, projectile, or hazard. Move and attack charges are spent only when the special move/attack is used. Every endless die has **Leapfrog** by default (no charge needed), and a drag can pass a nearer equal die to merge with a farther equal die in the same line. Extra actions (Head Start at wave start, Kill Chain per player-initiated kill, Core Surge per damaging Core hit) skip the enemy phase for the next player action; kills from extra actions can chain. Stacking and merging are uncapped, and newly placed rack dice start with empty buffs. Commands are applied only to dice currently on the field.
+Every tactic has a rarity shown as 1–3 small pips: **Common** (60 weight), **Rare** (30), or **Epic** (10), with a subtle Epic glow. Offers are deterministic and guaranteed to include at least one catalyst and one non-catalyst (command or field) whenever those pools have cards, plus one rarity-weighted wildcard; the three slots are shuffled so the guarantee is not telegraphed. If one family is exhausted (for example, all catalysts are owned), offers fill from the other family. There is no one-Epic-per-offer cap.
 
-The ✦ button in the wave HUD lists owned catalysts, die tooltips list current temporary buffs and charges, and the board overlays compact inline SVG buff icons with numeric counts over dice. See [src/game/tactics.ts](./src/game/tactics.ts) for definitions and tuning.
+Temporary buffs stay on dice until consumed. Most triggered attack bonuses are **next-attack** buffs that persist until that die attacks; Merge Pulse's bonus applies only on the immediately following player turn, then expires. Block reduces the next damaging hit and Ward fully negates it; both are consumed by any enemy attack, projectile, or hazard. Move and attack charges are spent only when the special move/attack is used. Every endless die has **Leapfrog** by default (no charge needed), and a drag can pass a nearer equal die to merge with a farther equal die in the same line. Extra actions (Head Start at wave start, Kill Chain per player-initiated kill, Core Surge per damaging Core hit, Tactical Reserve, and Into the Breach) skip the enemy phase for the next player action; kills from extra actions can chain. Stacking and merging are uncapped, and newly placed rack dice start with empty buffs. Commands are applied only to dice currently on the field.
+
+The ✦ button in the wave HUD lists owned catalysts with rarity pips, die tooltips list current temporary buffs and charges, and the board overlays compact inline SVG buff icons with numeric counts over dice. See [src/game/tactics.ts](./src/game/tactics.ts) for definitions and tuning.
+
+#### Rarity tiers
+
+| Rarity | Catalysts | Commands | Field cards |
+| --- | --- | --- | --- |
+| **Common** | Leapfrog Momentum, Leapfrog Step, Leapfrog Relay, High Ground, Plunge, Bloodied Fury, Merge Pulse, Rampage, Placement Guard, Opportunist, Keen Edge, Recovery Stride, Corner Pocket, Brawler | Battle Cry, Bulwark, Staggering Blow, Leeching Strike, Backstab, Fresh Edge, Sharpened Pips, Rally, Wind Step, Long Reach | Rack Surge, Loaded Dice, Field Repair, Rack Tune |
+| **Rare** | Leapfrog Shockwave, Leapfrog Vitality, Executioner's Chain, Counterweight, Soul Harvest, Death Throes, Vengeance, Heavy Pips, Last Stand, Wave Runner, Core Surge, Core Stride, Corner Stride, Corner Cut, Sidestep Guard, Merge Ward, Killer's Stride, Core Sentinel, Toe to Toe, Press Forward | Aegis, Field Mending, Field Promotion, Piercing Tips, Hold the Line, Last Push | Core Ward, Tactical Reserve |
+| **Epic** | Core Plating, Head Start, Kill Chain, Intimidating Kill, Into the Breach | — | — |
 
 #### Catalysts
 
@@ -94,6 +104,16 @@ The ✦ button in the wave HUD lists owned catalysts, die tooltips list current 
 | **Core Stride** | Dice adjacent (8 cells) to the Core | While standing there, a die has a distance-5 Stride charge |
 | **Corner Stride** | Dice in grid corners | While standing in a corner, a die has a distance-5 Stride charge |
 | **Corner Cut** | Dice in grid corners | Can move one cell diagonally into a valid empty cell |
+| **Sidestep Guard** | Attack from outside the target enemy's locked attack path and survive | The attacker gains Block 1 on its next damaging hit |
+| **Merge Ward** | Two dice merge | The merged die gains Ward 1: fully negate its next damaging hit once |
+| **Corner Pocket** | Passive positional | Dice in grid corners get +1 power on attacks |
+| **Killer's Stride** | A player-initiated attack kills at least one enemy and the die survives | The attacker gains 1 Stride charge (once per attack) |
+| **Intimidating Kill** | A die's attack kills an enemy | Other enemies on the 8 adjacent cells gain +2 countdown |
+| **Core Sentinel** | Start of each wave | Live dice adjacent to the Core gain Block 2 on their next damaging hit |
+| **Brawler** | Attack inside the target enemy's locked attack path and survive | +2 power on the die's next attack |
+| **Toe to Toe** | Attack inside the target enemy's locked attack path and survive | Block 2 on the die's next damaging hit |
+| **Press Forward** | Attack inside the target enemy's locked attack path and survive | 1 Stride charge |
+| **Into the Breach** | Attack inside the target enemy's locked attack path and survive | You get 1 extra action (once per attack) |
 
 #### Commands
 
@@ -109,9 +129,12 @@ The ✦ button in the wave HUD lists owned catalysts, die tooltips list current 
 | **Fresh Edge** | Full-health live dice gain +5 power on their next attack |
 | **Sharpened Pips** | Live dice with power 3+ gain +5 power on their next attack |
 | **Rally** | Live dice with power 1–2 gain +5 power on their next attack |
+| **Field Promotion** | All live dice below level 3 gain 1 level and are repaired to full HP |
 | **Wind Step** | All live dice gain 1 Stride charge: move up to 3 cells in a straight line through a clear path |
 | **Long Reach** | All live dice gain 1 diagonal-attack charge; usable by dice with power 2+ |
 | **Piercing Tips** | All live dice gain 1 Pierce-attack charge; usable by dice with power 3+ |
+| **Hold the Line** | Live dice adjacent to the Core gain Block 3 and Ward 1 on their next damaging hit |
+| **Last Push** | Live dice with 1 HP left gain +4 power on their next attack and Block 2 on their next damaging hit |
 
 Every endless die already has **Leapfrog** by default and can jump over an adjacent die or the Core into the empty cell beyond (or onto a farther equal die to merge).
 
@@ -123,8 +146,10 @@ Every endless die already has **Leapfrog** by default and can jump over an adjac
 | **Loaded Dice** | Immediately fill the first empty rack slot with a 3 |
 | **Core Ward** | Core negates its next damaging hit once |
 | **Field Repair** | Heal the Core 4 HP; only offered while the Core is damaged |
+| **Tactical Reserve** | Gain 1 extra action; it carries into the next wave |
+| **Rack Tune** | Upgrade the first (leftmost) ready rack die below 3 to 3; only offered while one exists |
 
-Catalysts are excluded once owned. Field Repair, Rack Surge, Loaded Dice, and Field Mending are filtered when their utility has no valid target. Most damage bonuses apply to player-initiated attacks only, not enemy-initiated counterattacks; Heavy Pips and Last Stand modify the die's base power. "Above" means the attacker's row is strictly smaller than the target's; Backstab checks whether the pre-attack cell lies inside the target enemy's locked attack path. Positional Stride/Cut catalysts are evaluated dynamically from the die's current position and end when it leaves that spot. Old persistent upgrades were converted into catalysts and one-time tactics (Wind Step, Long Reach, Piercing Tips, Bulwark/Aegis, Backstab, Fresh Edge, Sharpened Pips, Rally, Rack Surge, Loaded Dice, Core Plating, and Field Repair), while Leapfrog became a default endless ability.
+Catalysts are excluded once owned. Field Repair, Rack Surge, Loaded Dice, Rack Tune, and Field Mending are filtered when their utility has no valid target. Most damage bonuses apply to player-initiated attacks only, not enemy-initiated counterattacks; Heavy Pips, Last Stand, and Corner Pocket modify the die's base power. "Above" means the attacker's row is strictly smaller than the target's; Backstab and Sidestep Guard check whether the pre-attack cell lies outside the target enemy's locked attack path, while Brawler, Toe to Toe, Press Forward, and Into the Breach reward attacking inside it and surviving. Positional Stride/Cut/Pocket catalysts are evaluated dynamically from the die's current position and end when it leaves that spot. Old persistent upgrades were converted into catalysts and one-time tactics (Wind Step, Long Reach, Piercing Tips, Bulwark/Aegis, Backstab, Fresh Edge, Sharpened Pips, Rally, Rack Surge, Loaded Dice, Core Plating, and Field Repair), while Leapfrog became a default endless ability.
 
 ### Puzzle & lab fixed tiers
 
@@ -225,7 +250,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts), [src/game/tacti
 | Endless tactic offers | 3 cards side by side per cleared wave, every wave |
 | Catalyst tuning | Momentum/Shockwave 6, Vitality 3, Step/Relay/Wave Runner/Recovery Stride 1 charge, Head Start 2 extra actions, Kill Chain/Core Surge 1 extra action, Heavy Pips level 3+ +1, Last Stand 1 HP +2, High Ground/Plunge 2, Executioner/Bloodied/Death Throes/Counterweight 3–4, Merge Pulse/Opportunist/Keen Edge/Vengeance 3, Soul Harvest 3, Placement Guard Block 2, Core Plating +1 max/3 heal; all triggered attack bonuses are next-attack except Merge Pulse's next-turn bonus |
 | Command tuning | Battle Cry 4, Bulwark Block 4, Aegis Ward 1, Staggering Blow +2 countdown, Leeching Strike 4 HP, Backstab/Fresh Edge/Sharpened Pips/Rally 5, Field Mending full heal |
-| Command/Field tuning | Default endless Leapfrog, Wind Step 3-cell stride, Long Reach power 2+, Piercing Tips power 3+, Field Repair 4 HP, Core Ward 1 negated hit, Corner Cut one-cell diagonal move |
+| Command/Field tuning | Default endless Leapfrog, Field Promotion cap level 3, Wind Step 3-cell stride, Long Reach power 2+, Piercing Tips power 3+, Field Repair 4 HP, Core Ward 1 negated hit, Corner Cut one-cell diagonal move |
 | Extra action tuning | One extra action skips the enemy phase (no countdown, enemy action, projectile, or hazard tick); Head Start grants 2 at wave start, Kill Chain grants 1 per player-initiated kill, Core Surge grants 1 per damaging Core hit |
 | Enemy additions | Teleporter (HP 3, attack 2, speed 2; teleports to top rows when damaged and alive), Rhino (HP 5, attack 3, speed 2; 1-cell straight charge, rests 1–2 turns on walls and turns) |
 | Puzzle / lab unlock thresholds | Jump 2, Diagonal 3, Pierce 4, Armor 1 at 6, Stride 8 |

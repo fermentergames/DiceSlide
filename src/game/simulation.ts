@@ -10,7 +10,7 @@ import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
-import { TACTIC_TUNING, type TacticId } from './tactics';
+import { isAdjacentToCore, isCornerPos, TACTIC_TUNING, type TacticId } from './tactics';
 import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, Pos } from './types';
 
 export type BotPolicy = 'bunker' | 'active';
@@ -470,35 +470,50 @@ function countDiceLost(event: GameEvent): number {
 const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'corePlating',
   'placementGuard',
+  'coreSentinel',
   'bloodiedFury',
+  'brawler',
   'counterweight',
+  'toeToToe',
   'highGround',
+  'cornerPocket',
   'keenEdge',
   'soulHarvest',
+  'intimidatingKill',
   'deathThroes',
   'vengeance',
   'rampage',
+  'killersStride',
   'executionersChain',
   'leapfrogMomentum',
   'leapfrogShockwave',
   'leapfrogVitality',
   'mergePulse',
+  'mergeWard',
   'plunge',
   'opportunist',
+  'sidestepGuard',
   'coreWard',
   'fieldRepair',
   'bulwark',
+  'holdTheLine',
   'aegis',
   'fieldMending',
+  'lastPush',
+  'fieldPromotion',
+  'tacticalReserve',
   'battleCry',
+  'intoTheBreach',
   'sharpenedPips',
   'rally',
   'leechingStrike',
   'windStep',
+  'pressForward',
   'longReach',
   'piercingTips',
   'rackSurge',
   'loadedDice',
+  'rackTune',
   'staggeringBlow',
   'backstab',
   'freshEdge',
@@ -539,7 +554,45 @@ function activeTacticScore(state: GameState, id: TacticId): number {
   const fullDice = state.dice.filter((die) => die.hp === die.level).length;
   const highDice = state.dice.filter((die) => die.level >= 3).length;
   const lowDice = state.dice.filter((die) => die.level <= 2).length;
+  const promotableDice = state.dice.filter(
+    (die) => die.level < TACTIC_TUNING.fieldPromotionMaxLevel,
+  ).length;
+  const cornerDice = state.dice.filter((die) => isCornerPos(state, die.pos)).length;
+  const coreGuardDice = state.dice.filter((die) => isAdjacentToCore(state, die.pos)).length;
+  const lastPushDice = state.dice.filter((die) => die.hp <= TACTIC_TUNING.lastPushMaxHp).length;
+  const readyLowRackDice = state.rack.some(
+    (slot) => slot.die !== null && slot.die < TACTIC_TUNING.rackTuneValue,
+  );
+  const enemyCount = state.enemies.length;
   switch (id) {
+    case 'sidestepGuard':
+      return 58 + diceCount * 4;
+    case 'mergeWard':
+      return 60 + diceCount * 2;
+    case 'cornerPocket':
+      return cornerDice > 0 ? 56 + cornerDice * 8 : 12;
+    case 'killersStride':
+      return 62 + diceCount * 4;
+    case 'intimidatingKill':
+      return enemyCount > 1 ? 66 + enemyCount * 4 : 20;
+    case 'coreSentinel':
+      return coreGuardDice > 0 ? 58 + coreGuardDice * 12 : 10;
+    case 'brawler':
+      return 60 + diceCount * 4;
+    case 'toeToToe':
+      return 54 + diceCount * 4;
+    case 'pressForward':
+      return 56 + diceCount * 3;
+    case 'intoTheBreach':
+      return 75 + diceCount * 4;
+    case 'holdTheLine':
+      return coreGuardDice > 0 ? 56 + coreGuardDice * 14 : 8;
+    case 'lastPush':
+      return lastPushDice > 0 ? 58 + lastPushDice * 16 : 8;
+    case 'tacticalReserve':
+      return 72 + diceCount * 2;
+    case 'rackTune':
+      return readyLowRackDice ? 48 + diceCount * 2 : 6;
     case 'aegis':
       return 64 + diceCount * 9 + missingCore * 4;
     case 'bulwark':
@@ -550,6 +603,8 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return highDice > 0 ? 50 + highDice * 10 : 12;
     case 'rally':
       return lowDice > 0 ? 48 + lowDice * 9 : 12;
+    case 'fieldPromotion':
+      return promotableDice > 0 ? 75 + promotableDice * 20 : 8;
     case 'freshEdge':
       return fullDice > 0 ? 44 + fullDice * 9 : 30;
     case 'backstab':
@@ -561,7 +616,7 @@ function activeTacticScore(state: GameState, id: TacticId): number {
     case 'fieldMending':
       return missingHp > 0 ? 50 + missingHp * 12 : 5;
     case 'corePlating':
-      return 100 + missingCore * 12;
+      return 120 + missingCore * 12;
     case 'fieldRepair':
       return 60 + missingCore * 14;
     case 'coreWard':
