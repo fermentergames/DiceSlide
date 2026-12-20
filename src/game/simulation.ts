@@ -1,8 +1,11 @@
 import { enemyIntentThreatensPos, previewPlayerAttack } from './combat';
 import {
   findDieAt,
+  findEnemyAt,
+  isBombHazardAt,
   isDeployCell,
   isSamePos,
+  isTerrainBlocked,
   manhattan,
   rayCellsUntilWall,
 } from './grid';
@@ -11,7 +14,7 @@ import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
 import { isAdjacentToCore, isCornerPos, TACTIC_TUNING, type TacticId } from './tactics';
-import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, Pos } from './types';
+import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, PlayerDie, Pos } from './types';
 
 export type BotPolicy = 'bunker' | 'active';
 
@@ -313,6 +316,40 @@ function cellThreatScore(state: GameState, pos: Pos): number {
   return score;
 }
 
+/** Active advances only score the landing cell, so skip Stride paths through unscored blockers. */
+function crossesNewStrideBlocker(
+  state: GameState,
+  die: PlayerDie,
+  target: Pos,
+): boolean {
+  const dc = target.c - die.pos.c;
+  const dr = target.r - die.pos.r;
+  const distance = Math.abs(dc) + Math.abs(dr);
+  if (distance <= 1) {
+    return false;
+  }
+  const stepC = Math.sign(dc);
+  const stepR = Math.sign(dr);
+  const mid = { c: die.pos.c + stepC, r: die.pos.r + stepR };
+  if (distance === 2 && (findDieAt(state.dice, mid) || isSamePos(mid, state.core.pos))) {
+    return false;
+  }
+  for (let step = 1; step < distance; step += 1) {
+    const cell = { c: die.pos.c + stepC * step, r: die.pos.r + stepR * step };
+    if (
+      isTerrainBlocked(state.terrain, cell) ||
+      isBombHazardAt(state, cell) ||
+      findDieAt(state.dice, cell) ||
+      findEnemyAt(state.enemies, cell) ||
+      isSamePos(cell, state.core.pos) ||
+      state.projectiles.some((projectile) => isSamePos(projectile.pos, cell))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function chooseAdvanceMove(state: GameState): GameAction | null {
   if (state.enemies.length === 0) {
     return null;
@@ -322,6 +359,9 @@ function chooseAdvanceMove(state: GameState): GameAction | null {
     const currentNearest = nearestEnemyDistance(state, die.pos);
     const currentThreat = cellThreatScore(state, die.pos);
     for (const target of getValidMoveTargets(state, die.pos)) {
+      if (crossesNewStrideBlocker(state, die, target)) {
+        continue;
+      }
       const nextNearest = nearestEnemyDistance(state, target);
       const nextThreat = cellThreatScore(state, target);
       const improvement = currentNearest - nextNearest;

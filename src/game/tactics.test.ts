@@ -582,6 +582,125 @@ describe('catalysts', () => {
     expect(jumper.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogMomentumPower);
   });
 
+  it('treats every friendly die crossed by Stride as hopped while jumper rewards trigger once', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 0, r: 2 }, 5, 1, { strideCharges: 1 }),
+        makeDie(2, { c: 1, r: 2 }, 3, 1),
+        makeDie(3, { c: 2, r: 2 }, 3, 1),
+      ],
+      catalysts: [
+        'leapfrogMomentum',
+        'leapfrogShockwave',
+        'leapfrogVitality',
+        'leapfrogStep',
+        'leapfrogRelay',
+      ],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 0, r: 2 },
+      to: { c: 3, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    const mover = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    const firstHopped = result.state.dice.find((die) => die.id === 2) as PlayerDie;
+    const secondHopped = result.state.dice.find((die) => die.id === 3) as PlayerDie;
+    expect(mover.pos).toEqual({ c: 3, r: 2 });
+    expect(mover.hp).toBe(4);
+    expect(mover.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogMomentumPower);
+    expect(mover.buffs.strideCharges).toBe(1);
+    for (const hopped of [firstHopped, secondHopped]) {
+      expect(hopped.hp).toBe(3);
+      expect(hopped.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogShockwavePower);
+      expect(hopped.buffs.strideCharges).toBe(TACTIC_TUNING.leapfrogStrideCharges);
+    }
+  });
+
+  it('treats Stride across the Core as Leapfrog and spends a pre-existing charge before Step', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 5 }, 5, 1, { strideCharges: 1 })],
+      catalysts: ['leapfrogMomentum', 'leapfrogVitality', 'leapfrogStep'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 0, r: 5 },
+      to: { c: 3, r: 5 },
+    });
+    expect(result.changed).toBe(true);
+    const mover = result.state.dice[0] as PlayerDie;
+    expect(mover.pos).toEqual({ c: 3, r: 5 });
+    expect(mover.hp).toBe(4);
+    expect(mover.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogMomentumPower);
+    expect(mover.buffs.strideCharges).toBe(TACTIC_TUNING.leapfrogStrideCharges);
+  });
+
+  it('does not trigger Leapfrog on a Stride that crosses only enemies and spends its charge', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 2 }, 3, 3, { strideCharges: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 20, maxHp: 20, countdown: 5 }),
+        makeEnemy('grunt', 2, { c: 2, r: 2 }, { hp: 20, maxHp: 20, countdown: 5 }),
+      ],
+      catalysts: [
+        'leapfrogMomentum',
+        'leapfrogShockwave',
+        'leapfrogVitality',
+        'leapfrogStep',
+        'leapfrogRelay',
+      ],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 0, r: 2 },
+      to: { c: 3, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    const mover = result.state.dice[0] as PlayerDie;
+    expect(mover.pos).toEqual({ c: 3, r: 2 });
+    expect(mover.hp).toBe(3);
+    expect(mover.buffs.powerNext).toBe(0);
+    expect(mover.buffs.strideCharges).toBe(0);
+    expect(result.state.enemies).toHaveLength(2);
+  });
+
+  it('lets positional Stride trigger Leapfrog Step without the reward paying for the same move', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 0, r: 0 }, 3, 3),
+        makeDie(2, { c: 1, r: 0 }, 3, 3),
+      ],
+      catalysts: ['cornerStride', 'leapfrogStep'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 0, r: 0 },
+      to: { c: 3, r: 0 },
+    });
+    expect(result.changed).toBe(true);
+    const mover = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    expect(mover.pos).toEqual({ c: 3, r: 0 });
+    expect(mover.buffs.strideCharges).toBe(TACTIC_TUNING.leapfrogStrideCharges);
+  });
+
+  it('keeps the default 2-cell Leapfrog free when a Stride charge is held', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 2 }, 3, 3, { strideCharges: 1 }),
+        makeDie(2, { c: 2, r: 3 }, 3, 3),
+      ],
+      catalysts: ['leapfrogStep'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 4 },
+    });
+    expect(result.changed).toBe(true);
+    const mover = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    expect(mover.buffs.strideCharges).toBe(1 + TACTIC_TUNING.leapfrogStrideCharges);
+  });
+
   it('triggers High Ground on attacks from a smaller row and Plunge heals after surviving', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 4, 2)],

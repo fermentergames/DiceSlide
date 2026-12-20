@@ -8,7 +8,7 @@ import {
 } from './combat';
 import { expandArena, getBombBlastCells, getCorePos, isDeployCell } from './grid';
 import { findMergeTargetsInDirection, getValidMergeTargets } from './merging';
-import { canMoveDie, findMoveTargetInDirection } from './movement';
+import { canMoveDie, findMoveTargetInDirection, getValidMoveTargets } from './movement';
 import { planEnemyIntent } from './pathing';
 import {
   createInitialState,
@@ -449,6 +449,113 @@ describe('merging and movement tiers', () => {
     });
     expect(moved.changed).toBe(true);
     expect(moved.state.dice[0]?.pos).toEqual({ c: 3, r: 5 });
+  });
+
+  it('lets Stride cross anything except walls and still requires a free landing cell', () => {
+    const overThings = makeState(
+      {
+        dice: [
+          makeDie(1, { c: 0, r: 0 }, 3, 3),
+          makeDie(2, { c: 0, r: 1 }, 3, 3),
+        ],
+        enemies: [makeEnemy('grunt', 1, { c: 0, r: 2 }, { countdown: 5 })],
+        hazards: [
+          {
+            id: 30,
+            kind: 'bomb',
+            pos: { c: 0, r: 3 },
+            turnsLeft: 3,
+            damage: BALANCE.bombDamage,
+            createdAtAction: 0,
+          },
+        ],
+        projectiles: [
+          { id: 31, pos: { c: 0, r: 4 }, dir: { c: 0, r: 1 }, damage: 2, speed: 1 },
+        ],
+        terrain: [{ pos: { c: 0, r: 3 }, kind: 'void' }],
+        catalysts: ['cornerStride'],
+      },
+      'large',
+    );
+    expect(canMoveDie(overThings, { c: 0, r: 0 }, { c: 0, r: 5 })).toBe(true);
+    expect(getValidMoveTargets(overThings, { c: 0, r: 0 })).toContainEqual({ c: 0, r: 5 });
+    expect(canMoveDie(overThings, { c: 0, r: 0 }, { c: 0, r: 0 })).toBe(false);
+    for (const blockedLanding of [
+      { c: 0, r: 1 },
+      { c: 0, r: 2 },
+      { c: 0, r: 3 },
+      { c: 0, r: 4 },
+    ]) {
+      expect(canMoveDie(overThings, { c: 0, r: 0 }, blockedLanding)).toBe(false);
+    }
+
+    const walled = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 0 }, 3, 3)],
+        terrain: [{ pos: { c: 0, r: 3 }, kind: 'wall' }],
+        catalysts: ['cornerStride'],
+      },
+      'large',
+    );
+    expect(canMoveDie(walled, { c: 0, r: 0 }, { c: 0, r: 5 })).toBe(false);
+
+    const voidLanding = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 0 }, 3, 3)],
+        terrain: [{ pos: { c: 0, r: 5 }, kind: 'void' }],
+        catalysts: ['cornerStride'],
+      },
+      'large',
+    );
+    expect(canMoveDie(voidLanding, { c: 0, r: 0 }, { c: 0, r: 5 })).toBe(false);
+
+    const noStride = makeState({
+      dice: [makeDie(1, { c: 0, r: 2 }, 3, 3)],
+      enemies: [makeEnemy('grunt', 1, { c: 1, r: 2 }, { countdown: 5 })],
+      core: { pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+    });
+    expect(canMoveDie(noStride, { c: 0, r: 2 }, { c: 2, r: 2 })).toBe(false);
+  });
+
+  it('supports temporary 3-cell and positional 5-cell Stride, but rejects farther moves', () => {
+    const temporary = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 0 }, 3, 3, { strideCharges: 1 })],
+        core: { pos: { c: 3, r: 7 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      },
+      'large',
+    );
+    expect(canMoveDie(temporary, { c: 0, r: 0 }, { c: 0, r: 3 })).toBe(true);
+    expect(canMoveDie(temporary, { c: 0, r: 0 }, { c: 0, r: 4 })).toBe(false);
+
+    const corner = makeState(
+      {
+        dice: [makeDie(1, { c: 0, r: 0 }, 3, 3)],
+        catalysts: ['cornerStride'],
+      },
+      'large',
+    );
+    expect(canMoveDie(corner, { c: 0, r: 0 }, { c: 0, r: 5 })).toBe(true);
+    expect(canMoveDie(corner, { c: 0, r: 0 }, { c: 0, r: 6 })).toBe(false);
+
+    const core = makeState(
+      {
+        dice: [makeDie(1, { c: 3, r: 6 }, 3, 3)],
+        catalysts: ['coreStride'],
+      },
+      'large',
+    );
+    expect(canMoveDie(core, { c: 3, r: 6 }, { c: 3, r: 1 })).toBe(true);
+    expect(canMoveDie(core, { c: 3, r: 6 }, { c: 3, r: 0 })).toBe(false);
+  });
+
+  it('lets legacy Stride cross enemies as well', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 2 }, 8, 8)],
+      enemies: [makeEnemy('grunt', 1, { c: 1, r: 2 }, { countdown: 5 })],
+      puzzleId: 'stride-test',
+    });
+    expect(canMoveDie(state, { c: 0, r: 2 }, { c: 2, r: 2 })).toBe(true);
   });
 
   it('offers farther equal dice as merge targets so a drag can leapfrog the middle die', () => {

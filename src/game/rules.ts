@@ -2183,11 +2183,29 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
   const straight = dc === 0 || dr === 0;
   const stepC = Math.sign(dc);
   const stepR = Math.sign(dr);
-  const mid = { c: fromPos.c + stepC, r: fromPos.r + stepR };
-  const jumpedOverDie =
-    straight && distance === 2 ? findDieAt(next.dice, mid) : undefined;
-  const jumpedOverCore = straight && distance === 2 && isSamePos(mid, next.core.pos);
-  const usedJump = Boolean(jumpedOverDie) || jumpedOverCore;
+  const hoppedDice: PlayerDie[] = [];
+  let hoppedCore = false;
+  if (straight && distance >= 2) {
+    for (let step = 1; step < distance; step += 1) {
+      const cell = { c: fromPos.c + stepC * step, r: fromPos.r + stepR * step };
+      const hopped = findDieAt(next.dice, cell);
+      if (hopped) {
+        hoppedDice.push(hopped);
+      }
+      if (isSamePos(cell, next.core.pos)) {
+        hoppedCore = true;
+      }
+    }
+  }
+  const isLeapfrog = straight && distance >= 2 && (hoppedDice.length > 0 || hoppedCore);
+  const firstStep = { c: fromPos.c + stepC, r: fromPos.r + stepR };
+  const defaultLeapfrog =
+    straight &&
+    distance === 2 &&
+    (hoppedDice.length > 0 || hoppedCore) &&
+    !isTerrainBlocked(next.terrain, firstStep) &&
+    !isBombHazardAt(next, firstStep);
+  const hadStrideCharge = die.buffs.strideCharges > 0;
   die.pos = { ...to };
 
   const events: GameEvent[] = [
@@ -2202,28 +2220,31 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
   ];
   finishPlayerAction(next, events);
   if (next.puzzleId === null && !next.labMode) {
-    if (usedJump) {
+    if (straight && distance >= 2 && !defaultLeapfrog && hadStrideCharge) {
+      die.buffs.strideCharges = Math.max(0, die.buffs.strideCharges - 1);
+    }
+    if (isLeapfrog) {
       if (hasCatalyst(next, 'leapfrogMomentum')) {
         die.buffs.powerNext += TACTIC_TUNING.leapfrogMomentumPower;
       }
-      if (jumpedOverDie && hasCatalyst(next, 'leapfrogShockwave')) {
-        jumpedOverDie.buffs.powerNext += TACTIC_TUNING.leapfrogShockwavePower;
+      if (hoppedDice.length > 0 && hasCatalyst(next, 'leapfrogShockwave')) {
+        for (const hopped of hoppedDice) {
+          hopped.buffs.powerNext += TACTIC_TUNING.leapfrogShockwavePower;
+        }
       }
       if (hasCatalyst(next, 'leapfrogVitality')) {
         healDie(next, die, TACTIC_TUNING.leapfrogVitalityHeal, events);
-        if (jumpedOverDie) {
-          healDie(next, jumpedOverDie, TACTIC_TUNING.leapfrogVitalityHeal, events);
+        for (const hopped of hoppedDice) {
+          healDie(next, hopped, TACTIC_TUNING.leapfrogVitalityHeal, events);
         }
       }
       if (hasCatalyst(next, 'leapfrogStep')) {
         die.buffs.strideCharges += TACTIC_TUNING.leapfrogStrideCharges;
       }
-      if (jumpedOverDie && hasCatalyst(next, 'leapfrogRelay')) {
-        jumpedOverDie.buffs.strideCharges += TACTIC_TUNING.leapfrogStrideCharges;
-      }
-    } else if (straight && distance >= 2) {
-      if (die.buffs.strideCharges > 0) {
-        die.buffs.strideCharges = Math.max(0, die.buffs.strideCharges - 1);
+      if (hoppedDice.length > 0 && hasCatalyst(next, 'leapfrogRelay')) {
+        for (const hopped of hoppedDice) {
+          hopped.buffs.strideCharges += TACTIC_TUNING.leapfrogStrideCharges;
+        }
       }
     }
   }

@@ -29,7 +29,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 ## How to play
 
 - **Dice rack:** Each run starts with two ready dice and one empty slot. Three rack slots fill with dice (levels 1–3) over time. Each completed action advances the empty slot closest to completion one step toward its 3-turn fill (leftmost on ties), so existing progress is preserved. Empty slots show only their fill progress — never the future die value. When a slot is ready, **drag its die onto a highlighted mint cell** to place it at full HP, or tap the slot and then tap a mint cell. The dragged die lifts from the rack and follows the pointer; the hovered cell is highlighted before release. Placing completes your turn and empties that slot, which restarts filling. You cannot place on dice, enemies, hazards, or projectiles.
-- **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination rises by 1 level and repairs to full HP, so two wounded 2s make a healthy 3, and two 3s make a 4). A **short drag** moves one cell into an empty cell or attacks an adjacent enemy, even when an equal die is further along that row or column; drag **beyond the die's movement reach** in a direction to merge with an equal die that way (or swipe directly into a blocked/equal cell when no move or attack is possible). When several equal dice line up in one direction, dragging to the nearer or farther die chooses which one you merge into; in endless every die can leapfrog an adjacent die or the Core by default, so you can drag past a nearer equal die to merge with a farther one. Diagonal drags target diagonal strikes, never row/column merges. A **Wind Step** stride charge allows moving up to three cells through a clear path; **Core Stride** and **Corner Stride** grant distance-5 stride while a die stands next to the Core or in a grid corner, and **Corner Cut** lets corner dice move one cell diagonally. **Long Reach**/**Piercing Tips** supply diagonal/pierce charges; in endless these charges come from drafted commands, while puzzles and the lab keep fixed level tiers. Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. Dragging past an equal-level die all the way to the landing cell beyond selects the jump; a short drag into the equal die still merges.
+- **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination rises by 1 level and repairs to full HP, so two wounded 2s make a healthy 3, and two 3s make a 4). A **short drag** moves one cell into an empty cell or attacks an adjacent enemy, even when an equal die is further along that row or column; drag **beyond the die's movement reach** in a direction to merge with an equal die that way (or swipe directly into a blocked/equal cell when no move or attack is possible). When several equal dice line up in one direction, dragging to the nearer or farther die chooses which one you merge into; in endless every die can leapfrog an adjacent die or the Core by default, so you can drag past a nearer equal die to merge with a farther one. Diagonal drags target diagonal strikes, never row/column merges. A Stride move travels in a straight line up to its distance with a free landing cell; only walls block its path, so enemies, dice, the Core, void, bombs, and projectiles can be crossed. Crossing friendly dice or the Core triggers Leapfrog, and every crossed friendly die counts as hopped; crossing enemies does not. The free 2-cell default Leapfrog handles hops over a die or the Core; every other multi-cell Stride move spends a pre-existing Stride charge, and Step's newly granted charge cannot pay for the same move. A **Wind Step** charge grants 3-cell Stride; **Core Stride** and **Corner Stride** grant Stride 5 while a die stands next to the Core or in a grid corner, and **Corner Cut** lets corner dice move one cell diagonally. **Long Reach**/**Piercing Tips** supply diagonal/pierce charges; in endless these charges come from drafted commands, while puzzles and the lab keep fixed level tiers. Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. Dragging past an equal-level die all the way to the landing cell beyond selects the jump; a short drag into the equal die still merges.
 - **Tap to target:** Tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range. Merge targets are outlined in sunny yellow, move targets in sky blue, safe attacks in mint, and attacks that will take return damage in coral. Tap the selected die again to deselect it.
 - **Inspect:** Tap any enemy or die for a concise tooltip — enemy stats/gimmick, or a die's temporary buffs, Block/Ward, attack buffs, and move/attack charges (fixed unlocks in puzzles and the lab). Only one tooltip stays open at a time. Inline SVG buff icons with numeric counts are also overlaid directly on board dice; the ✦ button in the wave HUD lists the run's catalysts.
 - **Attack timing:** A player attack deals your die's base power plus attack buffs (no +1 initiative bonus). In endless the base is 1; Heavy Pips gives level 3+ dice +1 base power, Last Stand gives a 1-HP die +2 power, and temporary buffs/catalysts add more. In puzzles and the lab the base is the die's level. If the target enemy's countdown is 2+, the **safe window** applies and it deals no return damage. If its countdown is 1 (pulsing), it only counterattacks when your die stands inside its locked attack path, diagonal target, or firing lane; attacking from outside that direction lets you sidestep its attack and strike safely. A due enemy that survives still acts in the enemy phase. Enemy-initiated attacks have no safe window.
@@ -59,7 +59,7 @@ Cards mix three families:
 
 Every tactic has a rarity shown as 1–3 small pips: **Common** (60 weight), **Rare** (30), or **Epic** (10), with a subtle Epic glow. Offers are deterministic and guaranteed to include at least one catalyst and one non-catalyst (command or field) whenever those pools have cards, plus one rarity-weighted wildcard; the three slots are shuffled so the guarantee is not telegraphed. If one family is exhausted (for example, all catalysts are owned), offers fill from the other family. There is no one-Epic-per-offer cap.
 
-Temporary buffs stay on dice until consumed. Most triggered attack bonuses are **next-attack** buffs that persist until that die attacks; Merge Pulse's bonus applies only on the immediately following player turn, then expires. Block reduces the next damaging hit and Ward fully negates it; both are consumed by any enemy attack, projectile, or hazard. Move and attack charges are spent only when the special move/attack is used. Every endless die has **Leapfrog** by default (no charge needed), and a drag can pass a nearer equal die to merge with a farther equal die in the same line. Extra actions (Head Start at wave start, Kill Chain per player-initiated kill, Core Surge per damaging Core hit, Tactical Reserve, and Into the Breach) skip the enemy phase for the next player action; kills from extra actions can chain. Stacking and merging are uncapped, and newly placed rack dice start with empty buffs. Commands are applied only to dice currently on the field.
+Temporary buffs stay on dice until consumed. Most triggered attack bonuses are **next-attack** buffs that persist until that die attacks; Merge Pulse's bonus applies only on the immediately following player turn, then expires. Block reduces the next damaging hit and Ward fully negates it; both are consumed by any enemy attack, projectile, or hazard. Stride moves along a straight line up to its distance and spends a pre-existing Stride charge except for the free 2-cell default Leapfrog. Only walls block Stride, the landing cell must be free, and crossing friendly dice or the Core triggers Leapfrog while crossing enemies does not; every crossed friendly die is hopped. Diagonal and Pierce charges are spent only when those attacks are used. Every endless die has **Leapfrog** by default (no charge needed), and a drag can pass a nearer equal die to merge with a farther equal die in the same line. Extra actions (Head Start at wave start, Kill Chain per player-initiated kill, Core Surge per damaging Core hit, Tactical Reserve, and Into the Breach) skip the enemy phase for the next player action; kills from extra actions can chain. Stacking and merging are uncapped, and newly placed rack dice start with empty buffs. Commands are applied only to dice currently on the field.
 
 The ✦ button in the wave HUD lists owned catalysts with rarity pips, die tooltips list current temporary buffs and charges, and the board overlays compact inline SVG buff icons with numeric counts over dice. See [src/game/tactics.ts](./src/game/tactics.ts) for definitions and tuning.
 
@@ -73,68 +73,68 @@ The ✦ button in the wave HUD lists owned catalysts with rarity pips, die toolt
 
 #### Catalysts
 
-| Catalyst | Trigger | Effect |
-| --- | --- | --- |
-| **Leapfrog Momentum** | A die jumps | Jumper gains +6 power on its next attack |
-| **Leapfrog Shockwave** | A die jumps over a friendly die | Hopped-over die gains +6 power on its next attack |
-| **Leapfrog Vitality** | A die jumps | Heal jumper 3 HP and hopped-over friendly die 3 HP; jumping over the Core heals only the jumper |
-| **Leapfrog Step** | A die jumps | Jumper gains 1 Stride charge |
-| **Leapfrog Relay** | A die jumps over a friendly die | Hopped-over die gains 1 Stride charge |
-| **High Ground** | Player-initiated attack against an enemy below the attacker (larger row index) | +2 damage per target |
-| **Plunge** | Attack an enemy from above | Heal the attacker 2 HP after the attack if it survives |
-| **Executioner's Chain** | Player-initiated attack kills an enemy | Killer gains +3 power on its next attack per kill |
-| **Bloodied Fury** | A die takes damage and survives | +4 power on its next attack |
-| **Merge Pulse** | Two dice merge | Merged die gains +3 power on its next-turn attack |
-| **Rampage** | Player-initiated attack survives | +3 power on its next attack |
-| **Counterweight** | A die's Block or Ward absorbs a hit | +4 power on its next attack |
-| **Soul Harvest** | Any enemy dies | Dice on the 8 adjacent cells gain +3 power on their next attack |
-| **Death Throes** | Any friendly die dies | Dice on the 8 adjacent cells gain +4 power on their next attack |
-| **Vengeance** | Any friendly die dies | All remaining dice gain +3 power on their next attack |
-| **Placement Guard** | A die is placed from the rack | Block 2 on its next damaging hit |
-| **Opportunist** | Attack from outside the target enemy's locked attack path | +3 power on the die's next attack |
-| **Keen Edge** | A die at full HP attacks | +3 power on its next attack |
-| **Core Plating** | Wave cleared | Core max HP +1 and heals 3 HP |
-| **Heavy Pips** | Passive | Dice of level 3+ get +1 power |
-| **Last Stand** | Passive | While at 1 HP, a die gets +2 power on attacks |
-| **Wave Runner** | Start of each wave | All live dice gain 1 Stride charge |
-| **Recovery Stride** | A die takes damage and survives | That die gains 1 Stride charge |
-| **Head Start** | Start of each wave | You get 2 extra actions before enemies count down |
-| **Kill Chain** | A die's attack kills an enemy | You get 1 extra action per enemy killed |
-| **Core Surge** | The Core takes damage | You get 1 extra action per damaging hit |
-| **Core Stride** | Dice adjacent (8 cells) to the Core | While standing there, a die has a distance-5 Stride charge |
-| **Corner Stride** | Dice in grid corners | While standing in a corner, a die has a distance-5 Stride charge |
-| **Corner Cut** | Dice in grid corners | Can move one cell diagonally into a valid empty cell |
-| **Sidestep Guard** | Attack from outside the target enemy's locked attack path and survive | The attacker gains Block 1 on its next damaging hit |
-| **Merge Ward** | Two dice merge | The merged die gains Ward 1: fully negate its next damaging hit once |
-| **Corner Pocket** | Passive positional | Dice in grid corners get +1 power on attacks |
-| **Killer's Stride** | A player-initiated attack kills at least one enemy and the die survives | The attacker gains 1 Stride charge (once per attack) |
-| **Intimidating Kill** | A die's attack kills an enemy | Other enemies on the 8 adjacent cells gain +2 countdown |
-| **Core Sentinel** | Start of each wave | Live dice adjacent to the Core gain Block 2 on their next damaging hit |
-| **Brawler** | Attack inside the target enemy's locked attack path and survive | +2 power on the die's next attack |
-| **Toe to Toe** | Attack inside the target enemy's locked attack path and survive | Block 2 on the die's next damaging hit |
-| **Press Forward** | Attack inside the target enemy's locked attack path and survive | 1 Stride charge |
-| **Into the Breach** | Attack inside the target enemy's locked attack path and survive | You get 1 extra action (once per attack) |
+| Catalyst | Effect |
+| --- | --- |
+| **Leapfrog Momentum** | On jump: jumper gains +6 power on its next attack |
+| **Leapfrog Shockwave** | On jump over a friendly die: each hopped die gains +6 power on its next attack |
+| **Leapfrog Vitality** | On jump: heal the jumper and each hopped friendly die 3 HP; Core jumps heal only the jumper |
+| **Leapfrog Step** | On jump: jumper gains 1 Stride charge |
+| **Leapfrog Relay** | On jump over a friendly die: each hopped die gains 1 Stride charge |
+| **High Ground** | Attacks from above: +2 damage per target |
+| **Plunge** | On attack from above: heal the attacker 2 HP |
+| **Executioner's Chain** | On kill: killer gains +3 power on its next attack |
+| **Bloodied Fury** | On damage: +4 power on the die's next attack |
+| **Merge Pulse** | On merge: merged die gains +3 power on its next-turn attack |
+| **Rampage** | After attacking: +3 power on the die's next attack |
+| **Counterweight** | When Block or Ward absorbs a hit: +4 power on the die's next attack |
+| **Soul Harvest** | On enemy death: dice on the 8 adjacent cells gain +3 power on their next attack |
+| **Death Throes** | On friendly die death: dice on the 8 adjacent cells gain +4 power on their next attack |
+| **Vengeance** | On friendly die death: other dice gain +3 power on their next attack |
+| **Placement Guard** | On rack placement: Block 2 on the die's next hit |
+| **Opportunist** | Attack from outside the target's path: +3 power on the die's next attack |
+| **Keen Edge** | On attack at full HP: +3 power on the die's next attack |
+| **Core Plating** | On wave clear: Core max HP +1 and heals 3 HP |
+| **Heavy Pips** | Level 3+ dice get +1 power |
+| **Last Stand** | At 1 HP: +2 power on attacks |
+| **Wave Runner** | Wave start: all dice gain 1 Stride charge |
+| **Recovery Stride** | On damage: gain 1 Stride charge |
+| **Head Start** | Wave start: 2 extra actions before enemies count down |
+| **Kill Chain** | On kill: gain 1 extra action |
+| **Core Surge** | On Core damage: gain 1 extra action |
+| **Core Stride** | Dice adjacent to the Core have Stride 5 |
+| **Corner Stride** | Corner dice have Stride 5 |
+| **Corner Cut** | Corner dice can move 1 cell diagonally |
+| **Sidestep Guard** | Attack from outside the target's path: Block 1 on the die's next hit |
+| **Merge Ward** | On merge: merged die gains Ward 1 |
+| **Corner Pocket** | Corner dice get +1 power on attacks |
+| **Killer's Stride** | On kill: killer gains 1 Stride charge (once per attack) |
+| **Intimidating Kill** | On kill: enemies on the 8 adjacent cells gain +2 countdown |
+| **Core Sentinel** | Wave start: dice adjacent to the Core gain Block 2 on their next hit |
+| **Brawler** | Attack from inside the target's path: +2 power on the die's next attack |
+| **Toe to Toe** | Attack from inside the target's path: Block 2 on the die's next hit |
+| **Press Forward** | Attack from inside the target's path: gain 1 Stride charge |
+| **Into the Breach** | Attack from inside the target's path: gain 1 extra action (once per attack) |
 
 #### Commands
 
 | Command | Effect |
 | --- | --- |
-| **Battle Cry** | All live dice gain +4 power on their next attack |
-| **Bulwark** | All live dice gain Block 4 on their next damaging hit |
-| **Aegis** | All live dice gain Ward 1: negate their next damaging hit once |
-| **Field Mending** | Heal all live dice to full HP |
-| **Staggering Blow** | Each die's next attack adds +2 countdown to every enemy it hits |
-| **Leeching Strike** | Each die's next attack heals the attacker 4 HP if it deals damage (once per attack, if it survives) |
-| **Backstab** | Each die's next attack gets +5 power if made from outside the target's locked attack path; consumed on the next attack regardless |
-| **Fresh Edge** | Full-health live dice gain +5 power on their next attack |
-| **Sharpened Pips** | Live dice with power 3+ gain +5 power on their next attack |
-| **Rally** | Live dice with power 1–2 gain +5 power on their next attack |
-| **Field Promotion** | All live dice below level 3 gain 1 level and are repaired to full HP |
-| **Wind Step** | All live dice gain 1 Stride charge: move up to 3 cells in a straight line through a clear path |
-| **Long Reach** | All live dice gain 1 diagonal-attack charge; usable by dice with power 2+ |
-| **Piercing Tips** | All live dice gain 1 Pierce-attack charge; usable by dice with power 3+ |
-| **Hold the Line** | Live dice adjacent to the Core gain Block 3 and Ward 1 on their next damaging hit |
-| **Last Push** | Live dice with 1 HP left gain +4 power on their next attack and Block 2 on their next damaging hit |
+| **Battle Cry** | All dice gain +4 power on their next attack |
+| **Bulwark** | All dice gain Block 4 on their next hit |
+| **Aegis** | All dice gain Ward 1 |
+| **Field Mending** | Heal all dice to full HP |
+| **Staggering Blow** | Each die's next attack adds +2 countdown to enemies hit |
+| **Leeching Strike** | Each die's next attack heals the attacker 4 HP once if it deals damage |
+| **Backstab** | Each die's next attack only: +5 power from outside the target's path |
+| **Fresh Edge** | Full-HP dice gain +5 power on their next attack |
+| **Sharpened Pips** | Level 3+ dice gain +5 power on their next attack |
+| **Rally** | Level 1–2 dice gain +5 power on their next attack |
+| **Field Promotion** | Dice below level 3 gain 1 level and heal to full |
+| **Wind Step** | All dice gain 1 Stride charge: move up to 3 cells in a line; only walls block |
+| **Long Reach** | All dice gain 1 diagonal-attack charge; usable at level 2+ |
+| **Piercing Tips** | All dice gain 1 Pierce charge; usable at level 3+ |
+| **Hold the Line** | Dice adjacent to the Core gain Block 3 and Ward 1 on their next hit |
+| **Last Push** | Dice at 1 HP: +4 power on their next attack and Block 2 on their next hit |
 
 Every endless die already has **Leapfrog** by default and can jump over an adjacent die or the Core into the empty cell beyond (or onto a farther equal die to merge).
 
@@ -142,14 +142,14 @@ Every endless die already has **Leapfrog** by default and can jump over an adjac
 
 | Field card | Effect |
 | --- | --- |
-| **Rack Surge** | Advance every empty rack slot by 1 fill step; completed slots roll normally |
-| **Loaded Dice** | Immediately fill the first empty rack slot with a 3 |
-| **Core Ward** | Core negates its next damaging hit once |
-| **Field Repair** | Heal the Core 4 HP; only offered while the Core is damaged |
-| **Tactical Reserve** | Gain 1 extra action; it carries into the next wave |
-| **Rack Tune** | Upgrade the first (leftmost) ready rack die below 3 to 3; only offered while one exists |
+| **Rack Surge** | Advance each empty rack slot by 1 fill step |
+| **Loaded Dice** | Fill the first empty rack slot with a 3 |
+| **Core Ward** | The Core gains Ward 1 |
+| **Field Repair** | Heal the Core 4 HP |
+| **Tactical Reserve** | Gain 1 extra action for the next wave |
+| **Rack Tune** | Upgrade the first ready rack die below 3 to 3 |
 
-Catalysts are excluded once owned. Field Repair, Rack Surge, Loaded Dice, Rack Tune, and Field Mending are filtered when their utility has no valid target. Most damage bonuses apply to player-initiated attacks only, not enemy-initiated counterattacks; Heavy Pips, Last Stand, and Corner Pocket modify the die's base power. "Above" means the attacker's row is strictly smaller than the target's; Backstab and Sidestep Guard check whether the pre-attack cell lies outside the target enemy's locked attack path, while Brawler, Toe to Toe, Press Forward, and Into the Breach reward attacking inside it and surviving. Positional Stride/Cut/Pocket catalysts are evaluated dynamically from the die's current position and end when it leaves that spot. Old persistent upgrades were converted into catalysts and one-time tactics (Wind Step, Long Reach, Piercing Tips, Bulwark/Aegis, Backstab, Fresh Edge, Sharpened Pips, Rally, Rack Surge, Loaded Dice, Core Plating, and Field Repair), while Leapfrog became a default endless ability.
+Catalysts are excluded once owned. Field Repair, Rack Surge, Loaded Dice, Rack Tune, and Field Mending are filtered when their utility has no valid target. Most damage bonuses apply to player-initiated attacks only, not enemy-initiated counterattacks; Heavy Pips, Last Stand, and Corner Pocket modify the die's base power. "Above" means the attacker's row is strictly smaller than the target's; Backstab and Sidestep Guard check whether the pre-attack cell lies outside the target enemy's locked attack path, while Brawler, Toe to Toe, Press Forward, and Into the Breach reward attacking inside it. Positional Stride/Cut/Pocket catalysts are evaluated dynamically from the die's current position and end when it leaves that spot. Old persistent upgrades were converted into catalysts and one-time tactics (Wind Step, Long Reach, Piercing Tips, Bulwark/Aegis, Backstab, Fresh Edge, Sharpened Pips, Rally, Rack Surge, Loaded Dice, Core Plating, and Field Repair), while Leapfrog became a default endless ability.
 
 ### Puzzle & lab fixed tiers
 
@@ -161,7 +161,7 @@ Puzzles and the lab keep the original fixed, cumulative unlocks by die level (se
 | 3+ | Diagonal strike | Attack enemies on diagonal neighbors (swipe diagonally or tap-to-target). |
 | 4+ | Pierce | Cardinal attacks hit every enemy in the next 3 cells of that line; the die advances to the chosen target if that enemy dies. |
 | 6+ | Armor 1 | Each incoming hit (counterattack, shot, projectile, fire, poison) is reduced by 1, minimum 0. |
-| 8+ | Stride | Move two cells in a straight line when the intermediate cell is clear of dice, enemies, the Core, and projectiles. |
+| 8+ | Stride | Move two cells in a straight line; only walls block, the landing cell must be free, and enemies can be crossed. |
 
 ### Enemies and hazards
 
@@ -242,7 +242,7 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts), [src/game/tacti
 | Safe window | on (`COMBAT_TUNING.safeWindow`: return damage only when the enemy is due and its locked attack targets the attacking die) |
 | Player initiative bonus | none |
 | Pierce length | 3 cells |
-| Stride distance | 2 cells legacy / 3 cells temporary Wind Step charge / 5 cells positional Core Stride or Corner Stride |
+| Stride distance | 2 legacy / 3 temporary Wind Step / 5 positional Core or Corner Stride; only walls block, landing must be free |
 | Fire / poison duration | 2 turns / 4 turns |
 | Fire / poison damage | 1 each |
 | Bomb fuse / damage / radius | 3 turns / 2 damage / 2-cell orthogonal cross |
@@ -268,7 +268,7 @@ Re-run the harness after changing constants, waves, enemy stats, rack pacing, ta
   - [grid.ts](./src/game/grid.ts) — geometry, place-zone cells, Core placement, rays, wall-aware rays, terrain/void/wall helpers, bomb blast shape, trident/cross shapes, Manhattan clouds, expansion transform.
   - [pathing.ts](./src/game/pathing.ts) — weighted Dijkstra for Core routes (orthogonal and diagonal-only), terrain/bomb blocking, multi-goal hunter fields, locked enemy plan generation (move paths, diagonal strikes, gunner/launcher/flame lanes, trident facings, cross attacks), and Rhino heading/rest planning.
   - [merging.ts](./src/game/merging.ts) — row/column swipe-merge validation and nearest-target lookup.
-  - [movement.ts](./src/game/movement.ts) — one-step moves, charge-gated temporary jump and stride distance, positional stride, corner diagonal steps, projectile blocking, and valid move targets.
+  - [movement.ts](./src/game/movement.ts) — one-step moves, default Leapfrog, charge-gated and positional Stride cross only walls with free landings, corner diagonal steps, projectile landing blocking, and valid move targets.
   - [combat.ts](./src/game/combat.ts) — base power (endless 1-damage rule plus Heavy Pips/Last Stand or legacy level), pure attack previews (temporary next-attack/next-turn power, High Ground and Backstab conditions, Block/Ward and legacy armor, per-target Pierce damage), incoming damage helpers, line targets, and attack-target statuses.
   - [upgrades.ts](./src/game/upgrades.ts) — fixed legacy level tiers retained for puzzles and the lab.
   - [tactics.ts](./src/game/tactics.ts) — temporary tactic card definitions (catalysts, commands, field cards), deterministic pick-3 offers, buff/charge helpers, catalyst ownership, and selected-die ability resolution.

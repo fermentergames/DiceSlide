@@ -115,6 +115,29 @@ describe('drag hover target resolution', () => {
     });
   });
 
+  it('lets a stride drag choose a landing beyond an adjacent enemy', () => {
+    const drag = makeDrag({
+      from: { c: 0, r: 0 },
+      attackTargets: [{ c: 1, r: 0 }],
+      moveTargets: [
+        { c: 2, r: 0 },
+        { c: 3, r: 0 },
+      ],
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 0.6 }, SLOT)).toEqual({
+      c: 1,
+      r: 0,
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 2 }, SLOT)).toEqual({
+      c: 2,
+      r: 0,
+    });
+    expect(resolveDragHoverTarget({ ...drag, offsetX: SLOT * 3 }, SLOT)).toEqual({
+      c: 3,
+      r: 0,
+    });
+  });
+
   it('keeps a diagonal strike when a row or column merge is also available', () => {
     const drag = makeDrag({
       from: { c: 1, r: 4 },

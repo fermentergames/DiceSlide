@@ -28,7 +28,7 @@ export const TIER_UNLOCKS: readonly TierUnlock[] = [
     name: 'Jump',
     icon: '⤴',
     short: 'Jump',
-    description: 'May jump over an adjacent die or the Core into the empty cell beyond it.',
+    description: 'Jump over an adjacent die or the Core.',
   },
   {
     level: 3,
@@ -36,7 +36,7 @@ export const TIER_UNLOCKS: readonly TierUnlock[] = [
     name: 'Diagonal strike',
     icon: '↗',
     short: 'Diag',
-    description: 'May attack enemies on diagonal neighbors.',
+    description: 'Attack diagonally.',
   },
   {
     level: 4,
@@ -44,7 +44,7 @@ export const TIER_UNLOCKS: readonly TierUnlock[] = [
     name: 'Pierce',
     icon: '➤',
     short: `Pierce ${BALANCE.pierceLength}`,
-    description: `Cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells of the line; the die advances to the chosen target if that enemy dies.`,
+    description: `Cardinal attacks hit enemies in the next ${BALANCE.pierceLength} cells; advance to a killed target.`,
   },
   {
     level: 6,
@@ -52,7 +52,7 @@ export const TIER_UNLOCKS: readonly TierUnlock[] = [
     name: 'Armor 1',
     icon: '🛡',
     short: 'Armor 1',
-    description: 'Reduces each incoming hit by 1 (minimum 0).',
+    description: 'Reduce each incoming hit by 1.',
   },
   {
     level: 8,
@@ -60,7 +60,7 @@ export const TIER_UNLOCKS: readonly TierUnlock[] = [
     name: 'Stride',
     icon: '⇥',
     short: `Stride ${BALANCE.strideDistance}`,
-    description: `May move ${BALANCE.strideDistance} cells in a straight line when the path is clear.`,
+    description: `Move ${BALANCE.strideDistance} cells in a line; only walls block; landing must be free.`,
   },
 ];
 

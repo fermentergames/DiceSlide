@@ -8,6 +8,7 @@ import {
   isInBounds,
   isSamePos,
   isTerrainBlocked,
+  isWallAt,
   keyOf,
 } from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
@@ -27,8 +28,8 @@ function hasProjectileAt(state: GameState, pos: Pos): boolean {
 /**
  * Legal when a die moves one orthogonal step into an empty, non-Core cell.
  * Endless movement tactics may allow a jump over an adjacent piece or a
- * straight stride through a clear path; puzzles and the lab use the fixed
- * legacy level tiers.
+ * straight stride whose only intermediate blocker is wall terrain; landing
+ * cells must still be free. Puzzles and the lab use the fixed legacy tiers.
  */
 export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   const die = findMovableDie(state, from);
@@ -60,32 +61,28 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
     return false;
   }
   const distance = Math.abs(dc) + Math.abs(dr);
-  if (distance < 2 || distance > 3) {
+  if (distance < 2) {
     return false;
   }
   const abilities = getDieAbilities(state, die);
   const stepC = Math.sign(dc);
   const stepR = Math.sign(dr);
   const mid = { c: from.c + stepC, r: from.r + stepR };
-  if (isTerrainBlocked(state.terrain, mid) || isBombHazardAt(state, mid)) {
-    return false;
-  }
-  if (findDieAt(state.dice, mid) || isSamePos(mid, state.core.pos)) {
-    return distance === 2 && abilities.jump;
+  if (
+    distance === 2 &&
+    abilities.jump &&
+    (findDieAt(state.dice, mid) || isSamePos(mid, state.core.pos)) &&
+    !isTerrainBlocked(state.terrain, mid) &&
+    !isBombHazardAt(state, mid)
+  ) {
+    return true;
   }
   if (!abilities.stride || distance > abilities.strideDistance) {
     return false;
   }
   for (let step = 1; step < distance; step += 1) {
     const cell = { c: from.c + stepC * step, r: from.r + stepR * step };
-    if (
-      isTerrainBlocked(state.terrain, cell) ||
-      isBombHazardAt(state, cell) ||
-      findDieAt(state.dice, cell) ||
-      findEnemyAt(state.enemies, cell) ||
-      isSamePos(cell, state.core.pos) ||
-      hasProjectileAt(state, cell)
-    ) {
+    if (isWallAt(state.terrain, cell)) {
       return false;
     }
   }
