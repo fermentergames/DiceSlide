@@ -1,4 +1,4 @@
-import { enemyIntentThreatensPos, previewPlayerAttack } from './combat';
+import { enemyIntentThreatensPos, isEnemyStunned, previewPlayerAttack } from './combat';
 import {
   findDieAt,
   findEnemyAt,
@@ -10,7 +10,7 @@ import {
   rayCellsUntilWall,
 } from './grid';
 import { getMaxDieLevel } from './modes';
-import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
+import { findMergePair, getMergeResultLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createClassicState, createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
@@ -19,6 +19,7 @@ import {
   isAdjacentToCore,
   isCornerPos,
   TACTIC_TUNING,
+  type CommandId,
   type TacticId,
 } from './tactics';
 import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, PlayerDie, Pos } from './types';
@@ -111,6 +112,14 @@ function nearestEnemyDistance(state: GameState, pos: Pos): number {
   return best;
 }
 
+function nearestCarePackageDistance(state: GameState, pos: Pos): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const carePackage of state.carePackages) {
+    best = Math.min(best, manhattan(pos, carePackage.pos));
+  }
+  return best;
+}
+
 function firstBlockInRay(
   state: GameState,
   ray: readonly Pos[],
@@ -181,6 +190,9 @@ function choosePlacement(state: GameState, policy: BotPolicy, level: number): Po
       score += policy === 'active' ? 45 : 25;
     }
     score += 6 - Math.abs(cell.c - state.core.pos.c);
+    if (state.carePackages.some((carePackage) => isSamePos(carePackage.pos, cell))) {
+      score += policy === 'active' ? 180 : 90;
+    }
     if (policy === 'active') {
       const distance = nearestEnemyDistance(state, cell);
       if (Number.isFinite(distance)) {
@@ -211,7 +223,7 @@ function chooseBestMerge(state: GameState, policy: BotPolicy): MergeChoice | nul
       if (sourceGuard && !targetGuard) {
         continue;
       }
-      const newLevel = getMergedLevel(pair.source.level, getMaxDieLevel(state));
+      const newLevel = getMergeResultLevel(pair.source, pair.target, getMaxDieLevel(state));
       let score = newLevel * 30 + (targetGuard ? 180 : 0);
       if (policy === 'active') {
         score += (state.grid.rows - pair.target.pos.r) * 6;
@@ -240,6 +252,9 @@ function chooseBestMerge(state: GameState, policy: BotPolicy): MergeChoice | nul
 
 function enemyThreatScore(state: GameState, enemy: Enemy): number {
   const distance = manhattan(enemy.pos, state.core.pos);
+  if (isEnemyStunned(enemy)) {
+    return ENEMY_THREAT[enemy.kind] * 12 + Math.max(0, 9 - distance) * 3;
+  }
   return (
     ENEMY_THREAT[enemy.kind] * 40 +
     Math.max(0, 9 - distance) * 10 +
@@ -369,6 +384,31 @@ function crossesNewStrideBlocker(
   return false;
 }
 
+function chooseCarePackagePickup(state: GameState): GameAction | null {
+  let best: { action: GameAction; score: number } | null = null;
+  for (const carePackage of state.carePackages) {
+    for (const die of state.dice) {
+      if (!canMoveDie(state, die.pos, carePackage.pos)) {
+        continue;
+      }
+      let score = 96 + die.hp * 4 - cellThreatScore(state, carePackage.pos) * 16;
+      if (isGuardCell(state, die.pos) && !isGuardCell(state, carePackage.pos)) {
+        score -= 40;
+      }
+      if (hasHazardAt(state, carePackage.pos)) {
+        score -= 60;
+      }
+      if (score > 30 && (!best || score > best.score)) {
+        best = {
+          action: { type: 'moveDie', from: { ...die.pos }, to: { ...carePackage.pos } },
+          score,
+        };
+      }
+    }
+  }
+  return best?.action ?? null;
+}
+
 function chooseAdvanceMove(state: GameState): GameAction | null {
   if (state.enemies.length === 0) {
     return null;
@@ -377,14 +417,17 @@ function chooseAdvanceMove(state: GameState): GameAction | null {
   for (const die of state.dice) {
     const currentNearest = nearestEnemyDistance(state, die.pos);
     const currentThreat = cellThreatScore(state, die.pos);
+    const currentPackageDistance = nearestCarePackageDistance(state, die.pos);
     for (const target of getValidMoveTargets(state, die.pos)) {
       if (crossesNewStrideBlocker(state, die, target)) {
         continue;
       }
       const nextNearest = nearestEnemyDistance(state, target);
       const nextThreat = cellThreatScore(state, target);
+      const nextPackageDistance = nearestCarePackageDistance(state, target);
       const improvement = currentNearest - nextNearest;
-      if (improvement <= 0 && nextThreat >= currentThreat) {
+      const packageImprovement = currentPackageDistance - nextPackageDistance;
+      if (improvement <= 0 && nextThreat >= currentThreat && packageImprovement <= 0) {
         continue;
       }
       let score = improvement * 50;
@@ -393,6 +436,12 @@ function chooseAdvanceMove(state: GameState): GameAction | null {
         score += 60;
       }
       score += (currentThreat - nextThreat) * 35;
+      if (packageImprovement > 0) {
+        score += packageImprovement * 18;
+      }
+      if (state.carePackages.some((carePackage) => isSamePos(carePackage.pos, target))) {
+        score += 70;
+      }
       if (isGuardCell(state, die.pos) && !isGuardCell(state, target)) {
         score -= 40;
       }
@@ -489,6 +538,10 @@ export function chooseBotAction(state: GameState, policy: BotPolicy): GameAction
   if (merge) {
     return merge.action;
   }
+  const packagePickup = chooseCarePackagePickup(state);
+  if (packagePickup) {
+    return packagePickup;
+  }
   if (attack && attack.score >= 80) {
     return attack.action;
   }
@@ -555,6 +608,21 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'mergePulse',
   'mergeBlast',
   'mergeWard',
+  'combatExperience',
+  'supplyDrop',
+  'waveMending',
+  'deathBlast',
+  'formation',
+  'giantSlayer',
+  'coreRetribution',
+  'mergeLine',
+  'leapfrogLine',
+  'salvage',
+  'strideBy',
+  'patientEdge',
+  'skyDive',
+  'wildMerge',
+  'airDrop',
   'plunge',
   'opportunist',
   'sidestepGuard',
@@ -628,6 +696,7 @@ function activeTacticScore(state: GameState, id: TacticId): number {
     (die) => die.level >= TACTIC_TUNING.titanPipsMinLevel,
   ).length;
   const lowDice = state.dice.filter((die) => die.level <= 2).length;
+  const levelOneDice = state.dice.filter((die) => die.level === 1).length;
   const promotableDice = state.dice.filter(
     (die) => die.level < TACTIC_TUNING.fieldPromotionMaxLevel,
   ).length;
@@ -769,6 +838,36 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return state.dice.some((die) => die.level >= TACTIC_TUNING.diagonalMinLevel) ? 56 : 18;
     case 'piercingTips':
       return state.dice.some((die) => die.level >= TACTIC_TUNING.pierceMinLevel) ? 60 : 18;
+    case 'combatExperience':
+      return levelOneDice > 0 ? 20 + levelOneDice * 2 : 8;
+    case 'waveMending':
+      return missingHp > 0 ? 16 + missingHp * 2 : 6;
+    case 'supplyDrop':
+      return 22 + diceCount * 2;
+    case 'leapfrogLine':
+      return 16 + enemyCount;
+    case 'mergeLine':
+      return 20 + diceCount * 2;
+    case 'deathBlast':
+      return enemyCount > 1 ? 58 + enemyCount * 3 : 22;
+    case 'formation':
+      return diceCount > 1 ? 58 + diceCount * 4 : 18;
+    case 'strideBy':
+      return 24 + diceCount * 2;
+    case 'salvage':
+      return 42 + diceCount * 2;
+    case 'giantSlayer':
+      return lowDice > 0 ? 54 + lowDice * 5 : 10;
+    case 'coreRetribution':
+      return 44 + coreGuardDice * 5;
+    case 'patientEdge':
+      return levelOneDice > 0 ? 12 + levelOneDice * 2 : 6;
+    case 'skyDive':
+      return 12;
+    case 'airDrop':
+      return 12;
+    case 'wildMerge':
+      return diceCount > 1 ? 26 + diceCount * 2 : 6;
     case 'rackSurge':
       return 36;
     case 'loadedDice':
@@ -776,6 +875,23 @@ function activeTacticScore(state: GameState, id: TacticId): number {
     default:
       return 40;
   }
+}
+
+function chooseBotCarePackageCommand(state: GameState, policy: BotPolicy): CommandId {
+  const pending = state.pendingCarePackage;
+  if (!pending || pending.offers.length === 0) {
+    throw new Error('No pending care package offers');
+  }
+  let best = pending.offers[0] as CommandId;
+  let bestScore = Number.NEGATIVE_INFINITY;
+  for (const id of pending.offers) {
+    const score = activeTacticScore(state, id) + (policy === 'bunker' ? (id === 'fieldMending' ? 25 : 0) : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = id;
+    }
+  }
+  return best;
 }
 
 export function runSimulation(
@@ -792,9 +908,36 @@ export function runSimulation(
   let wavesCleared = 0;
   let maxDieLevel = 0;
   const waveLimit = maxWave ?? Number.POSITIVE_INFINITY;
+  const recordEvents = (events: readonly GameEvent[]): void => {
+    for (const event of events) {
+      if (event.type === 'waveCleared') {
+        wavesCleared += 1;
+      } else if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
+        killsByAttack += 1;
+      } else if (event.type === 'pierce') {
+        for (const target of event.targets) {
+          if (target.enemyRemoved) {
+            killsByAttack += 1;
+          }
+        }
+      }
+      diceLost += countDiceLost(event);
+    }
+  };
 
   let step = 0;
   while (step < maxActions && state.waveIndex < waveLimit) {
+    if (state.pendingCarePackage !== null) {
+      const chosen = chooseBotCarePackageCommand(state, policy);
+      const result = dispatch(state, { type: 'chooseCarePackageCommand', commandId: chosen });
+      if (!result.changed) {
+        throw new Error(`Bot care package command was rejected: ${chosen}`);
+      }
+      recordEvents(result.events);
+      state = result.state;
+      step += 1;
+      continue;
+    }
     if (state.phase === 'reward') {
       const chosen = chooseBotTactic(state, policy);
       const result = dispatch(state, { type: 'chooseTactic', tacticId: chosen });
@@ -815,20 +958,7 @@ export function runSimulation(
     if (action.type === 'attackEnemy') {
       attacks += 1;
     }
-    for (const event of result.events) {
-      if (event.type === 'waveCleared') {
-        wavesCleared += 1;
-      } else if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
-        killsByAttack += 1;
-      } else if (event.type === 'pierce') {
-        for (const target of event.targets) {
-          if (target.enemyRemoved) {
-            killsByAttack += 1;
-          }
-        }
-      }
-      diceLost += countDiceLost(event);
-    }
+    recordEvents(result.events);
     state = result.state;
     actions += 1;
     step += 1;

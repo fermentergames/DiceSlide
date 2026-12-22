@@ -18,7 +18,7 @@ import {
   resolveEnemyPhase,
 } from './game/rules';
 import { isValidPlacementCell } from './game/supply';
-import { getTacticDef, type TacticId } from './game/tactics';
+import { getTacticDef, type CommandId, type TacticId } from './game/tactics';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import {
@@ -99,7 +99,9 @@ function baseAnimationLockMs(events: GameEvent[]): number {
         event.type === 'diceMerged' ||
         event.type === 'diceDestroyed' ||
         event.type === 'diePlaced' ||
-        event.type === 'hazardCreated',
+        event.type === 'hazardCreated' ||
+        event.type === 'carePackageDropped' ||
+        event.type === 'carePackageCollected',
     )
   ) {
     return 240;
@@ -433,6 +435,7 @@ function handleEvents(events: GameEvent[]): void {
         break;
       case 'diePlaced':
         sfx.play('place');
+        hud.hideOnboardingTip();
         break;
       case 'diceMerged':
         sfx.play('merge');
@@ -494,6 +497,13 @@ function handleEvents(events: GameEvent[]): void {
         break;
       case 'coreDamaged':
         sfx.play('hurt');
+        break;
+      case 'carePackageDropped':
+      case 'carePackageCollected':
+        sfx.play('ui');
+        break;
+      case 'carePackageOpened':
+        sfx.play('trigger');
         break;
       default:
         break;
@@ -598,6 +608,63 @@ function applyResult(prev: GameState, result: ReducerResult, skipLock = false): 
   }
 }
 
+function runEnemyStage(token: number): void {
+  if (token !== busyToken) {
+    return;
+  }
+  const prevStage = state;
+  const enemyResult = resolveEnemyPhase(state);
+  state = enemyResult.state;
+  renderer.sync(prevStage, state, enemyResult.events, performance.now());
+  handleEvents(enemyResult.events);
+  updateUi(true);
+  const enemyLockMs = animationLockMs(enemyResult.events);
+  if (enemyLockMs <= 0) {
+    finishBusy(token);
+  } else {
+    busyTimer = setTimeout(() => finishBusy(token), enemyLockMs);
+  }
+}
+
+function showCarePackageChoice(token: number): void {
+  const pending = state.pendingCarePackage;
+  if (!pending) {
+    runEnemyStage(token);
+    return;
+  }
+  busy = true;
+  updateUi(true);
+  hud.showCarePackageChoice(
+    pending.offers,
+    state,
+    (commandId) => handleCarePackageCommand(commandId, token),
+    undoHistory.canUndo ? () => handleUndo() : undefined,
+  );
+}
+
+function handleCarePackageCommand(commandId: CommandId, token: number): void {
+  if (token !== busyToken || state.pendingCarePackage === null) {
+    return;
+  }
+  const prev = state;
+  const result = dispatchPlayerAction(state, { type: 'chooseCarePackageCommand', commandId });
+  if (!result.changed) {
+    return;
+  }
+  hud.hideModal();
+  sfx.unlock();
+  sfx.play('ui');
+  state = result.state;
+  renderer.sync(prev, state, result.events, performance.now());
+  handleEvents(result.events);
+  updateUi(true);
+  const commandLockMs = Math.max(120, animationLockMs(result.events));
+  if (busyTimer !== null) {
+    clearTimeout(busyTimer);
+  }
+  busyTimer = setTimeout(() => runEnemyStage(token), commandLockMs);
+}
+
 /**
  * Plays a turn in two hard stages: the player's action finishes and settles,
  * then the enemy phase resolves and animates from the post-player state.
@@ -625,18 +692,12 @@ function applyTurn(prev: GameState, playerResult: ReducerResult): void {
     if (token !== busyToken) {
       return;
     }
-    const prevStage = state;
-    const enemyResult = resolveEnemyPhase(state);
-    state = enemyResult.state;
-    renderer.sync(prevStage, state, enemyResult.events, performance.now());
-    handleEvents(enemyResult.events);
-    updateUi(true);
-    const enemyLockMs = animationLockMs(enemyResult.events);
-    if (enemyLockMs <= 0) {
-      finishBusy(token);
-    } else {
-      busyTimer = setTimeout(() => finishBusy(token), enemyLockMs);
+    busyTimer = null;
+    if (state.pendingCarePackage !== null) {
+      showCarePackageChoice(token);
+      return;
     }
+    runEnemyStage(token);
   }, settleMs);
 }
 
@@ -995,6 +1056,7 @@ renderer.reset();
 syncDebugUi(false);
 hud.setSoundMuted(sfx.isMuted());
 updateUi(false);
+hud.showOnboardingTip();
 hud.showBanner(startBannerLabel(), 'wave');
 
 function frame(now: number): void {

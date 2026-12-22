@@ -14,7 +14,8 @@ export type BuffIconKey =
   | 'diagonal'
   | 'pierce'
   | 'jump'
-  | 'armor';
+  | 'armor'
+  | 'wildMerge';
 
 /** Stroke-only 24x24 SVG path sets shared by the buff overlay and pick modal. */
 export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
@@ -47,6 +48,12 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
   pierce: ['M4 12h13', 'M13 7l5 5-5 5', 'M5 8l3 4-3 4', 'M9 8l3 4-3 4'],
   jump: ['M5 19h14', 'M12 16V5', 'M7.5 9.5 12 5l4.5 4.5'],
   armor: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z', 'M12 7v8', 'M8.5 10h7'],
+  wildMerge: [
+    'M4 6h6v12H4Z',
+    'M14 6h6v12h-6Z',
+    'M10 12h4',
+    'M12.5 9.5 15 12l-2.5 2.5',
+  ],
 };
 
 /** Card header icons for tactics whose primary effect is a recognizable buff type. */
@@ -84,6 +91,7 @@ export const TACTIC_BUFF_ICON: Partial<Record<TacticId, BuffIconKey>> = {
   pressForward: 'stride',
   holdTheLine: 'block',
   lastPush: 'powerNext',
+  wildMerge: 'wildMerge',
 };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

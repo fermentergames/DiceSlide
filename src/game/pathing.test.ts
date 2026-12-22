@@ -3,6 +3,7 @@ import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
 import { getCorePos } from './grid';
 import {
   chooseEnemyStep,
+  chooseRhinoHeading,
   computeDistanceField,
   distanceToCore,
   nextStep,
@@ -192,6 +193,42 @@ describe('enemy plans', () => {
     }
   });
 
+  it('keeps a dasher path straight when its straight continuation is blocked', () => {
+    const dasher = makeEnemy(1, { c: 2, r: 1 }, 'dasher');
+    const state = makeState({
+      enemies: [dasher],
+      terrain: [{ pos: { c: 2, r: 3 }, kind: 'wall' }],
+    });
+    expect(planEnemyIntent(state, dasher)).toEqual({
+      kind: 'move',
+      path: [{ c: 2, r: 2 }],
+    });
+  });
+
+  it('plans no intent for stunned enemies', () => {
+    const grunt = makeEnemy(1, { c: 2, r: 3 }, 'grunt', {
+      countdown: 0,
+      intent: null,
+      stunTurns: 2,
+    });
+    const state = makeState({ enemies: [grunt] });
+    expect(planEnemyIntent(state, grunt)).toBeNull();
+  });
+
+  it('sends a rhino toward the nearest die when tied with the Core', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 0, r: 1 }, 1, 1)],
+    });
+    expect(chooseRhinoHeading(state, { c: 2, r: 2 })).toEqual({ c: -1, r: 0 });
+  });
+
+  it('avoids an immediate enemy collision when another heading is usable', () => {
+    const rhino = makeEnemy(1, { c: 2, r: 2 }, 'rhino');
+    const blocker = makeEnemy(2, { c: 2, r: 3 }, 'grunt');
+    const state = makeState({ enemies: [rhino, blocker] });
+    expect(chooseRhinoHeading(state, rhino.pos)).toEqual({ c: -1, r: 0 });
+  });
+
   it('picks a diagonal strike only for a beatable diagonal die', () => {
     const striker = makeEnemy(1, { c: 1, r: 2 }, 'striker');
     const weakState = makeState({
@@ -229,6 +266,15 @@ describe('enemy plans', () => {
     const striker = state.enemies[0]!;
     const step = chooseEnemyStep(state, striker);
     expect(step).not.toEqual({ c: 1, r: 4 });
+  });
+
+  it('still takes a diagonal step when a diagonal walker has no Core path', () => {
+    const state = makeState({});
+    const offParity = makeEnemy(1, { c: 1, r: 1 }, 'striker');
+    const step = chooseEnemyStep(state, offParity);
+    expect(step).not.toBeNull();
+    expect(Math.abs((step?.c ?? 1) - 1)).toBe(1);
+    expect(Math.abs((step?.r ?? 1) - 1)).toBe(1);
   });
 
   it('gunners and launchers aim down the Core lane even through other enemies', () => {

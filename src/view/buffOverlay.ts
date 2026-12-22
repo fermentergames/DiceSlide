@@ -47,6 +47,9 @@ export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBa
   if (buffs.pierceCharges > 0) {
     badges.push({ key: 'pierce', label: `×${buffs.pierceCharges}` });
   }
+  if (buffs.wildMergeCharges > 0) {
+    badges.push({ key: 'wildMerge', label: `×${buffs.wildMergeCharges}` });
+  }
   return badges;
 }
 

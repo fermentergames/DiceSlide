@@ -1,3 +1,4 @@
+import { isEnemyStunned } from './combat';
 import { getValidMergeTargets } from './merging';
 import { planEnemyIntent } from './pathing';
 import { simulateNextEnemyPhase } from './rules';
@@ -48,6 +49,7 @@ export type EnemyPreview =
 export interface EnemyIntent {
   enemyId: number;
   countdown: number;
+  stunned: boolean;
   actsNextAction: boolean;
   plan: EnemyIntentPlan | null;
   preview: EnemyPreview | null;
@@ -142,12 +144,15 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
   }
 
   return state.enemies.map((enemy) => {
-    const actsNextAction = state.extraActions === 0 && enemy.countdown === 1;
+    const stunned = isEnemyStunned(enemy);
+    const actsNextAction =
+      !stunned && state.extraActions === 0 && enemy.countdown === 1;
     return {
       enemyId: enemy.id,
-      countdown: enemy.countdown,
+      countdown: stunned ? 0 : enemy.countdown,
+      stunned,
       actsNextAction,
-      plan: enemy.intent ?? planEnemyIntent(state, enemy),
+      plan: stunned ? null : (enemy.intent ?? planEnemyIntent(state, enemy)),
       preview: actsNextAction ? (previews.get(enemy.id) ?? null) : null,
     };
   });
@@ -155,6 +160,9 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
 
 /** Primary target cell for an intent hint, used for hover/preview helpers. */
 export function getEnemyIntentTarget(state: GameState, intent: EnemyIntent): Pos | null {
+  if (intent.stunned) {
+    return null;
+  }
   if (intent.actsNextAction && intent.preview) {
     switch (intent.preview.kind) {
       case 'move':

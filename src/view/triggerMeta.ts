@@ -88,6 +88,8 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   coreMaxHp: COLORS.coralDark,
   promote: COLORS.lilacDark,
   rackFill: COLORS.mint,
+  carePackage: COLORS.sunny,
+  wildMerge: COLORS.lilacDark,
   jump: COLORS.mint,
   diagonal: COLORS.lilacDark,
   pierce: COLORS.fire,
@@ -147,6 +149,10 @@ export function formatTriggerTargetLabel(
       return amount !== undefined ? `Lv ${amount}` : 'Level up';
     case 'rackFill':
       return amount !== undefined ? `Rack ${amount}` : 'Rack filled';
+    case 'carePackage':
+      return 'Care package';
+    case 'wildMerge':
+      return amount !== undefined ? `Wild merge ×${amount}` : 'Wild merge';
     case 'jump':
       return 'Jump';
     case 'diagonal':

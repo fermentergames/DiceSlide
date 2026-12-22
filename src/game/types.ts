@@ -1,4 +1,4 @@
-import type { CatalystId, DieBuffs, TacticId } from './tactics';
+import type { CatalystId, CommandId, DieBuffs, TacticId } from './tactics';
 
 export interface Pos {
   c: number;
@@ -78,8 +78,8 @@ export interface Enemy {
   elite?: boolean;
   /** Rhino's current straight-line cardinal heading. */
   heading?: Pos;
-  /** Turns a Rhino still waits after hitting a wall before changing heading. */
-  restTurns?: number;
+  /** Turns the enemy remains stunned, doing nothing with no intent or countdown. */
+  stunTurns?: number;
 }
 
 export interface Projectile {
@@ -107,6 +107,18 @@ export interface Hazard {
   damage: number;
   /** Action counter when this hazard appeared, so it keeps its full duration for the next player turn. */
   createdAtAction: number;
+}
+
+export interface CarePackage {
+  id: number;
+  pos: Pos;
+}
+
+export interface PendingCarePackage {
+  packageId: number;
+  pos: Pos;
+  dieId: number;
+  offers: CommandId[];
 }
 
 export interface CoreState {
@@ -187,6 +199,8 @@ export interface GameState {
   enemies: Enemy[];
   projectiles: Projectile[];
   hazards: Hazard[];
+  carePackages: CarePackage[];
+  pendingCarePackage: PendingCarePackage | null;
   terrain: TerrainTile[];
   rack: RackSlot[];
   catalysts: CatalystId[];
@@ -213,6 +227,7 @@ export type GameAction =
   | { type: 'moveDie'; from: Pos; to: Pos }
   | { type: 'attackEnemy'; from: Pos; to: Pos }
   | { type: 'chooseTactic'; tacticId: TacticId }
+  | { type: 'chooseCarePackageCommand'; commandId: CommandId }
   | { type: 'wait' }
   | { type: 'debugSetEnabled'; enabled: boolean }
   | { type: 'debugSetCantLose'; enabled: boolean }
@@ -249,6 +264,8 @@ export type TacticTriggerEffectKind =
   | 'coreMaxHp'
   | 'promote'
   | 'rackFill'
+  | 'carePackage'
+  | 'wildMerge'
   | 'jump'
   | 'diagonal'
   | 'pierce'
@@ -482,6 +499,16 @@ export type GameEvent =
       amount: number;
     }
   | { type: 'hazardExpired'; hazardId: number; kind: HazardKind; pos: Pos }
+  | { type: 'carePackageDropped'; packageId: number; pos: Pos }
+  | { type: 'carePackageExpired'; packageId: number; pos: Pos }
+  | { type: 'carePackageCollected'; packageId: number; pos: Pos; dieId: number }
+  | {
+      type: 'carePackageOpened';
+      packageId: number;
+      pos: Pos;
+      dieId: number;
+      commandId: CommandId;
+    }
   | { type: 'coreDamaged'; enemyId: number | null; enemyPos: Pos; amount: number; hp: number }
   | { type: 'dieHealed'; dieId: number; pos: Pos; amount: number; hp: number }
   | { type: 'coreHealed'; amount: number; hp: number }

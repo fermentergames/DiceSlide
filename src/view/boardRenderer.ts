@@ -14,6 +14,7 @@ import {
   keyOf,
   rayCellsUntilWall,
 } from '../game/grid';
+import { isEnemyStunned } from '../game/combat';
 import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { canDebugPlaceDie } from '../game/rules';
 import { getEmptyDeployCells } from '../game/supply';
@@ -470,6 +471,43 @@ function heartPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: 
   ctx.closePath();
 }
 
+function drawFireHazardGlyph(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+): void {
+  ctx.lineWidth = Math.max(1.6, size * 0.042);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = COLORS.ink;
+  ctx.fillStyle = COLORS.fire;
+
+  // Wide, three-tipped outer flame.
+  ctx.beginPath();
+  ctx.moveTo(cx, cy + size * 0.32);
+  ctx.quadraticCurveTo(cx - size * 0.16, cy + size * 0.34, cx - size * 0.27, cy + size * 0.22);
+  ctx.quadraticCurveTo(cx - size * 0.4, cy + size * 0.1, cx - size * 0.38, cy - size * 0.12);
+  ctx.quadraticCurveTo(cx - size * 0.28, cy - size * 0.05, cx - size * 0.19, cy - size * 0.02);
+  ctx.quadraticCurveTo(cx - size * 0.12, cy - size * 0.15, cx, cy - size * 0.45);
+  ctx.quadraticCurveTo(cx + size * 0.08, cy - size * 0.18, cx + size * 0.17, cy - size * 0.03);
+  ctx.quadraticCurveTo(cx + size * 0.28, cy - size * 0.08, cx + size * 0.39, cy - size * 0.18);
+  ctx.quadraticCurveTo(cx + size * 0.41, cy + size * 0.06, cx + size * 0.29, cy + size * 0.19);
+  ctx.quadraticCurveTo(cx + size * 0.18, cy + size * 0.31, cx, cy + size * 0.32);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = COLORS.sunny;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size * 0.22);
+  ctx.quadraticCurveTo(cx + size * 0.12, cy - size * 0.06, cx + size * 0.12, cy + size * 0.07);
+  ctx.quadraticCurveTo(cx + size * 0.12, cy + size * 0.19, cx, cy + size * 0.23);
+  ctx.quadraticCurveTo(cx - size * 0.12, cy + size * 0.19, cx - size * 0.12, cy + size * 0.07);
+  ctx.quadraticCurveTo(cx - size * 0.12, cy - size * 0.06, cx, cy - size * 0.22);
+  ctx.closePath();
+  ctx.fill();
+}
+
 function textInkOffset(ctx: CanvasRenderingContext2D, text: string): { dx: number; dy: number } {
   const metrics = ctx.measureText(text);
   const left = metrics.actualBoundingBoxLeft;
@@ -716,13 +754,12 @@ export class BoardRenderer {
 
   private computeLayout(grid: GridSize): Layout {
     const pad = Math.max(8, Math.min(this.width, this.height) * 0.03);
-    const topPad = Math.max(34, this.height * 0.075);
     const usableW = Math.max(1, this.width - pad * 2);
-    const usableH = Math.max(1, this.height - pad - topPad);
+    const usableH = Math.max(1, this.height - pad * 2);
     const slot = Math.min(usableW / grid.cols, usableH / grid.rows);
     const gap = Math.max(2.5, slot * 0.075);
     const originX = (this.width - grid.cols * slot) / 2;
-    const originY = topPad + (usableH - grid.rows * slot) / 2;
+    const originY = (this.height - grid.rows * slot) / 2;
     return { originX, originY, slot, gap };
   }
 
@@ -932,6 +969,34 @@ export class BoardRenderer {
               COLORS.sunny,
             ], now);
           }
+          break;
+        }
+        case 'carePackageDropped': {
+          this.spawnParticles(cellCenter(event.pos, layout), layout.slot, 8, [
+            COLORS.sunny,
+            COLORS.mint,
+            COLORS.card,
+          ], now);
+          addFloater(event.pos, 'Care package', COLORS.coralDark, 0.26, 0.14);
+          break;
+        }
+        case 'carePackageExpired':
+          break;
+        case 'carePackageCollected': {
+          this.spawnParticles(cellCenter(event.pos, layout), layout.slot, 8, [
+            COLORS.sunny,
+            COLORS.coral,
+            COLORS.card,
+          ], now);
+          addFloater(event.pos, 'Package!', COLORS.coralDark, 0.28, 0.16);
+          break;
+        }
+        case 'carePackageOpened': {
+          this.spawnParticles(cellCenter(event.pos, layout), layout.slot, 9, [
+            COLORS.lilacDark,
+            COLORS.sunny,
+            COLORS.card,
+          ], now);
           break;
         }
         case 'battle': {
@@ -1477,6 +1542,7 @@ export class BoardRenderer {
         IDLE_NEUTRAL,
         NEUTRAL_GAZE,
         false,
+        false,
       );
       if (visual.enemy.elite) {
         this.drawEliteCrown(
@@ -1890,6 +1956,7 @@ export class BoardRenderer {
     this.drawDebugPlacementPreview(ctx, activeState, layout, now);
     this.drawBombDanger(ctx, activeState, layout, now);
     this.drawHazards(ctx, activeState, layout, now);
+    this.drawCarePackages(ctx, activeState, layout, now);
     this.drawIntents(ctx, activeState, layout, visibleIntents, now);
     this.drawCore(ctx, activeState, layout, oldLayout, gridChanged, now, tokenLayout);
     this.buffOverlay?.beginFrame();
@@ -2343,22 +2410,7 @@ export class BoardRenderer {
       ctx.globalAlpha = 0.9 * pulse;
       ctx.strokeStyle = COLORS.ink;
       if (hazard.kind === 'fire') {
-        ctx.fillStyle = COLORS.fire;
-        ctx.lineWidth = Math.max(1.3, size * 0.034);
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - size * 0.31);
-        ctx.quadraticCurveTo(cx + size * 0.25, cy - size * 0.04, cx, cy + size * 0.24);
-        ctx.quadraticCurveTo(cx - size * 0.25, cy - size * 0.04, cx, cy - size * 0.31);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = COLORS.sunny;
-        ctx.beginPath();
-        ctx.moveTo(cx, cy - size * 0.13);
-        ctx.quadraticCurveTo(cx + size * 0.11, cy + size * 0.02, cx, cy + size * 0.16);
-        ctx.quadraticCurveTo(cx - size * 0.11, cy + size * 0.02, cx, cy - size * 0.13);
-        ctx.closePath();
-        ctx.fill();
+        drawFireHazardGlyph(ctx, cx, cy, size);
       } else if (hazard.kind === 'poison') {
         ctx.fillStyle = COLORS.poison;
         ctx.lineWidth = Math.max(1.1, size * 0.028);
@@ -2406,6 +2458,45 @@ export class BoardRenderer {
       ctx.fillStyle = COLORS.white;
       ctx.font = `600 ${Math.max(8, chipR * 1.25)}px ${FONT}`;
       fillInkCentered(ctx, String(hazard.turnsLeft), chipX, chipY);
+      ctx.restore();
+    }
+  }
+
+  private drawCarePackages(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    const pulse = 0.85 + 0.15 * Math.sin(now / 190);
+    for (const carePackage of state.carePackages) {
+      const box = tileBox(carePackage.pos, layout);
+      const size = box.size;
+      const cx = box.x + size / 2;
+      const cy = box.y + size / 2;
+      const inset = size * 0.16;
+      ctx.save();
+      ctx.globalAlpha = 0.28 * pulse;
+      ctx.fillStyle = COLORS.sunny;
+      ctx.beginPath();
+      ctx.arc(cx, cy, size * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.96;
+      roundedRectPath(ctx, box.x + inset, box.y + inset, size - inset * 2, size - inset * 2, Math.max(5, size * 0.12));
+      ctx.fillStyle = COLORS.sunny;
+      ctx.fill();
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.8, size * 0.045);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(box.x + inset, cy);
+      ctx.lineTo(box.x + size - inset, cy);
+      ctx.moveTo(cx, box.y + inset);
+      ctx.lineTo(cx, box.y + size - inset);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.ink;
+      ctx.font = `700 ${Math.max(12, size * 0.34)}px ${FONT}`;
+      fillInkCentered(ctx, '?', cx, cy);
       ctx.restore();
     }
   }
@@ -3177,6 +3268,7 @@ export class BoardRenderer {
       }
       const gaze = intentGazeDirection(enemy.pos, gazeTarget);
       const attacking = isAttackIntent(state, intent, target);
+      const stunned = isEnemyStunned(enemy);
       this.drawEnemyBody(
         ctx,
         center.x,
@@ -3190,12 +3282,15 @@ export class BoardRenderer {
         idle,
         gaze,
         attacking,
+        stunned,
       );
       if (enemy.elite) {
         this.drawEliteCrown(ctx, center.x, center.y - tokenLayout.slot * 0.34, tokenLayout.slot);
       }
-      const urgent = enemy.countdown === 1 || intent?.actsNextAction === true;
-      this.drawCountdownChip(ctx, center.x, center.y, enemy.countdown, tokenLayout, now, urgent);
+      if (!stunned) {
+        const urgent = enemy.countdown === 1 || intent?.actsNextAction === true;
+        this.drawCountdownChip(ctx, center.x, center.y, enemy.countdown, tokenLayout, now, urgent);
+      }
     }
   }
 
@@ -3239,6 +3334,7 @@ export class BoardRenderer {
     idle: IdleSquish,
     gaze: GazeDirection,
     attacking: boolean,
+    stunned: boolean,
   ): void {
     const look = ENEMY_LOOKS[kind];
     const tile = layout.slot - layout.gap;
@@ -3538,28 +3634,52 @@ export class BoardRenderer {
     ctx.arc(leftEyeX, eyeY, eyeR, 0, Math.PI * 2);
     ctx.arc(rightEyeX, eyeY, eyeR, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = COLORS.ink;
-    ctx.beginPath();
-    ctx.arc(leftPupilX, pupilY, pupilR, 0, Math.PI * 2);
-    ctx.arc(rightPupilX, pupilY, pupilR, 0, Math.PI * 2);
-    ctx.fill();
 
-    ctx.strokeStyle = COLORS.ink;
-    ctx.lineWidth = Math.max(1.8, baseSize * 0.072);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    if (attacking) {
-      ctx.moveTo(leftEyeX - eyeR * 1.0, eyeY - eyeR * 1.85);
-      ctx.lineTo(leftEyeX + eyeR * 0.9, eyeY - eyeR * 0.8);
-      ctx.moveTo(rightEyeX + eyeR * 1.0, eyeY - eyeR * 1.85);
-      ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.8);
+    if (stunned) {
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.2, baseSize * 0.045);
+      ctx.lineCap = 'round';
+      for (const eyeX of [leftEyeX, rightEyeX]) {
+        ctx.beginPath();
+        const steps = 24;
+        for (let step = 0; step <= steps; step += 1) {
+          const t = step / steps;
+          const angle = t * Math.PI * 2 * 1.75;
+          const radius = eyeR * (0.12 + 0.82 * t);
+          const x = eyeX + Math.cos(angle) * radius;
+          const y = eyeY + Math.sin(angle) * radius;
+          if (step === 0) {
+            ctx.moveTo(x, y);
+          } else {
+            ctx.lineTo(x, y);
+          }
+        }
+        ctx.stroke();
+      }
     } else {
-      ctx.moveTo(leftEyeX - eyeR * 0.95, eyeY - eyeR * 1.5);
-      ctx.lineTo(leftEyeX + eyeR * 0.85, eyeY - eyeR * 1.15);
-      ctx.moveTo(rightEyeX + eyeR * 0.95, eyeY - eyeR * 1.5);
-      ctx.lineTo(rightEyeX - eyeR * 0.85, eyeY - eyeR * 1.15);
+      ctx.fillStyle = COLORS.ink;
+      ctx.beginPath();
+      ctx.arc(leftPupilX, pupilY, pupilR, 0, Math.PI * 2);
+      ctx.arc(rightPupilX, pupilY, pupilR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(1.8, baseSize * 0.072);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (attacking) {
+        ctx.moveTo(leftEyeX - eyeR * 1.0, eyeY - eyeR * 1.85);
+        ctx.lineTo(leftEyeX + eyeR * 0.9, eyeY - eyeR * 0.8);
+        ctx.moveTo(rightEyeX + eyeR * 1.0, eyeY - eyeR * 1.85);
+        ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.8);
+      } else {
+        ctx.moveTo(leftEyeX - eyeR * 0.95, eyeY - eyeR * 1.5);
+        ctx.lineTo(leftEyeX + eyeR * 0.85, eyeY - eyeR * 1.15);
+        ctx.moveTo(rightEyeX + eyeR * 0.95, eyeY - eyeR * 1.5);
+        ctx.lineTo(rightEyeX - eyeR * 0.85, eyeY - eyeR * 1.15);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
 
     const attackText = String(attack);
     const badgeH = baseSize * 0.34;
@@ -3747,6 +3867,7 @@ export class BoardRenderer {
           scale,
           IDLE_NEUTRAL,
           NEUTRAL_GAZE,
+          false,
           false,
         );
       }

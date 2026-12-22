@@ -26,3 +26,17 @@ export function rollDie(rngState: number, sides: number = BALANCE.dieSides): Die
     value: 1 + Math.floor(step.value * sides),
   };
 }
+
+/** Stable local RNG for deterministic choices that must not disturb the main rack rng. */
+export function createLocalRng(seed: number, ...salts: number[]): () => number {
+  let state = seed >>> 0;
+  for (const salt of salts) {
+    state = (state ^ Math.imul((salt >>> 0) + 0x9e3779b9, 0x85ebca6b)) >>> 0;
+    state = (state ^ (state >>> 13)) >>> 0;
+  }
+  return () => {
+    const step = nextRandom(state);
+    state = step.state;
+    return step.value;
+  };
+}

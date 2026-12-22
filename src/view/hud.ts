@@ -7,6 +7,7 @@ import {
   TACTIC_DEFS,
   TACTIC_RARITY_LABELS,
   type CatalystId,
+  type CommandId,
   type TacticCategory,
   type TacticId,
   type TacticRarity,
@@ -162,7 +163,9 @@ export class Hud {
   private readonly catalystHud: HTMLElement;
   private readonly upgradeBtn: HTMLButtonElement;
   private readonly banner: HTMLElement;
-  private readonly tip: HTMLElement;
+  private readonly toast: HTMLElement;
+  private readonly rackTip: HTMLElement;
+  private readonly rackRoot: HTMLElement;
   private readonly modal: HTMLElement;
   private readonly modalCard: HTMLElement;
   private readonly modalTitle: HTMLElement;
@@ -179,6 +182,8 @@ export class Hud {
   private busy = false;
   private undoAvailable = false;
   private bannerTimer: ReturnType<typeof setTimeout> | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private toastKey: string | null = null;
   private modalDismissible = false;
   private helpOpen = false;
   private peekActive = false;
@@ -199,7 +204,9 @@ export class Hud {
     this.catalystHud = getById('catalyst-hud');
     this.upgradeBtn = getById<HTMLButtonElement>('upgrade-btn');
     this.banner = getById('banner');
-    this.tip = getById('tip');
+    this.toast = getById('toast');
+    this.rackTip = getById('rack-tip');
+    this.rackRoot = getById('dice-rack');
     this.modal = getById('modal');
     this.modalCard = this.modal.querySelector<HTMLElement>('.modal-card') ?? this.modal;
     this.modalTitle = getById('modal-title');
@@ -268,6 +275,8 @@ export class Hud {
         this.endPeek();
       }
     });
+    window.addEventListener('resize', () => this.positionOnboardingTip(), { passive: true });
+    document.fonts?.ready.then(() => this.positionOnboardingTip());
   }
 
   update(state: GameState, busy = false, undoAvailable = false): void {
@@ -329,58 +338,128 @@ export class Hud {
     this.catalystStrip.update(state.catalysts);
 
     const playing = state.phase === 'playing';
-    const rack = getRackAvailability(state);
     this.waitBtn.disabled = !playing || this.busy;
     this.undoBtn.disabled = !this.undoAvailable;
     const undoLabel = this.undoAvailable ? 'Undo last turn' : 'Nothing to undo';
     this.undoBtn.setAttribute('aria-label', undoLabel);
     this.undoBtn.title = this.undoAvailable ? `${undoLabel} (Ctrl+Z / Cmd+Z)` : undoLabel;
 
-    if (state.phase === 'reward') {
-      this.tip.textContent = 'Wave cleared — pick 1 upgrade to continue.';
-    } else if (!playing) {
-      if (puzzle) {
-        this.tip.textContent =
-          state.phase === 'victory'
-            ? 'Puzzle solved with the Core untouched!'
-            : 'Puzzle failed — the Core took damage.';
-      } else if (classic) {
-        this.tip.textContent = `The Core cracked on Surge ${state.waveIndex + 1}. Play again to try again.`;
-      } else {
-        this.tip.textContent =
-          state.phase === 'victory'
-            ? 'Victory! Play again to start a fresh run.'
-            : 'The Core cracked. Play again to try again.';
-      }
-    } else if (puzzle) {
-      this.tip.textContent =
-        'Clear every enemy while keeping the Core untouched — dice may fall. Racks do not refill.';
-    } else if (classic) {
-      if (rack.reason === 'zoneFull') {
-        this.tip.textContent = 'Place zone is full — merge dice to make room.';
-      } else if (rack.reason === 'noDice') {
-        this.tip.textContent =
-          'Rack is filling — move, merge, attack, or Wait to fill the next slot.';
-      } else if (spawnTurns !== null && spawnTurns <= 0) {
-        this.tip.textContent =
-          'Die level is HP and power. The next surge is due — make room to let it in.';
-      } else {
-        const turns = spawnTurns ?? 0;
-        this.tip.textContent = `Die level is HP and power. Next surge in ${turns} ${
-          turns === 1 ? 'turn' : 'turns'
-        } — clear the board to hurry it along.`;
-      }
-    } else if (state.extraActions > 0) {
-      this.tip.textContent = `${state.extraActions} extra action${state.extraActions === 1 ? '' : 's'} — enemy countdowns are paused until they run out.`;
-    } else if (rack.reason === 'zoneFull') {
-      this.tip.textContent = 'Place zone is full — merge dice to make room.';
-    } else if (rack.reason === 'noDice') {
-      this.tip.textContent =
-        'Rack is filling — move, merge, attack, or Wait to fill the next slot.';
-    } else {
-      this.tip.textContent =
-        'Drag a die from the rack onto a mint cell, or drag board dice to merge, move, or attack.';
+    this.showToast(this.getStatusMessage(state));
+  }
+
+  showOnboardingTip(): void {
+    this.rackTip.hidden = false;
+    this.positionOnboardingTip();
+  }
+
+  hideOnboardingTip(): void {
+    this.rackTip.hidden = true;
+  }
+
+  private positionOnboardingTip(): void {
+    const tip = this.rackTip;
+    if (tip.hidden) {
+      return;
     }
+    const rackRect = this.rackRoot.getBoundingClientRect();
+    const margin = 8;
+    const gap = 10;
+    tip.classList.remove('below');
+    tip.style.left = '0px';
+    tip.style.top = '0px';
+    const tipRect = tip.getBoundingClientRect();
+    const rackCenter = rackRect.left + rackRect.width / 2;
+    let left = rackCenter - tipRect.width / 2;
+    left = Math.max(margin, Math.min(left, window.innerWidth - tipRect.width - margin));
+    let top = rackRect.top - tipRect.height - gap;
+    if (top < margin) {
+      top = rackRect.bottom + gap;
+      tip.classList.add('below');
+    }
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+    const caretX = Math.max(18, Math.min(tipRect.width - 18, rackCenter - left));
+    tip.style.setProperty('--caret-x', `${Math.round(caretX)}px`);
+  }
+
+  private getStatusMessage(state: GameState): string | null {
+    const puzzle = isPuzzleMode(state);
+    const classic = isClassicMode(state);
+    const playing = state.phase === 'playing';
+    const rack = getRackAvailability(state);
+    const spawnTurns = state.spawnTurnsRemaining;
+
+    if (state.phase === 'reward') {
+      return 'Wave cleared — pick 1 upgrade to continue.';
+    }
+    if (!playing) {
+      if (puzzle) {
+        return state.phase === 'victory'
+          ? 'Puzzle solved with the Core untouched!'
+          : 'Puzzle failed — the Core took damage.';
+      }
+      if (classic) {
+        return `The Core cracked on Surge ${state.waveIndex + 1}. Play again to try again.`;
+      }
+      return state.phase === 'victory'
+        ? 'Victory! Play again to start a fresh run.'
+        : 'The Core cracked. Play again to try again.';
+    }
+    if (puzzle) {
+      return 'Clear every enemy while keeping the Core untouched — dice may fall. Racks do not refill.';
+    }
+    if (classic) {
+      if (rack.reason === 'zoneFull') {
+        return 'Place zone is full — merge dice to make room.';
+      }
+      if (rack.reason === 'noDice') {
+        return 'Rack is filling — move, merge, attack, or Wait to fill the next slot.';
+      }
+      if (spawnTurns !== null && spawnTurns <= 0) {
+        return 'Die level is HP and power. The next surge is due — make room to let it in.';
+      }
+      const turns = spawnTurns ?? 0;
+      return `Die level is HP and power. Next surge in ${turns} ${
+        turns === 1 ? 'turn' : 'turns'
+      } — clear the board to hurry it along.`;
+    }
+    if (state.extraActions > 0) {
+      return `${state.extraActions} extra action${state.extraActions === 1 ? '' : 's'} — enemy countdowns are paused until they run out.`;
+    }
+    if (rack.reason === 'zoneFull') {
+      return 'Place zone is full — merge dice to make room.';
+    }
+    if (rack.reason === 'noDice') {
+      return 'Rack is filling — move, merge, attack, or Wait to fill the next slot.';
+    }
+    return null;
+  }
+
+  private showToast(message: string | null): void {
+    const key = message === null ? null : message.replace(/\d+/g, '#');
+    if (key === this.toastKey) {
+      return;
+    }
+    this.toastKey = key;
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    if (message === null) {
+      this.toast.classList.remove('show');
+      this.toast.hidden = true;
+      return;
+    }
+    this.toast.textContent = message;
+    this.toast.hidden = false;
+    this.toast.classList.remove('show');
+    void this.toast.offsetWidth;
+    this.toast.classList.add('show');
+    this.toastTimer = setTimeout(() => {
+      this.toast.classList.remove('show');
+      this.toast.hidden = true;
+      this.toastTimer = null;
+    }, 2600);
   }
 
   setSoundMuted(muted: boolean): void {
@@ -655,6 +734,83 @@ export class Hud {
     this.modalBody.querySelector<HTMLButtonElement>('.tactic-choice')?.focus({ preventScroll: true });
   }
 
+  showCarePackageChoice(
+    offers: readonly CommandId[],
+    _state: GameState,
+    onChoose: (id: CommandId) => void,
+    onUndo?: () => void,
+  ): void {
+    const choices = makeEl('div', 'upgrade-choices tactic-choice-grid');
+    for (const id of offers) {
+      const def = getTacticDef(id);
+      const button = makeEl(
+        'button',
+        `upgrade-choice tactic-choice category-${def.category} rarity-${def.rarity}`,
+      );
+      button.type = 'button';
+      button.dataset.tactic = id;
+      button.dataset.rarity = def.rarity;
+      const typeLabel = TACTIC_CATEGORY_LABELS[def.category];
+      const rarityLabel = TACTIC_RARITY_LABELS[def.rarity];
+      button.setAttribute(
+        'aria-label',
+        `${def.name} (${rarityLabel} ${typeLabel}): ${def.description}`,
+      );
+
+      const head = makeEl('span', 'upgrade-choice-head');
+      const iconKey = TACTIC_BUFF_ICON[id];
+      const icon = iconKey
+        ? createBuffIcon(iconKey, 'upgrade-choice-icon is-svg')
+        : makeEl('span', 'upgrade-choice-icon', def.icon);
+      const meta = makeEl('span', 'tactic-meta-row');
+      meta.append(makeEl('span', 'tactic-type-label', typeLabel), createRarityPips(def.rarity));
+      head.append(icon, makeEl('span', 'upgrade-choice-name', def.name), meta);
+
+      const description = makeEl('span', 'upgrade-choice-desc');
+      description.append(buildTacticDescription(def.description));
+      button.append(head, description);
+
+      button.addEventListener('click', () => {
+        this.hideModal();
+        onChoose(id);
+      });
+      choices.append(button);
+    }
+
+    const controls = makeEl('div', 'tactic-modal-footer');
+    const leftSlot = makeEl('div', 'tactic-footer-slot is-left');
+    if (onUndo) {
+      const undoBtn = makeEl('button', 'tactic-undo-btn');
+      undoBtn.type = 'button';
+      undoBtn.setAttribute('aria-label', 'Undo last turn');
+      undoBtn.title = 'Undo last turn';
+      undoBtn.append(makeEl('span', undefined, '↶'), makeEl('span', undefined, 'Undo last turn'));
+      undoBtn.addEventListener('click', () => {
+        this.hideModal();
+        onUndo();
+      });
+      leftSlot.append(undoBtn);
+    }
+    const centerSlot = makeEl('div', 'tactic-footer-slot is-center');
+    centerSlot.append(this.createPeekButton());
+    const rightSlot = makeEl('div', 'tactic-footer-slot is-right');
+    rightSlot.setAttribute('aria-hidden', 'true');
+    controls.append(leftSlot, centerSlot, rightSlot);
+
+    this.showModal({
+      title: 'Care Package Opened!',
+      subtitle: 'Pick 1 command',
+      helpText: 'Your die reached the supply drop. Pick one command upgrade to apply immediately.',
+      body: [choices],
+      footer: [controls],
+      actions: [],
+      dismissible: false,
+      cardClass: 'is-tactic-choice',
+      modalClass: 'is-tactic-choice',
+    });
+    this.modalBody.querySelector<HTMLButtonElement>('.tactic-choice')?.focus({ preventScroll: true });
+  }
+
   private createPeekButton(): HTMLButtonElement {
     const button = makeEl('button', 'tactic-peek-btn');
     button.type = 'button';
@@ -869,7 +1025,7 @@ export class Hud {
       ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death. Teleporters leap to a random free cell in the top two rows when damaged but still alive. Rhinos charge one cell straight per action until a wall stops them, then rest 1-2 turns and turn. New enemy spawns never overlap your dice and relocate above or beside them.'),
       ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Bombs explode after 3 turns in a radius-2 cross; their blast is shown with red diagonal danger stripes. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Terrain:', 'void tiles cannot be moved or placed on, but projectiles, shots, flame, pierce, and bomb blasts pass over them. Walls cannot be moved or placed on and also stop projectiles, shots, flame, pierce, bomb blast arms, and Stride. Void can be crossed during Stride but not landed on.'),
-      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Reinforced Pips (level 4+ dice +1), Titan Pips (level 5+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +2, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; commands and field cards are repeatable one-time effects, and command power scales by rarity (Common +2, Rare +5). Rarity pips run from one (Common) to three (Epic) with an Epic glow; each draft guarantees at least one catalyst and one non-catalyst while those pools remain, with rarity weighting. Catalysts can reward attacking outside an enemy\'s locked path (Backstab, Opportunist) or inside it (Brawler, Toe to Toe, Press Forward, Into the Breach). Merge Blast deals 2 damage to enemies adjacent to a merge, and Clean Slate destroys all live dice and fills every rack slot with a 3. Extra actions from Head Start, Kill Chain, Core Surge, Tactical Reserve, and Into the Breach skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Rampage only works on level 1 dice: +1 power per consecutive attack, reset on any turn without an attack, on merge, or on leveling up. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Stride moves in a line up to its distance: only walls block its path and the landing cell must be free. Crossing friendly dice or the Core triggers Leapfrog; crossing enemies does not, and every crossed friendly die is hopped. The 2-cell default Leapfrog is free; other multi-cell Stride moves spend a pre-existing charge, and a newly granted Step charge cannot pay for that move. Diagonal and Pierce charges are spent only by those attacks. No automatic level-based unlocks apply in endless.'),
+      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Reinforced Pips (level 4+ dice +1), Titan Pips (level 5+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +2, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; commands and field cards are repeatable one-time effects, and command power scales by rarity (Common +2, Rare +5). Rarity pips run from one (Common) to three (Epic) with an Epic glow; each draft guarantees at least one catalyst and one non-catalyst while those pools remain, with rarity weighting. Catalysts can reward attacking outside an enemy\'s locked path (Backstab, Opportunist) or inside it (Brawler, Toe to Toe, Press Forward, Into the Breach). Merge Blast deals 2 damage to enemies adjacent to a merge, and Clean Slate destroys all live dice and fills every rack slot with a 3. Extra actions from Head Start, Kill Chain, Core Surge, Tactical Reserve, and Into the Breach skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Rampage only works on level 1 dice: +1 power per consecutive attack, reset on any turn without an attack, on merge, or on leveling up. Combat Experience promotes a level 1 die to level 2 and heals it to full on its first direct kill. Care packages from Supply Drop or Air Drop land on random free tiles; reaching one pauses for a 3-Command pick, with Air Drop excluded from package contents. Leapfrog Quake and Merge Fault hit every enemy in the full row or column but are stopped by walls. Chain Reaction makes enemies with max HP 3+ deal 1 damage to adjacent enemies on death, and such blasts can chain through other max HP 3+ deaths. Formation gives +1 power when an ally shares its row, column, or adjacent cell; Stride-By damages enemies crossed by a Stride; Rack Salvage advances the rack on friendly deaths; Giant Slayer gives level 1–2 dice +2 power against max HP 3+ enemies; Core Retribution damages adjacent enemies when the Core takes damage; Wave Mending heals live dice 1 HP on wave clear; Patient Edge gives a random bottom-row die +1 next-attack power on wait, and Sky Dive gives a random top-row die Stride 3 on wait. Wild Merge lets the lowest-level live die merge once with any level, upgrading the higher level by 1. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Stride moves in a line up to its distance: only walls block its path and the landing cell must be free. Crossing friendly dice or the Core triggers Leapfrog; crossing enemies does not, and every crossed friendly die is hopped. The 2-cell default Leapfrog is free; other multi-cell Stride moves spend a pre-existing charge, and a newly granted Step charge cannot pay for that move. Diagonal and Pierce charges are spent only by those attacks. No automatic level-based unlocks apply in endless.'),
       ruleItem('Classic:', `Classic is the pared-down mode: no tactics, drafts, catalysts, commands, buffs, extra actions, bosses, or twists. Every die uses its level as both maximum HP and attack power, up to level ${CLASSIC_BALANCE.maxDieLevel}; merging two Lv${CLASSIC_BALANCE.maxDieLevel} dice leaves one Lv${CLASSIC_BALANCE.maxDieLevel} die at full HP. All dice can Leapfrog; Lv3 unlocks Diagonal strike, Lv4 unlocks Stride ${BALANCE.strideDistance}, Lv5 unlocks Armor 1, and Lv6 unlocks Pierce ${BALANCE.pierceLength}. Surges spawn on a ${CLASSIC_BALANCE.spawnInterval}-turn clock (${CLASSIC_BALANCE.lateSpawnInterval} turns from Surge ${CLASSIC_BALANCE.lateSpawnFromCycle + 1}); clearing the board fast-forwards the clock to ${CLASSIC_BALANCE.clearFastForwardTurns} turn, and spawning waits while the live cap is full. The board grows from 3×5 to 5×6 before Surge ${CLASSIC_BALANCE.growth[0].cycle + 1}, and to 7×8 before Surge ${CLASSIC_BALANCE.growth[1].cycle + 1}. Only Grunt, Runner, Dasher, Striker, Gunner, Launcher, and Brute appear; Brute is 5 HP / 4 attack in Classic. The Core starts at ${CLASSIC_BALANCE.coreHp} HP and never heals; the run ends when it reaches 0.`),
       ruleItem('Puzzle & lab tiers:', `puzzles and the lab keep fixed, cumulative level unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells in a line; only walls block and the landing cell must be free.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),

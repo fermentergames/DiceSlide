@@ -80,6 +80,8 @@ export const BALANCE = {
   bombFuse: 3,
   bombDamage: 2,
   bombRadius: 2,
+  /** Enemy phases skipped after a contact or teleport stun. */
+  enemyStunTurns: 2,
 } as const;
 
 export interface CombatTuning {
@@ -364,7 +366,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
   },
   rhino: {
     name: 'Rhino',
-    speed: 2,
+    speed: 1,
     hp: 5,
     attack: 3,
     huntsDice: false,

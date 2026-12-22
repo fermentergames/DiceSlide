@@ -1,5 +1,5 @@
 import { BALANCE, ENEMY_STATS } from './balance';
-import { canEnemyBeatDie, findLineTarget } from './combat';
+import { canEnemyBeatDie, findLineTarget, isEnemyStunned } from './combat';
 import {
   addPos,
   findDieAt,
@@ -176,6 +176,32 @@ export function nextStep(state: GameState, from: Pos, field?: DistanceField): Po
   return nextStepToward(state, from, field ?? computeDistanceField(state), [state.core.pos]);
 }
 
+/** Legal diagonal step closest to the preferred targets when no full path exists. */
+function bestEffortDiagonalStep(
+  state: GameState,
+  from: Pos,
+  goals: readonly Pos[],
+): Pos | null {
+  let best: Pos | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const delta of DIAGONAL_OFFSETS) {
+    const neighbor = addPos(from, delta);
+    if (
+      !isInBounds(state.grid, neighbor) ||
+      blockedForStep(state, neighbor) ||
+      !canStepDiagonal(state, from, neighbor)
+    ) {
+      continue;
+    }
+    const distance = Math.min(...goals.map((goal) => manhattan(neighbor, goal)));
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = neighbor;
+    }
+  }
+  return best;
+}
+
 /**
  * Picks an enemy's next step. Hunter types first pursue the nearest player die
  * they would strictly beat; otherwise (or for non-hunters) they head for the Core.
@@ -192,12 +218,29 @@ export function chooseEnemyStep(state: GameState, enemy: Enemy, from: Pos = enem
       if (step) {
         return step;
       }
+      if (mode === 'diagonal') {
+        const fallback = bestEffortDiagonalStep(state, from, goals);
+        if (fallback) {
+          return fallback;
+        }
+      }
     }
   }
   if (isSamePos(from, state.core.pos)) {
     return null;
   }
-  return nextStepToward(state, from, computeDistanceField(state, mode), [state.core.pos], mode);
+  const goals = [state.core.pos];
+  const step = nextStepToward(
+    state,
+    from,
+    computeDistanceField(state, mode),
+    goals,
+    mode,
+  );
+  if (step) {
+    return step;
+  }
+  return mode === 'diagonal' ? bestEffortDiagonalStep(state, from, goals) : null;
 }
 
 function chooseDiagonalPrey(state: GameState, enemy: Enemy): Pos | null {
@@ -283,19 +326,108 @@ function isRhinoBlockedStep(state: GameState, pos: Pos, dir: Pos): boolean {
   return !isInBounds(state.grid, next) || isTerrainBlocked(state.terrain, next) || isBombHazardAt(state, next);
 }
 
-/** Picks a deterministic initial cardinal heading, preferring progress toward the Core. */
-export function chooseInitialRhinoHeading(state: GameState, pos: Pos): Pos {
-  const core = state.core.pos;
-  const currentDistance = manhattan(pos, core);
-  let best: Pos = NEIGHBOR_ORDER[0] ?? { c: 0, r: 1 };
-  let bestScore = Number.NEGATIVE_INFINITY;
-  for (const dir of NEIGHBOR_ORDER) {
-    if (isRhinoBlockedStep(state, pos, dir)) {
-      continue;
+function buildUniformDistanceField(
+  state: GameState,
+  goals: readonly Pos[],
+  mode: StepMode = 'orthogonal',
+): DistanceField {
+  const dist: DistanceField = new Map();
+  for (let r = 0; r < state.grid.rows; r += 1) {
+    for (let c = 0; c < state.grid.cols; c += 1) {
+      dist.set(keyOf({ c, r }), Number.POSITIVE_INFINITY);
     }
+  }
+  for (const goal of goals) {
+    dist.set(keyOf(goal), 0);
+  }
+  const visited = new Set<string>();
+  while (true) {
+    let currentKey: string | null = null;
+    let currentDist = Number.POSITIVE_INFINITY;
+    for (const [key, value] of dist) {
+      if (!visited.has(key) && value < currentDist) {
+        currentKey = key;
+        currentDist = value;
+      }
+    }
+    if (currentKey === null) {
+      break;
+    }
+    visited.add(currentKey);
+    const current = parseKey(currentKey);
+    for (const neighbor of stepNeighbors(state, current, mode)) {
+      const neighborKey = keyOf(neighbor);
+      if (visited.has(neighborKey) || blockedForStep(state, neighbor)) {
+        continue;
+      }
+      if (mode === 'diagonal' && !canStepDiagonal(state, current, neighbor)) {
+        continue;
+      }
+      const candidate = currentDist + 1;
+      if (candidate < (dist.get(neighborKey) ?? Number.POSITIVE_INFINITY)) {
+        dist.set(neighborKey, candidate);
+      }
+    }
+  }
+  return dist;
+}
+
+function chooseRhinoTarget(
+  state: GameState,
+  pos: Pos,
+): { goals: Pos[]; field: DistanceField } {
+  const coreGoals = [state.core.pos];
+  const coreField = buildUniformDistanceField(state, coreGoals);
+  let goals: readonly Pos[] = coreGoals;
+  let field = coreField;
+  let bestDistance = coreField.get(keyOf(pos)) ?? Number.POSITIVE_INFINITY;
+  if (state.dice.length > 0) {
+    const dieGoals = state.dice.map((die) => die.pos);
+    const dieField = buildUniformDistanceField(state, dieGoals);
+    const dieDistance = dieField.get(keyOf(pos)) ?? Number.POSITIVE_INFINITY;
+    if (dieDistance <= bestDistance && Number.isFinite(dieDistance)) {
+      goals = dieGoals;
+      field = dieField;
+      bestDistance = dieDistance;
+    }
+  }
+  return { goals: goals.map((goal) => ({ ...goal })), field };
+}
+
+/**
+ * Picks a deterministic cardinal heading toward the nearest die or Core.
+ * Hard blockers and immediate ally collisions are avoided when possible.
+ */
+export function chooseRhinoHeading(state: GameState, pos: Pos): Pos {
+  const { goals, field } = chooseRhinoTarget(state, pos);
+  const hardBlocked = (dir: Pos): boolean => {
     const next = addPos(pos, dir);
-    const score = manhattan(next, core) < currentDistance ? 100 : 0;
-    if (score > bestScore) {
+    return (
+      !isInBounds(state.grid, next) ||
+      isTerrainBlocked(state.terrain, next) ||
+      isBombHazardAt(state, next)
+    );
+  };
+  const occupiedByEnemy = (dir: Pos): boolean =>
+    findEnemyAt(state.enemies, addPos(pos, dir)) !== undefined;
+  const usable = NEIGHBOR_ORDER.filter((dir) => !hardBlocked(dir) && !occupiedByEnemy(dir));
+  const open = NEIGHBOR_ORDER.filter((dir) => !hardBlocked(dir));
+  const candidates = usable.length > 0 ? usable : open.length > 0 ? open : [...NEIGHBOR_ORDER];
+  const scoreOf = (dir: Pos): number => {
+    const next = addPos(pos, dir);
+    const pathScore = field.get(keyOf(next));
+    if (pathScore !== undefined && Number.isFinite(pathScore)) {
+      return pathScore;
+    }
+    return goals.length > 0
+      ? Math.min(...goals.map((goal) => manhattan(next, goal)))
+      : Number.POSITIVE_INFINITY;
+  };
+  let best = candidates[0] ?? NEIGHBOR_ORDER[0] ?? { c: 0, r: 1 };
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const dir of candidates) {
+    const score = scoreOf(dir);
+    if (score < bestScore) {
       bestScore = score;
       best = dir;
     }
@@ -303,25 +435,12 @@ export function chooseInitialRhinoHeading(state: GameState, pos: Pos): Pos {
   return { ...best };
 }
 
-/** Rotates a Rhino's heading deterministically to an open cardinal direction. */
-export function chooseNextRhinoHeading(state: GameState, pos: Pos, previous: Pos): Pos {
-  const rotations: Pos[] = [
-    { c: -previous.r, r: previous.c },
-    { c: previous.r, r: -previous.c },
-    { c: -previous.c, r: -previous.r },
-  ];
-  for (const dir of rotations) {
-    if ((dir.c !== 0 || dir.r !== 0) && !isRhinoBlockedStep(state, pos, dir)) {
-      return { ...dir };
-    }
-  }
-  return { ...previous };
+/** Picks a deterministic initial cardinal heading toward the nearest die or Core. */
+export function chooseInitialRhinoHeading(state: GameState, pos: Pos): Pos {
+  return chooseRhinoHeading(state, pos);
 }
 
 function planRhinoIntent(state: GameState, enemy: Enemy): EnemyIntentPlan | null {
-  if ((enemy.restTurns ?? 0) > 0) {
-    return null;
-  }
   const heading = enemy.heading ?? chooseInitialRhinoHeading(state, enemy.pos);
   const next = addPos(enemy.pos, heading);
   if (isRhinoBlockedStep(state, enemy.pos, heading)) {
@@ -331,15 +450,31 @@ function planRhinoIntent(state: GameState, enemy: Enemy): EnemyIntentPlan | null
 }
 
 function planEnemyMove(state: GameState, enemy: Enemy, maxSteps: number): EnemyIntentPlan | null {
+  const stats = ENEMY_STATS[enemy.kind];
+  const mode: StepMode = stats.diagonalMovement ? 'diagonal' : 'orthogonal';
   const path: Pos[] = [];
   let cursor = enemy.pos;
+  let direction: Pos | null = null;
   for (let stepIndex = 0; stepIndex < maxSteps; stepIndex += 1) {
     if (isSamePos(cursor, state.core.pos)) {
       break;
     }
-    const step = chooseEnemyStep(state, enemy, cursor);
-    if (!step) {
-      break;
+    let step: Pos | null;
+    if (direction) {
+      step = addPos(cursor, direction);
+      if (
+        !isInBounds(state.grid, step) ||
+        blockedForStep(state, step) ||
+        (mode === 'diagonal' && !canStepDiagonal(state, cursor, step))
+      ) {
+        break;
+      }
+    } else {
+      step = chooseEnemyStep(state, enemy, cursor);
+      if (!step) {
+        break;
+      }
+      direction = { c: step.c - cursor.c, r: step.r - cursor.r };
     }
     path.push(step);
     if (isSamePos(step, state.core.pos) || findDieAt(state.dice, step) || findEnemyAt(state.enemies, step)) {
@@ -352,6 +487,9 @@ function planEnemyMove(state: GameState, enemy: Enemy, maxSteps: number): EnemyI
 
 /** Locks an enemy's next action. Plans are recomputed only when spawned or after acting. */
 export function planEnemyIntent(state: GameState, enemy: Enemy): EnemyIntentPlan | null {
+  if (isEnemyStunned(enemy)) {
+    return null;
+  }
   const stats = ENEMY_STATS[enemy.kind];
   switch (stats.behavior) {
     case 'striker': {

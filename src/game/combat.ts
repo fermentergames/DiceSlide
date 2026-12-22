@@ -128,6 +128,13 @@ export function getDieAttackDamage(
   if (hasCatalyst(state, 'highGround') && fromPos.r < enemy.pos.r) {
     damage += TACTIC_TUNING.highGroundBonus;
   }
+  if (
+    hasCatalyst(state, 'giantSlayer') &&
+    die.level <= TACTIC_TUNING.giantSlayerMaxDieLevel &&
+    enemy.maxHp >= TACTIC_TUNING.giantSlayerMinEnemyMaxHp
+  ) {
+    damage += TACTIC_TUNING.giantSlayerPower;
+  }
   return damage;
 }
 
@@ -140,8 +147,12 @@ export function canEnemyBeatDie(
   return getIncomingDamage(state, die, enemy.attack) >= die.hp && getDieBasePower(state, die) < enemy.hp;
 }
 
-export function isEnemyDueThisTurn(enemy: Pick<Enemy, 'countdown'>): boolean {
-  return enemy.countdown <= 1;
+export function isEnemyStunned(enemy: Pick<Enemy, 'stunTurns'>): boolean {
+  return (enemy.stunTurns ?? 0) > 0;
+}
+
+export function isEnemyDueThisTurn(enemy: Pick<Enemy, 'countdown' | 'stunTurns'>): boolean {
+  return !isEnemyStunned(enemy) && enemy.countdown <= 1;
 }
 
 /** Whether the enemy's locked plan aims at this cell (move path, diagonal target, or firing lane). */

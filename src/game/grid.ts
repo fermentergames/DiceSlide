@@ -69,6 +69,20 @@ export function rayCellsUntilWall(
   return cells;
 }
 
+/** Wall-bounded full row or column through `center`, including the center cell. */
+export function getAxisCellsUntilWall(
+  grid: GridSize,
+  terrain: readonly TerrainTile[],
+  center: Pos,
+  axis: 'row' | 'column',
+): Pos[] {
+  const negative = axis === 'row' ? { c: -1, r: 0 } : { c: 0, r: -1 };
+  const positive = axis === 'row' ? { c: 1, r: 0 } : { c: 0, r: 1 };
+  const before = rayCellsUntilWall(grid, terrain, center, negative).reverse();
+  const after = rayCellsUntilWall(grid, terrain, center, positive);
+  return [...before, { ...center }, ...after];
+}
+
 export function findTerrainAt(
   terrain: readonly TerrainTile[],
   pos: Pos,

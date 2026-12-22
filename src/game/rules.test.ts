@@ -14,6 +14,7 @@ import {
   actionEndsTurn,
   createClassicState,
   createInitialState,
+  createLabState,
   dispatch,
   dispatchPlayerAction,
   findSafeEnemySpawnPos,
@@ -891,6 +892,25 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     expect(moved?.pos).toEqual({ c: 0, r: 2 });
   });
 
+  it('replans a non-collinear dasher intent into a straight move', () => {
+    const dasher = makeEnemy('dasher', 1, { c: 2, r: 1 }, {
+      countdown: 1,
+      intent: { kind: 'move', path: [{ c: 2, r: 2 }, { c: 1, r: 2 }] },
+    });
+    const state = makeState(
+      {
+        enemies: [dasher],
+        terrain: [{ pos: { c: 2, r: 3 }, kind: 'wall' }],
+      },
+      'small',
+    );
+    runEnemyPhase(state, []);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 2, r: 2 },
+      countdown: ENEMY_STATS.dasher.speed,
+    });
+  });
+
   it('holds a fully blocked enemy ready at countdown 1 and retries when the blocker clears', () => {
     const blocked = makeEnemy('grunt', 1, { c: 2, r: 0 }, {
       countdown: 1,
@@ -1003,9 +1023,9 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     });
   });
 
-  it('keeps a striker locked on a diagonal intent after its target die moves away', () => {
-    const lockedIntent = { kind: 'diagonal' as const, target: { c: 2, r: 2 } };
-    const striker = makeEnemy('striker', 1, { c: 1, r: 1 }, {
+  it('replans a stale diagonal striker intent and moves diagonally', () => {
+    const lockedIntent = { kind: 'diagonal' as const, target: { c: 2, r: 3 } };
+    const striker = makeEnemy('striker', 1, { c: 1, r: 2 }, {
       countdown: 1,
       intent: lockedIntent,
     });
@@ -1018,25 +1038,48 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     expect(state.dice[0]?.pos).toEqual({ c: 3, r: 3 });
     expect(state.enemies[0]).toMatchObject({
       id: 1,
-      pos: { c: 1, r: 1 },
+      pos: { c: 2, r: 3 },
       countdown: ENEMY_STATS.striker.speed,
-      intent: { kind: 'diagonal', target: { c: 2, r: 2 } },
     });
-    expect(events.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(true);
-    expect(events.find((event) => event.type === 'enemyStrike')).toMatchObject({
-      enemyId: 1,
-      enemyKind: 'striker',
-      enemyPos: { c: 1, r: 1 },
-      attackKind: 'diagonal',
-      cells: [{ c: 2, r: 2 }],
-    });
+    expect(state.enemies[0]?.intent?.kind).toBe('move');
+    expect(events.some((event) => event.type === 'enemyMoved' && event.enemyId === 1)).toBe(true);
+    expect(events.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(false);
+  });
 
-    runEnemyPhase(state, events);
-    runEnemyPhase(state, events);
-    expect(state.enemies[0]).toMatchObject({
-      countdown: ENEMY_STATS.striker.speed,
-      intent: { kind: 'diagonal', target: { c: 2, r: 2 } },
+  it('lets a striker move diagonally again after killing a die', () => {
+    const striker = makeEnemy('striker', 1, { c: 1, r: 2 }, { countdown: 1 });
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 1, 1)],
+      enemies: [striker],
     });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice).toEqual([]);
+    expect(state.enemies[0]).toMatchObject({
+      id: 1,
+      pos: { c: 1, r: 2 },
+      countdown: ENEMY_STATS.striker.speed,
+    });
+    expect(state.enemies[0]?.intent).toEqual({ kind: 'move', path: [{ c: 2, r: 3 }] });
+
+    const survivor = state.enemies[0];
+    if (!survivor) {
+      throw new Error('Expected striker to survive');
+    }
+    survivor.countdown = 1;
+    runEnemyPhase(state, events);
+    expect(state.enemies[0]?.pos).toEqual({ c: 2, r: 3 });
+  });
+
+  it('spawns lab strikers on the Core parity with diagonal move intents', () => {
+    const state = createLabState('striker', 4242);
+    const coreParity = (state.core.pos.c + state.core.pos.r) % 2;
+    const strikers = state.enemies.filter((enemy) => enemy.kind === 'striker');
+    expect(strikers).toHaveLength(3);
+    expect(
+      strikers.every((enemy) => (enemy.pos.c + enemy.pos.r) % 2 === coreParity),
+    ).toBe(true);
+    expect(strikers.every((enemy) => enemy.intent?.kind === 'move')).toBe(true);
   });
 
   it('lets a gunner shoot the Core or the first die in its line without a counterattack', () => {
@@ -2076,7 +2119,7 @@ describe('debug mode', () => {
 });
 
 describe('teleporter, rhino, and safe enemy spawns', () => {
-  it('teleporter jumps to a free upper cell when damaged but alive', () => {
+  it('teleporter jumps, becomes stunned, and wakes after two skipped enemy phases', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 3, 3)],
       enemies: [makeEnemy('teleporter', 1, { c: 2, r: 3 }, { hp: 5, maxHp: 5, countdown: 2 })],
@@ -2092,15 +2135,37 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
     expect(enemy?.hp).toBe(4);
     expect(enemy?.pos.r).toBeLessThan(2);
     expect(enemy?.pos).not.toEqual({ c: 2, r: 3 });
+    expect(enemy).toMatchObject({ countdown: 0, intent: null, stunTurns: 2 });
     expect(result.events.find((event) => event.type === 'enemyTeleported')).toMatchObject({
       enemyId: 1,
       enemyKind: 'teleporter',
       from: { c: 2, r: 3 },
     });
+    expect(getEnemyIntents(result.state).find((entry) => entry.enemyId === 1)).toMatchObject({
+      stunned: true,
+      countdown: 0,
+      actsNextAction: false,
+      plan: null,
+      preview: null,
+    });
+
+    runEnemyPhase(result.state, []);
+    expect(result.state.enemies.find((candidate) => candidate.id === 1)).toMatchObject({
+      countdown: 0,
+      intent: null,
+      stunTurns: 1,
+    });
+
+    runEnemyPhase(result.state, []);
+    expect(result.state.enemies.find((candidate) => candidate.id === 1)).toMatchObject({
+      countdown: ENEMY_STATS.teleporter.speed,
+      stunTurns: 0,
+    });
+    expect(result.state.enemies.find((candidate) => candidate.id === 1)?.intent).not.toBeNull();
   });
 
-  it('rhino moves one cell straight and rests then turns when it hits a wall', () => {
-    const moving = makeState(
+  it('rhino charges one cell every enemy phase in a fixed heading', () => {
+    const state = makeState(
       {
         enemies: [
           makeEnemy('rhino', 1, { c: 2, r: 1 }, { countdown: 1, heading: { c: 1, r: 0 } }),
@@ -2108,12 +2173,23 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
       },
       'small',
     );
-    const moveEvents: Parameters<typeof runEnemyPhase>[1] = [];
-    runEnemyPhase(moving, moveEvents);
-    expect(moving.enemies[0]?.pos).toEqual({ c: 3, r: 1 });
-    expect(moveEvents.some((event) => event.type === 'enemyMoved')).toBe(true);
+    runEnemyPhase(state, []);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 3, r: 1 },
+      heading: { c: 1, r: 0 },
+      countdown: 1,
+      intent: { kind: 'move', path: [{ c: 4, r: 1 }] },
+    });
+    runEnemyPhase(state, []);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 4, r: 1 },
+      heading: { c: 1, r: 0 },
+      countdown: 1,
+    });
+  });
 
-    const walled = makeState(
+  it('stuns a rhino on wall contact, idles for two phases, then wakes and re-aims', () => {
+    const state = makeState(
       {
         enemies: [
           makeEnemy('rhino', 1, { c: 4, r: 1 }, { countdown: 1, heading: { c: 1, r: 0 } }),
@@ -2121,21 +2197,117 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
       },
       'small',
     );
-    const wallEvents: Parameters<typeof runEnemyPhase>[1] = [];
-    runEnemyPhase(walled, wallEvents);
-    expect(walled.enemies[0]?.pos).toEqual({ c: 4, r: 1 });
-    expect(walled.enemies[0]?.restTurns).toBeGreaterThan(0);
-    expect(wallEvents.some((event) => event.type === 'enemyWaited')).toBe(true);
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 4, r: 1 },
+      countdown: 0,
+      intent: null,
+      stunTurns: 2,
+    });
+    expect(events.some((event) => event.type === 'enemyWaited')).toBe(true);
+    expect(getEnemyIntents(state).find((entry) => entry.enemyId === 1)).toMatchObject({
+      stunned: true,
+      countdown: 0,
+      actsNextAction: false,
+      plan: null,
+      preview: null,
+    });
 
-    for (let step = 0; step < 3; step += 1) {
-      const rhino = walled.enemies[0];
-      if (!rhino) {
-        break;
-      }
-      rhino.countdown = 1;
-      runEnemyPhase(walled, []);
-    }
-    expect(walled.enemies[0]?.pos).toEqual({ c: 4, r: 2 });
+    runEnemyPhase(state, []);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 4, r: 1 },
+      countdown: 0,
+      intent: null,
+      stunTurns: 1,
+    });
+
+    runEnemyPhase(state, []);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 4, r: 1 },
+      heading: { c: 0, r: 1 },
+      countdown: 1,
+      stunTurns: 0,
+    });
+    expect(state.enemies[0]?.intent).toEqual({ kind: 'move', path: [{ c: 4, r: 2 }] });
+
+    runEnemyPhase(state, []);
+    expect(state.enemies[0]?.pos).toEqual({ c: 4, r: 2 });
+  });
+
+  it('attacks a die, enters its vacated cell, and then stuns a rhino', () => {
+    const state = makeState(
+      {
+        dice: [makeDie(1, { c: 2, r: 2 }, 3, 3)],
+        enemies: [
+          makeEnemy('rhino', 1, { c: 1, r: 2 }, { countdown: 1, heading: { c: 1, r: 0 } }),
+        ],
+      },
+      'small',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice).toEqual([]);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 2, r: 2 },
+      countdown: 0,
+      intent: null,
+      stunTurns: 2,
+    });
+    expect(events.find((event) => event.type === 'battle')).toMatchObject({
+      attacker: 'enemy',
+      attackKind: 'melee',
+      enemyTo: { c: 2, r: 2 },
+    });
+  });
+
+  it('damages the Core and remains stunned in place on Core contact', () => {
+    const state = makeState(
+      {
+        enemies: [
+          makeEnemy('rhino', 1, { c: 2, r: 4 }, { countdown: 1, heading: { c: 0, r: 1 } }),
+        ],
+      },
+      'small',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.core.hp).toBe(BALANCE.coreHp - ENEMY_STATS.rhino.attack);
+    expect(state.enemies[0]).toMatchObject({
+      pos: { c: 2, r: 4 },
+      countdown: 0,
+      intent: null,
+      stunTurns: 2,
+    });
+    expect(events.some((event) => event.type === 'coreDamaged')).toBe(true);
+  });
+
+  it('stuns a rhino that runs into another enemy without damaging it', () => {
+    const state = makeState(
+      {
+        enemies: [
+          makeEnemy('rhino', 1, { c: 2, r: 2 }, { countdown: 1, heading: { c: 1, r: 0 } }),
+          makeEnemy('grunt', 2, { c: 3, r: 2 }, { countdown: 2 }),
+        ],
+      },
+      'small',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies.find((enemy) => enemy.id === 1)).toMatchObject({
+      pos: { c: 2, r: 2 },
+      countdown: 0,
+      intent: null,
+      stunTurns: 2,
+    });
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(ENEMY_STATS.grunt.hp);
+    expect(events.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(true);
+  });
+
+  it('relocates free diagonal-mover spawns to the Core parity', () => {
+    const state = makeState({}, 'small');
+    const safe = findSafeEnemySpawnPos(state, { c: 2, r: 0 }, true);
+    expect(safe).toEqual({ c: 1, r: 0 });
   });
 
   it('relocates enemy spawns above first, then beside, and never below unless the die is on the top row', () => {

@@ -78,11 +78,30 @@ describe('resolveIntentArrow', () => {
     });
   });
 
+  it('reports stunned enemies with no countdown, intent, or arrow', () => {
+    const rhino = makeEnemy('rhino', 1, { c: 2, r: 3 }, {
+      countdown: 0,
+      intent: null,
+      stunTurns: 2,
+    });
+    const state = makeState({ enemies: [rhino] });
+    const intent = getEnemyIntents(state).find((entry) => entry.enemyId === 1);
+    expect(intent).toMatchObject({
+      countdown: 0,
+      stunned: true,
+      actsNextAction: false,
+      plan: null,
+      preview: null,
+    });
+    expect(resolveIntentArrow(state, rhino.pos, intent!).target).toBeNull();
+  });
+
   it('still clears the arrow for non-move wait previews', () => {
     const state = makeState();
     const intent: EnemyIntent = {
       enemyId: 1,
       countdown: 1,
+      stunned: false,
       actsNextAction: true,
       plan: { kind: 'shoot', dir: { c: 1, r: 0 } },
       preview: { kind: 'wait' },

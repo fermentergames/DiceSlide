@@ -113,6 +113,7 @@
           aria-label="DiceSlide board. Drag dice to merge, move, or attack, or tap a die to pick a target."
         ></canvas>
         <div id="banner" class="banner" aria-live="polite"></div>
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
       </main>
 
       <section id="debug-panel" class="debug-panel" aria-label="Debug tools" hidden>
@@ -152,9 +153,10 @@
         </div>
       </footer>
 
-      <p class="tip" id="tip">
-        Drag a die from the rack onto a mint cell, or drag board dice to merge, move, or attack.
-      </p>
+    </div>
+
+    <div id="rack-tip" class="rack-tip" role="tooltip" hidden>
+      Drag a die from the rack onto a mint cell, or drag board dice to merge, move, or attack.
     </div>
 
     <div id="modal" class="modal" hidden>

@@ -106,6 +106,8 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     enemies,
     projectiles: [],
     hazards: [],
+    carePackages: [],
+    pendingCarePackage: null,
     terrain: (def.terrain ?? []).map((tile) => ({ kind: tile.kind, pos: { ...tile.pos } })),
     rack,
     catalysts: [],

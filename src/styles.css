@@ -349,6 +349,55 @@ button:focus-visible {
   }
 }
 
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 3;
+  max-width: min(320px, calc(100% - 24px));
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 3px 0 rgba(36, 50, 74, 0.18);
+  font-family: var(--font);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+}
+
+.toast.show {
+  animation: toast-pop 2.6s ease both;
+}
+
+.toast[hidden] {
+  display: none;
+}
+
+@keyframes toast-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  10% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  88% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -4px);
+  }
+}
+
 .controls {
   display: grid;
   grid-template-columns: 1.6fr 1fr;
@@ -414,20 +463,6 @@ button:focus-visible {
 .btn.is-placing {
   background: var(--mint-soft);
   cursor: pointer;
-}
-
-.tip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 2.5em;
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 0.78rem;
-  font-weight: 500;
-  line-height: 1.25;
-  text-align: center;
-  flex: 0 0 auto;
 }
 
 .modal {
@@ -667,10 +702,6 @@ button:focus-visible {
 }
 
 @media (max-height: 650px) {
-  .tip {
-    display: none;
-  }
-
   .app {
     gap: 8px;
     padding-top: 8px;
@@ -710,6 +741,59 @@ button:focus-visible {
 
 .board-tooltip[hidden] {
   display: none;
+}
+
+.rack-tip {
+  position: fixed;
+  z-index: 20;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 9px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 4px 0 rgba(36, 50, 74, 0.18);
+  font-family: var(--font);
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  pointer-events: none;
+  animation: rack-tip-pop 220ms ease both;
+}
+
+.rack-tip::after {
+  content: '';
+  position: absolute;
+  left: var(--caret-x, 50%);
+  bottom: -9px;
+  width: 14px;
+  height: 14px;
+  border-right: 2px solid var(--ink);
+  border-bottom: 2px solid var(--ink);
+  background: var(--card);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.rack-tip.below::after {
+  top: -9px;
+  bottom: auto;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+.rack-tip[hidden] {
+  display: none;
+}
+
+@keyframes rack-tip-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .tt-title {
@@ -795,7 +879,12 @@ button:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
   padding: 8px 10px;
   border: 2.5px solid var(--ink);
   border-radius: 16px;
@@ -1999,14 +2088,6 @@ button:focus-visible {
 
 .catalyst-strip::-webkit-scrollbar {
   display: none;
-}
-
-.catalyst-empty {
-  color: var(--ink-soft);
-  font-size: 0.68rem;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
 }
 
 .catalyst-chip {

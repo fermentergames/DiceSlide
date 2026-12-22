@@ -117,10 +117,7 @@ export class CatalystStrip {
       this.chips.clear();
       this.pinnedId = null;
       this.detail.hidden = true;
-      const empty = document.createElement('span');
-      empty.className = 'catalyst-empty';
-      empty.textContent = 'None yet — clear a wave to draft one';
-      this.root.replaceChildren(empty);
+      this.root.replaceChildren();
       return;
     }
 
@@ -139,8 +136,6 @@ export class CatalystStrip {
         this.closeDetail();
       }
     }
-    this.root.querySelector('.catalyst-empty')?.remove();
-
     const ordered: HTMLButtonElement[] = [];
     for (const item of items) {
       let chip = this.chips.get(item.id);

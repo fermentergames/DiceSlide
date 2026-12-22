@@ -1,4 +1,5 @@
 import { BALANCE } from './balance';
+import { dropCarePackage } from './carePackageBoard';
 import { isClassicMode, isEndlessMode } from './modes';
 import { nextRandom, rollDie } from './rng';
 import {
@@ -19,6 +20,7 @@ import {
   actionTriggerTarget,
   coreTriggerTarget,
   dieTriggerTarget,
+  positionTriggerTarget,
   pushTacticTrigger,
   rackTriggerTarget,
 } from './triggers';
@@ -48,6 +50,8 @@ export interface DieBuffs {
   strideCharges: number;
   diagonalCharges: number;
   pierceCharges: number;
+  /** One-use charges allowing the next merge to combine any two levels. */
+  wildMergeCharges: number;
 }
 
 export function emptyDieBuffs(): DieBuffs {
@@ -63,6 +67,7 @@ export function emptyDieBuffs(): DieBuffs {
     strideCharges: 0,
     diagonalCharges: 0,
     pierceCharges: 0,
+    wildMergeCharges: 0,
   };
 }
 
@@ -112,7 +117,20 @@ export type CatalystId =
   | 'brawler'
   | 'toeToToe'
   | 'pressForward'
-  | 'intoTheBreach';
+  | 'intoTheBreach'
+  | 'combatExperience'
+  | 'waveMending'
+  | 'supplyDrop'
+  | 'leapfrogLine'
+  | 'mergeLine'
+  | 'deathBlast'
+  | 'formation'
+  | 'strideBy'
+  | 'salvage'
+  | 'giantSlayer'
+  | 'coreRetribution'
+  | 'patientEdge'
+  | 'skyDive';
 
 export type CommandId =
   | 'battleCry'
@@ -131,7 +149,9 @@ export type CommandId =
   | 'piercingTips'
   | 'holdTheLine'
   | 'lastPush'
-  | 'cleanSlate';
+  | 'cleanSlate'
+  | 'airDrop'
+  | 'wildMerge';
 
 export type FieldId =
   | 'rackSurge'
@@ -229,6 +249,24 @@ export const TACTIC_TUNING = {
   tacticalReserveExtraActions: 1,
   rackTuneValue: 3,
   cleanSlateRackValue: 3,
+  carePackageOfferCount: 3,
+  waveMendingHeal: 1,
+  leapfrogLineDamage: 1,
+  mergeLineDamage: 1,
+  deathBlastMaxHp: 3,
+  deathBlastDamage: 1,
+  formationPower: 2,
+  strideByDamage: 2,
+  salvageRackSteps: 2,
+  giantSlayerPower: 2,
+  giantSlayerMaxDieLevel: 2,
+  giantSlayerMinEnemyMaxHp: 3,
+  coreRetributionDamage: 2,
+  patientEdgePower: 1,
+  skyDiveStrideCharges: 1,
+  combatExperienceTargetLevel: 1,
+  wildMergeCharges: 1,
+  expansionOfferChance: 0.15,
 } as const;
 
 export const TACTIC_CATEGORY_LABELS: Record<TacticCategory, string> = {
@@ -545,6 +583,97 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `Attack from inside the target's path: gain ${TACTIC_TUNING.intoTheBreachExtraActions} extra action (once per attack).`,
   },
   {
+    id: 'combatExperience',
+    name: 'Combat Experience',
+    icon: '🎖️',
+    category: 'catalyst',
+    description: `Level ${TACTIC_TUNING.combatExperienceTargetLevel} dice: a direct kill raises them to level ${TACTIC_TUNING.combatExperienceTargetLevel + 1} and heals to full (once per die).`,
+  },
+  {
+    id: 'waveMending',
+    name: 'Wave Mending',
+    icon: '🌙',
+    category: 'catalyst',
+    description: `On wave clear: each live die heals ${TACTIC_TUNING.waveMendingHeal} HP.`,
+  },
+  {
+    id: 'supplyDrop',
+    name: 'Supply Drop',
+    icon: '📦',
+    category: 'catalyst',
+    description: `Wave start: drop a care package on a random free tile. A die that reaches it opens a ${TACTIC_TUNING.carePackageOfferCount}-Command pick.`,
+  },
+  {
+    id: 'leapfrogLine',
+    name: 'Leapfrog Quake',
+    icon: '🌪️',
+    category: 'catalyst',
+    description: `On leapfrog: deal ${TACTIC_TUNING.leapfrogLineDamage} damage to enemies in the full row or column of the leap; walls block it.`,
+  },
+  {
+    id: 'mergeLine',
+    name: 'Merge Fault',
+    icon: '📏',
+    category: 'catalyst',
+    description: `On merge: deal ${TACTIC_TUNING.mergeLineDamage} damage to enemies in the full row or column in the merge direction; walls block it.`,
+  },
+  {
+    id: 'deathBlast',
+    name: 'Chain Reaction',
+    icon: '💥',
+    category: 'catalyst',
+    description: `On death of an enemy with max HP ${TACTIC_TUNING.deathBlastMaxHp}+: deal ${TACTIC_TUNING.deathBlastDamage} damage to enemies in the 8 adjacent cells; this can chain.`,
+  },
+  {
+    id: 'formation',
+    name: 'Formation',
+    icon: '🧱',
+    category: 'catalyst',
+    description: `Dice with another friendly die in their row, column, or adjacent cell get +${TACTIC_TUNING.formationPower} power.`,
+  },
+  {
+    id: 'strideBy',
+    name: 'Stride-By',
+    icon: '💨',
+    category: 'catalyst',
+    description: `On a Stride move: deal ${TACTIC_TUNING.strideByDamage} damage to each enemy crossed.`,
+  },
+  {
+    id: 'salvage',
+    name: 'Rack Salvage',
+    icon: '♻️',
+    category: 'catalyst',
+    description: `On friendly die death: advance the rack by ${TACTIC_TUNING.salvageRackSteps} fill step.`,
+  },
+  {
+    id: 'giantSlayer',
+    name: 'Giant Slayer',
+    icon: '🏹',
+    category: 'catalyst',
+    description: `Level 1–${TACTIC_TUNING.giantSlayerMaxDieLevel} dice: +${TACTIC_TUNING.giantSlayerPower} power against enemies with max HP ${TACTIC_TUNING.giantSlayerMinEnemyMaxHp}+.`,
+  },
+  {
+    id: 'coreRetribution',
+    name: 'Core Retribution',
+    icon: '⚡',
+    category: 'catalyst',
+    description: `On Core damage: deal ${TACTIC_TUNING.coreRetributionDamage} damage to enemies in the 8 adjacent cells.`,
+  },
+  {
+    id: 'patientEdge',
+    name: 'Patient Edge',
+    icon: '🧘',
+    category: 'catalyst',
+    description: `On wait: one random die on the bottom row gains +${TACTIC_TUNING.patientEdgePower} power on its next attack.`,
+  },
+  {
+    id: 'skyDive',
+    name: 'Sky Dive',
+    icon: '🪂',
+    category: 'catalyst',
+    description: `On wait: one random die on the top row gains ${TACTIC_TUNING.skyDiveStrideCharges} Stride charge (Stride ${TACTIC_TUNING.tempStrideDistance}).`,
+  },
+  {
     id: 'battleCry',
     name: 'Battle Cry',
     icon: '📣',
@@ -664,6 +793,20 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `Destroy all live dice; every rack slot becomes a level ${TACTIC_TUNING.cleanSlateRackValue} die.`,
   },
   {
+    id: 'airDrop',
+    name: 'Air Drop',
+    icon: '🚁',
+    category: 'command',
+    description: `Drop a care package on a random free tile; a die that reaches it opens a ${TACTIC_TUNING.carePackageOfferCount}-Command pick.`,
+  },
+  {
+    id: 'wildMerge',
+    name: 'Wild Merge',
+    icon: '🔀',
+    category: 'command',
+    description: `The lowest-level live die gains one Wild Merge: its next merge can combine any two levels and raises the higher level by 1.`,
+  },
+  {
     id: 'rackSurge',
     name: 'Rack Surge',
     icon: '⚡',
@@ -750,6 +893,19 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   toeToToe: 'rare',
   pressForward: 'rare',
   intoTheBreach: 'epic',
+  combatExperience: 'rare',
+  waveMending: 'rare',
+  supplyDrop: 'rare',
+  leapfrogLine: 'rare',
+  mergeLine: 'rare',
+  deathBlast: 'rare',
+  formation: 'rare',
+  strideBy: 'rare',
+  salvage: 'rare',
+  giantSlayer: 'rare',
+  coreRetribution: 'rare',
+  patientEdge: 'rare',
+  skyDive: 'rare',
   battleCry: 'common',
   bulwark: 'common',
   aegis: 'rare',
@@ -767,6 +923,8 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   holdTheLine: 'rare',
   lastPush: 'rare',
   cleanSlate: 'rare',
+  airDrop: 'rare',
+  wildMerge: 'rare',
   rackSurge: 'common',
   loadedDice: 'common',
   coreWard: 'rare',
@@ -817,6 +975,8 @@ export function isTacticAvailable(state: GameState, def: TacticDef): boolean {
       );
     case 'fieldMending':
       return state.dice.some((die) => die.hp < die.level);
+    case 'wildMerge':
+      return state.dice.length > 0;
     default:
       return true;
   }
@@ -826,6 +986,24 @@ export function isTacticAvailable(state: GameState, def: TacticDef): boolean {
  * Deterministic pick-3 tactical offers for the just-cleared wave.
  * Uses a local RNG so rack rolls are unaffected and undo reproduces the same offers.
  */
+const EXPANSION_TACTIC_IDS: ReadonlySet<TacticId> = new Set<TacticId>([
+  'combatExperience',
+  'waveMending',
+  'supplyDrop',
+  'leapfrogLine',
+  'mergeLine',
+  'deathBlast',
+  'formation',
+  'strideBy',
+  'salvage',
+  'giantSlayer',
+  'coreRetribution',
+  'patientEdge',
+  'skyDive',
+  'airDrop',
+  'wildMerge',
+]);
+
 export function getTacticOffers(state: GameState): TacticId[] {
   const available = TACTIC_DEFS.filter((def) => isTacticAvailable(state, def));
   const target = Math.min(TACTIC_TUNING.offerCount, available.length);
@@ -833,7 +1011,14 @@ export function getTacticOffers(state: GameState): TacticId[] {
     return [];
   }
   const next = getOfferRng(state.seed, state.waveIndex);
-  const remaining = [...available];
+  const coreAvailable = available.filter((def) => !EXPANSION_TACTIC_IDS.has(def.id));
+  const expansionAvailable = available.filter((def) => EXPANSION_TACTIC_IDS.has(def.id));
+  const canUseCorePool =
+    coreAvailable.length >= target &&
+    coreAvailable.some((def) => def.category === 'catalyst') &&
+    coreAvailable.some((def) => def.category !== 'catalyst');
+  const pool = canUseCorePool ? coreAvailable : available;
+  const remaining = [...pool];
   const selected: TacticDef[] = [];
 
   const pickWeighted = (candidates: readonly TacticDef[]): TacticDef | null => {
@@ -881,6 +1066,28 @@ export function getTacticOffers(state: GameState): TacticId[] {
       break;
     }
     selected.push(wildcard);
+  }
+
+  if (canUseCorePool && selected.length === target && expansionAvailable.length > 0) {
+    const expansionNext = getOfferRng((state.seed ^ 0x51f15e1d) >>> 0, state.waveIndex);
+    if (expansionNext() < TACTIC_TUNING.expansionOfferChance) {
+      const expansionTotalWeight = expansionAvailable.reduce(
+        (total, def) => total + TACTIC_RARITY_WEIGHTS[def.rarity],
+        0,
+      );
+      let roll = expansionNext() * expansionTotalWeight;
+      let expansionPick = expansionAvailable[expansionAvailable.length - 1];
+      for (const def of expansionAvailable) {
+        roll -= TACTIC_RARITY_WEIGHTS[def.rarity];
+        if (roll < 0) {
+          expansionPick = def;
+          break;
+        }
+      }
+      if (expansionPick) {
+        selected[selected.length - 1] = expansionPick;
+      }
+    }
   }
 
   for (let index = selected.length - 1; index > 0; index -= 1) {
@@ -1112,6 +1319,27 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
       }
       break;
     }
+    case 'airDrop': {
+      const dropped = dropCarePackage(state, events);
+      if (dropped) {
+        addTarget(
+          'carePackage',
+          positionTriggerTarget('tile', dropped.pos, undefined, 'Care package'),
+        );
+      }
+      break;
+    }
+    case 'wildMerge': {
+      const target = [...state.dice].sort((a, b) => a.level - b.level || a.id - b.id)[0];
+      if (target) {
+        target.buffs.wildMergeCharges += TACTIC_TUNING.wildMergeCharges;
+        addTarget(
+          'wildMerge',
+          dieTriggerTarget(target, TACTIC_TUNING.wildMergeCharges, 'Wild merge'),
+        );
+      }
+      break;
+    }
     default:
       break;
   }
@@ -1154,6 +1382,7 @@ export function combineDieBuffs(target: PlayerDie, source: PlayerDie): void {
   a.strideCharges += b.strideCharges;
   a.diagonalCharges += b.diagonalCharges;
   a.pierceCharges += b.pierceCharges;
+  a.wildMergeCharges += b.wildMergeCharges;
   for (const entry of b.powerNextTurn) {
     addNextTurnPower(target, entry.amount, entry.expiresOnTurn);
   }
@@ -1219,6 +1448,7 @@ export const PERSISTENT_POWER_CATALYSTS: readonly CatalystId[] = [
   'titanPips',
   'lastStand',
   'cornerPocket',
+  'formation',
 ];
 
 /** Passive per-hit catalysts that only flash their catalyst-rack chip. */
@@ -1226,7 +1456,19 @@ export const QUIET_TRIGGER_CATALYSTS: ReadonlySet<CatalystId> = new Set<Catalyst
   ...PERSISTENT_POWER_CATALYSTS,
   'highGround',
   'rampage',
+  'giantSlayer',
 ]);
+
+export function hasFormationAlly(state: Pick<GameState, 'dice'>, die: PlayerDie): boolean {
+  return state.dice.some((other) => {
+    if (other.id === die.id) {
+      return false;
+    }
+    const dc = Math.abs(other.pos.c - die.pos.c);
+    const dr = Math.abs(other.pos.r - die.pos.r);
+    return other.pos.c === die.pos.c || other.pos.r === die.pos.r || (dc === 1 && dr === 1);
+  });
+}
 
 export function getDieBasePower(state: GameState, die: PlayerDie): number {
   if (!isEndless(state)) {
@@ -1247,6 +1489,9 @@ export function getDieBasePower(state: GameState, die: PlayerDie): number {
   }
   if (hasCatalyst(state, 'cornerPocket') && isCornerPos(state, die.pos)) {
     power += TACTIC_TUNING.cornerPocketPower;
+  }
+  if (hasCatalyst(state, 'formation') && hasFormationAlly(state, die)) {
+    power += TACTIC_TUNING.formationPower;
   }
   return power;
 }

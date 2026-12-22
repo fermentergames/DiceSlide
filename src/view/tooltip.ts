@@ -40,7 +40,7 @@ const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
   grunt: { icon: '👾', gimmickIcon: '🏹', gimmick: 'Hunts weaker dice' },
   runner: { icon: '🏃', gimmickIcon: '🏁', gimmick: 'Rushes the Core' },
   brute: { icon: '💪', gimmickIcon: '🏹', gimmick: 'Hunts; heavy hitter' },
-  dasher: { icon: '💨', gimmickIcon: '⏩', gimmick: 'Moves 2 cells' },
+  dasher: { icon: '💨', gimmickIcon: '⏩', gimmick: 'Moves 2 cells straight' },
   striker: { icon: '🗡️', gimmickIcon: '↗', gimmick: 'Moves & attacks diagonally' },
   gunner: { icon: '🎯', gimmickIcon: '➡️', gimmick: 'Line shot' },
   launcher: { icon: '💣', gimmickIcon: '🚀', gimmick: 'Block the projectile' },
@@ -52,7 +52,7 @@ const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
   cross: { icon: '✚', gimmickIcon: '✚', gimmick: 'Hits all 4 adjacent cells' },
   mother: { icon: '🐣', gimmickIcon: '🥚', gimmick: 'Spawns Runners on death' },
   teleporter: { icon: '🌀', gimmickIcon: '📡', gimmick: 'Teleports above when hit' },
-  rhino: { icon: '🦏', gimmickIcon: '🧱', gimmick: 'Charges straight; rests on walls' },
+  rhino: { icon: '🦏', gimmickIcon: '🧱', gimmick: 'Charges nearest die/Core; stuns on impact' },
 };
 
 export function getEnemyIcon(kind: EnemyKind): string {
@@ -125,6 +125,9 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
           ? ` (needs Lv${TACTIC_TUNING.pierceMinLevel})`
           : '';
       chips.push(`➤ Pierce ×${buffs.pierceCharges}${gate}`);
+    }
+    if (buffs.wildMergeCharges > 0) {
+      chips.push(`🔀 Wild merge ×${buffs.wildMergeCharges}`);
     }
   }
   return {

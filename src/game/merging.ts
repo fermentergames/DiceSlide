@@ -12,6 +12,24 @@ export function getMergedLevel(level: number, maxLevel = Number.POSITIVE_INFINIT
   return Math.min(level + 1, maxLevel);
 }
 
+/** Equal levels merge normally; a Wild Merge charge on either die allows any unequal pair. */
+export function canMergePair(source: PlayerDie, target: PlayerDie): boolean {
+  return (
+    source.level === target.level ||
+    source.buffs.wildMergeCharges > 0 ||
+    target.buffs.wildMergeCharges > 0
+  );
+}
+
+/** The higher of the two levels increases by 1, respecting the mode's level cap. */
+export function getMergeResultLevel(
+  source: PlayerDie,
+  target: PlayerDie,
+  maxLevel = Number.POSITIVE_INFINITY,
+): number {
+  return getMergedLevel(Math.max(source.level, target.level), maxLevel);
+}
+
 function isAligned(a: Pos, b: Pos): boolean {
   return a.c === b.c || a.r === b.r;
 }
@@ -26,13 +44,13 @@ export function findMergePair(state: GameState, from: Pos, to: Pos): MergePair |
   }
   const source = findDieAt(state.dice, from);
   const target = findDieAt(state.dice, to);
-  if (!source || !target || source.id === target.id || source.level !== target.level) {
+  if (!source || !target || source.id === target.id || !canMergePair(source, target)) {
     return null;
   }
   return { source, target };
 }
 
-/** Every equal-level die in the cardinal direction, nearest first. */
+/** Every legal merge target in the cardinal direction, nearest first. */
 export function findMergeTargetsInDirection(
   state: GameState,
   from: Pos,
@@ -56,7 +74,7 @@ export function findMergeTargetsInDirection(
   let r = from.r + dr;
   while (c >= 0 && c < state.grid.cols && r >= 0 && r < state.grid.rows) {
     const other = findDieAt(state.dice, { c, r });
-    if (other && other.id !== source.id && other.level === source.level) {
+    if (other && other.id !== source.id && canMergePair(source, other)) {
       targets.push({ c, r });
     }
     c += dc;
