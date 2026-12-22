@@ -40,4 +40,19 @@ describe('tactic buff icon metadata', () => {
       { text: 'powerful Strides wardens' },
     ]);
   });
+
+  it('only icons the capitalized Block game term, not the verb', () => {
+    const text =
+      'All dice gain 1 Stride charge: move up to 3 cells in a line; only walls block.';
+    const segments = tokenizeTacticDescription(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
+    ).toEqual([{ word: 'stride', icon: 'stride' }]);
+    expect(
+      tokenizeTacticDescription('Block 4').some((segment) => segment.icon === 'block'),
+    ).toBe(true);
+  });
 });

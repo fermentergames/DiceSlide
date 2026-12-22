@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#FFF7EA" />
     <meta
       name="description"
-      content="DiceSlide — merge dice, time your attacks, and survive endless waves of monsters."
+      content="DiceSlide — merge dice, time your attacks, and survive endless waves, Classic surges, or compact puzzles."
     />
     <title>DiceSlide</title>
   </head>
@@ -79,29 +79,32 @@
       <section class="hud" aria-label="Game status">
         <div class="stat stat-hp">
           <span class="stat-label">HP</span>
-          <div class="stat-row">
-            <div class="hp-bar" role="presentation">
-              <span id="hp-fill" class="hp-fill"></span>
-            </div>
-            <span id="hp-value" class="stat-value">10</span>
+          <div class="hp-bar" role="presentation">
+            <span id="hp-fill" class="hp-fill"></span>
           </div>
+          <span id="hp-value" class="stat-value">10</span>
         </div>
         <div class="stat stat-wave">
           <span class="stat-label" id="mode-label">Wave</span>
-          <div class="stat-row">
-            <span id="wave-value" class="stat-value">1</span>
-            <span id="actions-value" class="stat-sub">0 turns</span>
-            <span id="extra-actions-pill" class="extra-actions-pill" hidden>⚡ 0</span>
-            <button
-              id="upgrade-btn"
-              class="upgrade-pill"
-              type="button"
-              aria-label="View current catalysts"
-              title="View current catalysts"
-              hidden
-            >✦ 0</button>
-          </div>
+          <span id="wave-value" class="stat-value">1</span>
+          <span id="actions-value" class="stat-sub">0 turns</span>
+          <span id="spawn-timer-pill" class="extra-actions-pill" hidden>⏱ 4</span>
+          <span id="extra-actions-pill" class="extra-actions-pill" hidden>⚡ 0</span>
+          <button
+            id="upgrade-btn"
+            class="upgrade-pill"
+            type="button"
+            aria-label="View current catalysts"
+            title="View current catalysts"
+            hidden
+          >✦ 0</button>
         </div>
+      </section>
+
+      <section class="hud-catalysts" id="catalyst-hud" aria-label="Current catalysts">
+        <span class="hud-catalysts-label">Catalysts</span>
+        <div id="catalyst-strip" class="catalyst-strip"></div>
+        <span id="catalyst-trigger-live" class="catalyst-trigger-live" role="status" aria-live="polite"></span>
       </section>
 
       <main class="board-wrap" id="board-wrap">
@@ -112,14 +115,22 @@
         <div id="banner" class="banner" aria-live="polite"></div>
       </main>
 
-      <section id="debug-panel" class="debug-panel" aria-label="Debug enemy spawn menu" hidden>
+      <section id="debug-panel" class="debug-panel" aria-label="Debug tools" hidden>
         <div class="debug-head">
-          <span class="debug-title">🐞 Debug spawn</span>
+          <span class="debug-title">🐞 Debug tools</span>
           <button id="debug-cantlose-btn" class="debug-toggle" type="button" aria-pressed="true">🛡 Can't lose</button>
           <button id="debug-clear-btn" class="debug-clear" type="button">Clear enemies</button>
         </div>
-        <span id="debug-hint" class="debug-hint">Pick an enemy, then tap an empty cell.</span>
-        <div id="debug-enemy-list" class="debug-enemy-list" role="toolbar" aria-label="Enemy types"></div>
+        <button id="debug-upgrade-btn" class="debug-upgrade-btn" type="button">✦ Choose upgrade…</button>
+        <div class="debug-section">
+          <span class="debug-section-label">Dice</span>
+          <div id="debug-dice-list" class="debug-dice-list" role="toolbar" aria-label="Debug die levels"></div>
+        </div>
+        <div class="debug-section">
+          <span class="debug-section-label">Enemies</span>
+          <div id="debug-enemy-list" class="debug-enemy-list" role="toolbar" aria-label="Enemy types"></div>
+        </div>
+        <span id="debug-hint" class="debug-hint">Choose an upgrade, pick an enemy or die level, or drag a die level to a free cell.</span>
       </section>
 
       <footer class="controls controls-rack">

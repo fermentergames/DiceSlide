@@ -12,6 +12,8 @@ export interface GridSize {
 
 export type GridPresetName = 'tiny' | 'small' | 'large';
 
+export type GameMode = 'endless' | 'classic' | 'puzzle' | 'lab';
+
 export interface PlayerDie {
   id: number;
   pos: Pos;
@@ -193,9 +195,12 @@ export interface GameState {
   /** Number of upcoming player actions that skip the enemy phase. */
   extraActions: number;
   waveIndex: number;
+  /** Turns until the next Classic surge spawns; null outside Classic. */
+  spawnTurnsRemaining: number | null;
   phase: Phase;
   debugMode: boolean;
   cantLose: boolean;
+  mode: GameMode;
   labMode: boolean;
   puzzleId: string | null;
   puzzleTitle: string | null;
@@ -212,13 +217,71 @@ export type GameAction =
   | { type: 'debugSetEnabled'; enabled: boolean }
   | { type: 'debugSetCantLose'; enabled: boolean }
   | { type: 'debugPlaceEnemy'; kind: EnemyKind; pos: Pos }
-  | { type: 'debugClearEnemies' };
+  | { type: 'debugClearEnemies' }
+  | { type: 'debugApplyTactic'; tacticId: TacticId }
+  | { type: 'debugPlaceDie'; level: number; pos: Pos };
 
 export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie' | 'bothSurvive';
 
 export type AttackKind = 'melee' | 'diagonal' | 'pierce';
 
 export type EnemyStrikeKind = 'melee' | 'diagonal' | 'trident' | 'cross';
+
+export type AbilityId = 'jump' | 'diagonal' | 'pierce' | 'armor' | 'stride';
+
+export type TacticTriggerSource =
+  | { kind: 'catalyst'; id: CatalystId }
+  | { kind: 'tactic'; id: TacticId }
+  | { kind: 'ability'; id: AbilityId };
+
+export type TacticTriggerEffectKind =
+  | 'power'
+  | 'nextTurnPower'
+  | 'backstab'
+  | 'leech'
+  | 'block'
+  | 'ward'
+  | 'stride'
+  | 'heal'
+  | 'stagger'
+  | 'damage'
+  | 'extraAction'
+  | 'coreMaxHp'
+  | 'promote'
+  | 'rackFill'
+  | 'jump'
+  | 'diagonal'
+  | 'pierce'
+  | 'armor';
+
+export type TacticTriggerTargetKind = 'die' | 'enemy' | 'core' | 'tile' | 'rack' | 'action';
+
+export interface TacticTriggerTarget {
+  kind: TacticTriggerTargetKind;
+  id?: number;
+  pos?: Pos;
+  /** Rack slot index for rack targets. */
+  slot?: number;
+  amount?: number;
+  label?: string;
+}
+
+export interface TacticTriggerEffect {
+  kind: TacticTriggerEffectKind;
+  targets: TacticTriggerTarget[];
+  /** Path or area cells used for trail/area highlighting. */
+  cells?: Pos[];
+  label?: string;
+}
+
+export interface TacticTriggeredEvent {
+  type: 'tacticTriggered';
+  source: TacticTriggerSource;
+  actor?: { kind: 'die' | 'enemy' | 'core'; id?: number; pos: Pos };
+  effects: TacticTriggerEffect[];
+  /** Passive per-hit bonus: only flash its catalyst chip, no beat or board callout. */
+  quiet?: boolean;
+}
 
 export interface EnemyMultiHitResult {
   pos: Pos;
@@ -242,9 +305,18 @@ export interface PierceTargetResult {
   enemyRemoved: boolean;
 }
 
+export interface MergeBlastHit {
+  enemyId: number;
+  enemyPos: Pos;
+  enemyHpBefore: number;
+  enemyHpAfter: number;
+  enemyRemoved: boolean;
+}
+
 export type GameEvent =
   | { type: 'rackSlotFilled'; slot: number; value: number }
   | { type: 'diePlaced'; dieId: number; pos: Pos; level: number; hp: number }
+  | { type: 'diceDestroyed'; dieIds: number[] }
   | {
       type: 'diceMerged';
       survivorId: number;
@@ -253,6 +325,13 @@ export type GameEvent =
       to: Pos;
       level: number;
       hp: number;
+    }
+  | {
+      type: 'mergeBlast';
+      dieId: number;
+      pos: Pos;
+      damage: number;
+      hits: MergeBlastHit[];
     }
   | { type: 'dieMoved'; dieId: number; from: Pos; to: Pos; level: number; hp: number }
   | {
@@ -408,6 +487,7 @@ export type GameEvent =
   | { type: 'coreHealed'; amount: number; hp: number }
   | { type: 'waveCleared'; waveIndex: number }
   | { type: 'tacticChosen'; tacticId: TacticId }
+  | TacticTriggeredEvent
   | { type: 'extraActionSpent'; remaining: number }
   | {
       type: 'enemyTeleported';

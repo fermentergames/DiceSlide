@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Enemy, GameEvent, PlayerDie } from '../game/types';
 import { emptyDieBuffs } from '../game/tactics';
 import {
+  buildCombatPresentationTimeline,
   buildEnemyBattleBeats,
   buildEnemyStrikeBeats,
   combatPresentationDurationMs,
@@ -12,6 +13,7 @@ import {
   COMBAT_RETURN_MS,
   COMBAT_STRIKE_MS,
 } from './combatPresentation';
+import { TRIGGER_BEAT_MS, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
 type BattleEvent = Extract<GameEvent, { type: 'battle' }>;
 
@@ -283,5 +285,79 @@ describe('enemy battle presentation timeline', () => {
         },
       ]),
     ).toBe(COMBAT_STRIKE_MS);
+  });
+
+  it('inserts sequential trigger beats after enemy beats and shifts later battles', () => {
+    const triggerEvent: GameEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'bloodiedFury' },
+      effects: [
+        {
+          kind: 'power',
+          targets: [{ kind: 'die', id: 10, pos: { c: 2, r: 3 }, amount: 2 }],
+        },
+      ],
+    };
+    const secondBattle = makeEnemyBattle({
+      enemyId: 2,
+      enemyKind: 'runner',
+      enemyPos: { c: 3, r: 2 },
+      enemyHpAfter: 1,
+      dieHpAfter: 2,
+      outcome: 'bothSurvive',
+    });
+    const events: GameEvent[] = [makeEnemyBattle(), triggerEvent, secondBattle];
+    const timeline = buildCombatPresentationTimeline(events);
+    expect(timeline.battleTimings).toHaveLength(2);
+    expect(timeline.triggerTimings).toHaveLength(1);
+    const firstBattle = timeline.battleTimings[0]!;
+    const trigger = timeline.triggerTimings[0]!;
+    expect(trigger).toEqual({
+      eventIndex: 1,
+      startMs: firstBattle.endMs + COMBAT_BEAT_GAP_MS,
+      endMs: firstBattle.endMs + COMBAT_BEAT_GAP_MS + TRIGGER_BEAT_MS,
+    });
+    expect(timeline.battleTimings[1]!.startMs).toBe(trigger.endMs);
+    expect(timeline.durationMs).toBe(timeline.battleTimings[1]!.endMs);
+  });
+
+  it('starts player-phase trigger beats after the initial lead-in and extends duration', () => {
+    const events: GameEvent[] = [
+      {
+        type: 'tacticTriggered',
+        source: { kind: 'ability', id: 'jump' },
+        effects: [{ kind: 'jump', targets: [{ kind: 'tile', pos: { c: 2, r: 3 } }] }],
+      },
+    ];
+    const timeline = buildCombatPresentationTimeline(events);
+    expect(timeline.triggerTimings).toEqual([
+      {
+        eventIndex: 0,
+        startMs: TRIGGER_FIRST_DELAY_MS,
+        endMs: TRIGGER_FIRST_DELAY_MS + TRIGGER_BEAT_MS,
+      },
+    ]);
+    expect(timeline.durationMs).toBe(TRIGGER_FIRST_DELAY_MS + TRIGGER_BEAT_MS);
+    expect(combatPresentationDurationMs(events)).toBe(TRIGGER_FIRST_DELAY_MS + TRIGGER_BEAT_MS);
+  });
+
+  it('does not allocate a beat for quiet passive triggers', () => {
+    const events: GameEvent[] = [
+      {
+        type: 'tacticTriggered',
+        quiet: true,
+        source: { kind: 'catalyst', id: 'heavyPips' },
+        effects: [
+          {
+            kind: 'damage',
+            targets: [{ kind: 'enemy', id: 1, pos: { c: 2, r: 3 }, amount: 1 }],
+          },
+        ],
+      },
+    ];
+    const timeline = buildCombatPresentationTimeline(events);
+    expect(timeline.triggerTimings).toEqual([]);
+    expect(timeline.durationMs).toBe(0);
+    expect(combatPresentationDurationMs(events)).toBe(0);
   });
 });

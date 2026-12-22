@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import { TACTIC_DEFS } from '../game/tactics';
+import { BUFF_ICON_PATHS, TACTIC_BUFF_ICON } from './buffIcons';
+import {
+  ABILITY_ICON_KEY,
+  formatTriggerTargetLabel,
+  getTriggerEffectColor,
+  getTriggerSourceMeta,
+  getTriggerSummary,
+} from './triggerMeta';
+
+describe('trigger metadata', () => {
+  it('resolves every catalyst and tier ability to an icon or glyph', () => {
+    for (const def of TACTIC_DEFS.filter((candidate) => candidate.category === 'catalyst')) {
+      const meta = getTriggerSourceMeta({ kind: 'catalyst', id: def.id as never });
+      expect(meta.name).toBe(def.name);
+      expect(meta.categoryLabel).toBe('Catalyst');
+      if (meta.iconKey) {
+        expect(BUFF_ICON_PATHS[meta.iconKey].length).toBeGreaterThan(0);
+      } else {
+        expect(meta.glyph.length).toBeGreaterThan(0);
+      }
+    }
+    for (const [id, iconKey] of Object.entries(ABILITY_ICON_KEY)) {
+      expect(BUFF_ICON_PATHS[iconKey].length).toBeGreaterThan(0);
+      const meta = getTriggerSourceMeta({
+        kind: 'ability',
+        id: id as keyof typeof ABILITY_ICON_KEY,
+      });
+      expect(meta.categoryLabel).toBe('Ability');
+      expect(meta.glyph.length).toBeGreaterThan(0);
+    }
+    for (const iconKey of Object.values(TACTIC_BUFF_ICON)) {
+      if (iconKey) {
+        expect(BUFF_ICON_PATHS[iconKey].length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('formats target labels and effect colors', () => {
+    expect(formatTriggerTargetLabel({ kind: 'block', targets: [] }, { kind: 'die', amount: 2 })).toBe(
+      'Block 2',
+    );
+    expect(
+      formatTriggerTargetLabel({ kind: 'extraAction', targets: [] }, { kind: 'action', amount: 1 }),
+    ).toBe('+1 action');
+    expect(
+      formatTriggerTargetLabel({ kind: 'jump', targets: [] }, { kind: 'tile', pos: { c: 0, r: 0 } }),
+    ).toBe('Jump');
+    expect(
+      formatTriggerTargetLabel(
+        { kind: 'stride', targets: [], label: 'Stride 3' },
+        { kind: 'tile', pos: { c: 0, r: 0 } },
+      ),
+    ).toBe('Stride 3');
+    expect(getTriggerEffectColor('power')).toBeTruthy();
+    expect(getTriggerEffectColor('leech')).toBeTruthy();
+  });
+
+  it('summarizes a trigger with source name and effect labels', () => {
+    const summary = getTriggerSummary({
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'placementGuard' },
+      effects: [
+        {
+          kind: 'block',
+          targets: [{ kind: 'die', id: 1, pos: { c: 0, r: 0 }, amount: 2 }],
+        },
+      ],
+    });
+    expect(summary).toBe('Placement Guard: Block 2');
+  });
+});

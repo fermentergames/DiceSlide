@@ -9,9 +9,10 @@ import {
   manhattan,
   rayCellsUntilWall,
 } from './grid';
+import { getMaxDieLevel } from './modes';
 import { findMergePair, getMergedLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
-import { createInitialState, dispatch } from './rules';
+import { createClassicState, createInitialState, dispatch } from './rules';
 import { getEmptyDeployCells, getReadyRackIndices } from './supply';
 import {
   getTacticDef,
@@ -28,6 +29,18 @@ export interface SimulationResult {
   won: boolean;
   wave: number;
   wavesCleared: number;
+  actions: number;
+  coreHp: number;
+  maxDieLevel: number;
+  attacks: number;
+  killsByAttack: number;
+  diceLost: number;
+}
+
+export interface ClassicSimulationResult {
+  reachedLimit: boolean;
+  defeated: boolean;
+  surgeReached: number;
   actions: number;
   coreHp: number;
   maxDieLevel: number;
@@ -198,7 +211,7 @@ function chooseBestMerge(state: GameState, policy: BotPolicy): MergeChoice | nul
       if (sourceGuard && !targetGuard) {
         continue;
       }
-      const newLevel = getMergedLevel(pair.source.level);
+      const newLevel = getMergedLevel(pair.source.level, getMaxDieLevel(state));
       let score = newLevel * 30 + (targetGuard ? 180 : 0);
       if (policy === 'active') {
         score += (state.grid.rows - pair.target.pos.r) * 6;
@@ -495,6 +508,8 @@ function countDiceLost(event: GameEvent): number {
       return event.dieHpAfter <= 0 ? 1 : 0;
     case 'pierce':
       return event.dieRemoved ? 1 : 0;
+    case 'diceDestroyed':
+      return event.dieIds.length;
     case 'enemyShot':
       return event.target === 'die' && event.dieHpAfter === 0 ? 1 : 0;
     case 'enemyFlame':
@@ -538,6 +553,7 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'leapfrogShockwave',
   'leapfrogVitality',
   'mergePulse',
+  'mergeBlast',
   'mergeWard',
   'plunge',
   'opportunist',
@@ -550,6 +566,7 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'fieldMending',
   'lastPush',
   'fieldPromotion',
+  'cleanSlate',
   'tacticalReserve',
   'battleCry',
   'intoTheBreach',
@@ -688,6 +705,14 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 66 + diceCount * 3;
     case 'mergePulse':
       return 66;
+    case 'mergeBlast':
+      return 58 + diceCount * 2;
+    case 'cleanSlate':
+      return state.dice.length === 0
+        ? 72
+        : state.dice.every((die) => die.level < 3)
+          ? 36 + diceCount * 4
+          : 8;
     case 'counterweight':
       return 58;
     case 'soulHarvest':
@@ -816,6 +841,67 @@ export function runSimulation(
     won: state.phase === 'victory' || wavesCleared >= waveLimit,
     wave: state.waveIndex + 1,
     wavesCleared,
+    actions,
+    coreHp: state.core.hp,
+    maxDieLevel,
+    attacks,
+    killsByAttack,
+    diceLost,
+  };
+}
+
+export function runClassicSimulation(
+  seed: number,
+  policy: BotPolicy,
+  maxActions = 1200,
+  targetSurge?: number,
+): ClassicSimulationResult {
+  let state = createClassicState(seed);
+  let actions = 0;
+  let attacks = 0;
+  let killsByAttack = 0;
+  let diceLost = 0;
+  let maxDieLevel = 0;
+
+  let step = 0;
+  while (
+    step < maxActions &&
+    state.phase === 'playing' &&
+    (targetSurge === undefined || state.waveIndex + 1 < targetSurge)
+  ) {
+    const action = chooseBotAction(state, policy);
+    const result = dispatch(state, action);
+    if (!result.changed) {
+      throw new Error(`Bot action was rejected: ${JSON.stringify(action)}`);
+    }
+    if (action.type === 'attackEnemy') {
+      attacks += 1;
+    }
+    for (const event of result.events) {
+      if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
+        killsByAttack += 1;
+      } else if (event.type === 'pierce') {
+        for (const target of event.targets) {
+          if (target.enemyRemoved) {
+            killsByAttack += 1;
+          }
+        }
+      }
+      diceLost += countDiceLost(event);
+    }
+    state = result.state;
+    actions += 1;
+    step += 1;
+    for (const die of state.dice) {
+      maxDieLevel = Math.max(maxDieLevel, die.level);
+    }
+  }
+
+  return {
+    reachedLimit:
+      targetSurge !== undefined && state.phase === 'playing' && state.waveIndex + 1 >= targetSurge,
+    defeated: state.phase === 'defeat',
+    surgeReached: state.waveIndex + 1,
     actions,
     coreHp: state.core.hp,
     maxDieLevel,

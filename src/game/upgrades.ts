@@ -75,3 +75,59 @@ export function getLegacyDieAbilities(level: number): DieAbilities {
     strideDistance: stride ? BALANCE.strideDistance : 0,
   };
 }
+
+/** Fixed, cumulative upgrades at these die levels for Classic mode. */
+export const CLASSIC_UNLOCKS: readonly TierUnlock[] = [
+  {
+    level: 1,
+    id: 'jump',
+    name: 'Leapfrog',
+    icon: '⤴',
+    short: 'Leapfrog',
+    description: 'Jump over an adjacent die or the Core.',
+  },
+  {
+    level: 3,
+    id: 'diagonal',
+    name: 'Diagonal strike',
+    icon: '↗',
+    short: 'Diag',
+    description: 'Attack diagonally.',
+  },
+  {
+    level: 4,
+    id: 'stride',
+    name: 'Stride',
+    icon: '⇥',
+    short: `Stride ${BALANCE.strideDistance}`,
+    description: `Move ${BALANCE.strideDistance} cells in a line; only walls block; landing must be free.`,
+  },
+  {
+    level: 5,
+    id: 'armor',
+    name: 'Armor 1',
+    icon: '🛡',
+    short: 'Armor 1',
+    description: 'Reduce each incoming hit by 1.',
+  },
+  {
+    level: 6,
+    id: 'pierce',
+    name: 'Pierce',
+    icon: '➤',
+    short: `Pierce ${BALANCE.pierceLength}`,
+    description: `Cardinal attacks hit enemies in the next ${BALANCE.pierceLength} cells; advance to a killed target.`,
+  },
+];
+
+export function getClassicDieAbilities(level: number): DieAbilities {
+  const stride = level >= 4;
+  return {
+    jump: true,
+    diagonal: level >= 3,
+    pierce: level >= 6,
+    armor: level >= 5 ? 1 : 0,
+    stride,
+    strideDistance: stride ? BALANCE.strideDistance : 0,
+  };
+}

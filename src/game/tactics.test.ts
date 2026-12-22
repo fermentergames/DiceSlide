@@ -7,9 +7,11 @@ import { createInitialState, dispatch, dispatchPlayerAction, resolveEnemyPhase, 
 import {
   addNextTurnPower,
   applyTactic,
+  COMMAND_POWER_BY_RARITY,
   emptyDieBuffs,
   getDieAbilities,
   getDieBasePower,
+  getDiePersistentPowerBonus,
   getNextTurnPower,
   getTacticDef,
   getTacticOffers,
@@ -390,7 +392,10 @@ describe('temporary buff lifecycle', () => {
     const event = result.events.find((candidate) => candidate.type === 'pierce');
     expect(event?.type).toBe('pierce');
     if (event?.type === 'pierce') {
-      expect(event.targets.map((target) => target.attackDamage)).toEqual([5, 5]);
+      expect(event.targets.map((target) => target.attackDamage)).toEqual([
+        BALANCE.endlessDieBaseDamage + TACTIC_TUNING.battleCryPower,
+        BALANCE.endlessDieBaseDamage + TACTIC_TUNING.battleCryPower,
+      ]);
     }
     expect(result.state.dice[0]?.buffs.powerNext).toBe(0);
     expect(result.state.dice[0]?.buffs.pierceCharges).toBe(0);
@@ -742,11 +747,11 @@ describe('catalysts', () => {
     ).toBe(1);
   });
 
-  it('triggers Executioner’s Chain, Rampage, Opportunist, and Keen Edge after a kill', () => {
+  it('triggers Executioner’s Chain, Opportunist, and Keen Edge after a kill', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 4, 4)],
       enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, countdown: 2 })],
-      catalysts: ['executionersChain', 'rampage', 'opportunist', 'keenEdge'],
+      catalysts: ['executionersChain', 'opportunist', 'keenEdge'],
     });
     const result = dispatchPlayerAction(state, {
       type: 'attackEnemy',
@@ -758,7 +763,6 @@ describe('catalysts', () => {
     expect(die.pos).toEqual({ c: 2, r: 3 });
     expect(die.buffs.powerNext).toBe(
       TACTIC_TUNING.executionersChainPower +
-        TACTIC_TUNING.rampagePower +
         TACTIC_TUNING.opportunistPower +
         TACTIC_TUNING.keenEdgePower,
     );
@@ -897,8 +901,8 @@ describe('new endless power, stride, and extra-action catalysts', () => {
     expect(matchup(5, 5, ['heavyPips', 'reinforcedPips', 'titanPips'])).toBe(4);
     expect(matchup(3, 1, ['lastStand'])).toBe(3);
     expect(matchup(3, 1, ['heavyPips', 'lastStand'])).toBe(4);
-    expect(matchup(3, 3, [], { puzzleId: 'legacy', labMode: false })).toBe(3);
-    expect(matchup(3, 3, [], { puzzleId: null, labMode: true })).toBe(3);
+    expect(matchup(3, 3, [], { mode: 'puzzle', puzzleId: 'legacy' })).toBe(3);
+    expect(matchup(3, 3, [], { mode: 'lab', labMode: true })).toBe(3);
   });
 
   it('keeps level-threshold pips active across repeated attacks', () => {
@@ -1345,5 +1349,380 @@ describe('rarity pool expansion', () => {
       { die: 1, fillTurns: 0 },
     ]);
     expect(events).toContainEqual({ type: 'rackSlotFilled', slot: 1, value: 3 });
+  });
+});
+
+describe('rampage, merge blast, clean slate, and power tuning', () => {
+  it('stacks uncapped +1 power on consecutive level 1 attacks and resets on a non-attack turn', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 99,
+          maxHp: 99,
+          attack: 0,
+          countdown: 99,
+        }),
+      ],
+      catalysts: ['rampage'],
+    });
+    const first = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(first.changed).toBe(true);
+    expect(first.state.dice[0]?.buffs.rampageStreak).toBe(1);
+    expect(first.state.enemies[0]?.hp).toBe(98);
+
+    const second = dispatchPlayerAction(first.state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(second.state.dice[0]?.buffs.rampageStreak).toBe(2);
+    expect(second.state.enemies[0]?.hp).toBe(96);
+
+    const third = dispatchPlayerAction(second.state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(third.state.dice[0]?.buffs.rampageStreak).toBe(3);
+    expect(third.state.enemies[0]?.hp).toBe(93);
+
+    const waited = dispatchPlayerAction(third.state, { type: 'wait' });
+    expect(waited.state.dice[0]?.buffs.rampageStreak).toBe(0);
+    const afterReset = dispatchPlayerAction(waited.state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(afterReset.state.enemies[0]?.hp).toBe(92);
+  });
+
+  it('does not grant rampage to level 2+ dice and clears the streak when a die levels up', () => {
+    const leveled = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 2, 2)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 99,
+          maxHp: 99,
+          attack: 0,
+          countdown: 99,
+        }),
+      ],
+      catalysts: ['rampage'],
+    });
+    const result = dispatchPlayerAction(leveled, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.state.dice[0]?.buffs.rampageStreak).toBe(0);
+    expect(result.state.enemies[0]?.hp).toBe(98);
+
+    const merge = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 2 }, 1, 1, { rampageStreak: 3 }),
+        makeDie(2, { c: 3, r: 2 }, 1, 1),
+      ],
+      catalysts: ['rampage'],
+    });
+    const merged = dispatchPlayerAction(merge, {
+      type: 'swipeMerge',
+      from: { c: 3, r: 2 },
+      to: { c: 2, r: 2 },
+    });
+    expect(merged.state.dice[0]?.level).toBe(2);
+    expect(merged.state.dice[0]?.buffs.rampageStreak).toBe(0);
+  });
+
+  it('resets other dice streaks when a different die attacks', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 2 }, 1, 1, { rampageStreak: 2 }),
+        makeDie(2, { c: 3, r: 2 }, 1, 1, { rampageStreak: 2 }),
+      ],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 99,
+          maxHp: 99,
+          attack: 0,
+          countdown: 99,
+        }),
+      ],
+      catalysts: ['rampage'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.state.dice.find((die) => die.id === 1)?.buffs.rampageStreak).toBe(3);
+    expect(result.state.dice.find((die) => die.id === 2)?.buffs.rampageStreak).toBe(0);
+  });
+
+  it('deals fixed 2 splash damage to enemies adjacent to the merged die', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 2, 2), makeDie(2, { c: 2, r: 2 }, 2, 2)],
+      enemies: [
+        makeEnemy('grunt', 10, { c: 1, r: 3 }, { hp: 5, maxHp: 5, attack: 0, countdown: 99 }),
+        makeEnemy('grunt', 11, { c: 3, r: 3 }, { hp: 5, maxHp: 5, attack: 0, countdown: 99 }),
+        makeEnemy('grunt', 12, { c: 1, r: 2 }, { hp: 2, maxHp: 2, attack: 0, countdown: 99 }),
+        makeEnemy('grunt', 13, { c: 0, r: 5 }, { hp: 5, maxHp: 5, attack: 0, countdown: 99 }),
+      ],
+      catalysts: ['mergeBlast', 'killChain'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    const merged = result.state.dice[0] as PlayerDie;
+    expect(merged).toMatchObject({ pos: { c: 2, r: 3 }, level: 3, hp: 3 });
+    expect(result.state.enemies.find((enemy) => enemy.id === 10)?.hp).toBe(3);
+    expect(result.state.enemies.find((enemy) => enemy.id === 11)?.hp).toBe(3);
+    expect(result.state.enemies.some((enemy) => enemy.id === 12)).toBe(false);
+    expect(result.state.enemies.find((enemy) => enemy.id === 13)?.hp).toBe(5);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.killChainExtraActions);
+    const blast = result.events.find((event) => event.type === 'mergeBlast');
+    expect(blast).toMatchObject({ damage: TACTIC_TUNING.mergeBlastDamage });
+    if (blast?.type === 'mergeBlast') {
+      expect(blast.hits).toHaveLength(3);
+      expect(blast.hits.find((hit) => hit.enemyId === 12)?.enemyRemoved).toBe(true);
+    }
+  });
+
+  it('destroys all live dice and fills every rack slot with a level 3 die with Clean Slate', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 4, 1), makeDie(2, { c: 3, r: 3 }, 2, 2)],
+      rack: [
+        { die: null, fillTurns: 2 },
+        { die: 1, fillTurns: 0 },
+        { die: 3, fillTurns: 0 },
+      ],
+    });
+    const events: GameEvent[] = [];
+    applyTactic(state, 'cleanSlate', events);
+    expect(state.dice).toEqual([]);
+    expect(state.rack).toEqual([
+      { die: 3, fillTurns: 0 },
+      { die: 3, fillTurns: 0 },
+      { die: 3, fillTurns: 0 },
+    ]);
+    expect(events).toEqual([
+      { type: 'diceDestroyed', dieIds: [1, 2] },
+      { type: 'rackSlotFilled', slot: 0, value: 3 },
+      { type: 'rackSlotFilled', slot: 1, value: 3 },
+      {
+        type: 'tacticTriggered',
+        source: { kind: 'tactic', id: 'cleanSlate' },
+        effects: [
+          {
+            kind: 'rackFill',
+            targets: [
+              { kind: 'rack', slot: 0, amount: 3 },
+              { kind: 'rack', slot: 1, amount: 3 },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('caps catalyst power bonuses at +2 except Merge Pulse next-turn power', () => {
+    const capped = [
+      TACTIC_TUNING.leapfrogMomentumPower,
+      TACTIC_TUNING.leapfrogShockwavePower,
+      TACTIC_TUNING.executionersChainPower,
+      TACTIC_TUNING.bloodiedFuryPower,
+      TACTIC_TUNING.counterweightPower,
+      TACTIC_TUNING.soulHarvestPower,
+      TACTIC_TUNING.deathThroesPower,
+      TACTIC_TUNING.vengeancePower,
+      TACTIC_TUNING.opportunistPower,
+      TACTIC_TUNING.keenEdgePower,
+      TACTIC_TUNING.highGroundBonus,
+      TACTIC_TUNING.lastStandPower,
+      TACTIC_TUNING.brawlerPower,
+      TACTIC_TUNING.mergeBlastDamage,
+      TACTIC_TUNING.rampagePower,
+    ];
+    for (const value of capped) {
+      expect(value).toBeLessThanOrEqual(2);
+    }
+    expect(TACTIC_TUNING.mergePulsePower).toBe(3);
+  });
+
+  it('scales command power by rarity and keeps non-power command tuning unchanged', () => {
+    expect(COMMAND_POWER_BY_RARITY).toEqual({ common: 2, rare: 5, epic: 5 });
+    expect(getTacticDef('battleCry').rarity).toBe('common');
+    expect(getTacticDef('backstab').rarity).toBe('common');
+    expect(getTacticDef('freshEdge').rarity).toBe('common');
+    expect(getTacticDef('sharpenedPips').rarity).toBe('common');
+    expect(getTacticDef('rally').rarity).toBe('common');
+    expect(getTacticDef('lastPush').rarity).toBe('rare');
+    expect(TACTIC_TUNING.battleCryPower).toBe(COMMAND_POWER_BY_RARITY.common);
+    expect(TACTIC_TUNING.backstabPower).toBe(COMMAND_POWER_BY_RARITY.common);
+    expect(TACTIC_TUNING.freshEdgePower).toBe(COMMAND_POWER_BY_RARITY.common);
+    expect(TACTIC_TUNING.sharpenedPipsPower).toBe(COMMAND_POWER_BY_RARITY.common);
+    expect(TACTIC_TUNING.rallyPower).toBe(COMMAND_POWER_BY_RARITY.common);
+    expect(TACTIC_TUNING.lastPushPower).toBe(COMMAND_POWER_BY_RARITY.rare);
+    expect(TACTIC_TUNING.bulwarkBlock).toBe(4);
+    expect(TACTIC_TUNING.leechingStrikeHeal).toBe(4);
+  });
+});
+
+describe('structured trigger events', () => {
+  it('emits catalyst, command, ability, and passive attack triggers after the primary event', () => {
+    const placedState = makeState({
+      rack: [
+        { die: 2, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+      catalysts: ['placementGuard'],
+    });
+    const placed = dispatchPlayerAction(placedState, {
+      type: 'placeRackDie',
+      slot: 0,
+      pos: { c: 1, r: 4 },
+    });
+    const placedDie = placed.state.dice[0] as PlayerDie;
+    expect(placed.events).toContainEqual({
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'placementGuard' },
+      actor: { kind: 'die', id: placedDie.id, pos: { c: 1, r: 4 } },
+      effects: [
+        {
+          kind: 'block',
+          targets: [
+            {
+              kind: 'die',
+              id: placedDie.id,
+              pos: { c: 1, r: 4 },
+              amount: TACTIC_TUNING.placementGuardBlock,
+            },
+          ],
+        },
+      ],
+    });
+
+    const battleCryState = makeState({
+      dice: [makeDie(1, { c: 1, r: 3 }, 2, 2), makeDie(2, { c: 2, r: 3 }, 2, 2)],
+    });
+    const commandEvents: GameEvent[] = [];
+    applyTactic(battleCryState, 'battleCry', commandEvents);
+    expect(commandEvents).toContainEqual({
+      type: 'tacticTriggered',
+      source: { kind: 'tactic', id: 'battleCry' },
+      effects: [
+        {
+          kind: 'power',
+          targets: [
+            {
+              kind: 'die',
+              id: 1,
+              pos: { c: 1, r: 3 },
+              amount: TACTIC_TUNING.battleCryPower,
+            },
+            {
+              kind: 'die',
+              id: 2,
+              pos: { c: 2, r: 3 },
+              amount: TACTIC_TUNING.battleCryPower,
+            },
+          ],
+        },
+      ],
+    });
+
+    const attackState = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 3, { diagonalCharges: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 3, r: 3 }, { hp: 20, maxHp: 20, attack: 0, countdown: 99 }),
+      ],
+      catalysts: ['highGround', 'heavyPips'],
+    });
+    const attacked = dispatchPlayerAction(attackState, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 3, r: 3 },
+    });
+    const triggers = attacked.events.filter(
+      (event): event is Extract<GameEvent, { type: 'tacticTriggered' }> =>
+        event.type === 'tacticTriggered',
+    );
+    expect(triggers.map((trigger) => `${trigger.source.kind}:${trigger.source.id}`)).toEqual(
+      expect.arrayContaining(['ability:diagonal', 'catalyst:highGround', 'catalyst:heavyPips']),
+    );
+    for (const catalystId of ['highGround', 'heavyPips']) {
+      const passiveTrigger = triggers.find(
+        (trigger) => trigger.source.kind === 'catalyst' && trigger.source.id === catalystId,
+      );
+      expect(passiveTrigger?.quiet).toBe(true);
+    }
+    expect(
+      triggers.find((trigger) => trigger.source.kind === 'ability')?.quiet,
+    ).toBeUndefined();
+    const battleIndex = attacked.events.findIndex((event) => event.type === 'battle');
+    const firstTriggerIndex = attacked.events.findIndex((event) => event.type === 'tacticTriggered');
+    expect(battleIndex).toBeGreaterThanOrEqual(0);
+    expect(firstTriggerIndex).toBeGreaterThan(battleIndex);
+
+    const defendState = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { blockNext: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+      catalysts: ['counterweight', 'bloodiedFury'],
+    });
+    const defended = dispatch(defendState, { type: 'wait' });
+    const defendTriggers = defended.events.filter(
+      (event): event is Extract<GameEvent, { type: 'tacticTriggered' }> =>
+        event.type === 'tacticTriggered',
+    );
+    expect(defendTriggers.map((trigger) => trigger.source.id)).toEqual(
+      expect.arrayContaining(['counterweight', 'bloodiedFury']),
+    );
+  });
+
+  it('reports persistent base-power bonuses from always-on catalysts', () => {
+    const pips = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 5, 5)],
+      catalysts: ['heavyPips', 'reinforcedPips', 'titanPips'],
+    });
+    expect(getDiePersistentPowerBonus(pips, pips.dice[0] as PlayerDie)).toBe(3);
+
+    const lastStand = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 1)],
+      catalysts: ['lastStand'],
+    });
+    expect(getDiePersistentPowerBonus(lastStand, lastStand.dice[0] as PlayerDie)).toBe(
+      TACTIC_TUNING.lastStandPower,
+    );
+
+    const corner = makeState({
+      dice: [makeDie(1, { c: 0, r: 0 }, 2, 2)],
+      catalysts: ['cornerPocket'],
+    });
+    expect(getDiePersistentPowerBonus(corner, corner.dice[0] as PlayerDie)).toBe(
+      TACTIC_TUNING.cornerPocketPower,
+    );
+
+    const classic = makeState({
+      mode: 'classic',
+      dice: [makeDie(1, { c: 2, r: 2 }, 5, 5)],
+      catalysts: ['heavyPips'],
+    });
+    expect(getDiePersistentPowerBonus(classic, classic.dice[0] as PlayerDie)).toBe(0);
   });
 });

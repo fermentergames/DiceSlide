@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialState } from '../game/rules';
+import { createClassicState, createInitialState } from '../game/rules';
 import { emptyDieBuffs, TACTIC_TUNING, type DieBuffs } from '../game/tactics';
 import type { Enemy } from '../game/types';
 import { buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './tooltip';
@@ -42,7 +42,7 @@ describe('tooltip content', () => {
   });
 
   it('lists cumulative fixed unlocks in puzzles and the lab', () => {
-    const legacyState = { ...createInitialState(1), puzzleId: 'legacy' };
+    const legacyState = { ...createInitialState(1), mode: 'puzzle' as const, puzzleId: 'legacy' };
     const level1 = buildDieTooltip(legacyState, makeDie(1, 1, 1));
     expect(level1.chips).toEqual(['🔒 None']);
 
@@ -61,6 +61,38 @@ describe('tooltip content', () => {
     ]);
   });
 
+  it('lists the Classic unlock ladder with its shifted thresholds', () => {
+    const classicState = createClassicState(1);
+    expect(buildDieTooltip(classicState, makeDie(1, 1, 1)).chips).toEqual(['⤴ Leapfrog']);
+    expect(buildDieTooltip(classicState, makeDie(2, 3, 3)).chips).toEqual([
+      '⤴ Leapfrog',
+      '↗ Diag',
+    ]);
+    expect(buildDieTooltip(classicState, makeDie(3, 4, 4)).chips).toEqual([
+      '⤴ Leapfrog',
+      '↗ Diag',
+      '⇥ Stride 2',
+    ]);
+    const max = buildDieTooltip(classicState, makeDie(4, 6, 6));
+    expect(max.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['⚔6', '♥6/6']);
+    expect(max.chips).toEqual([
+      '⤴ Leapfrog',
+      '↗ Diag',
+      '⇥ Stride 2',
+      '🛡 Armor 1',
+      '➤ Pierce 3',
+    ]);
+  });
+
+  it('shows persistent catalyst power as a die tooltip chip', () => {
+    const state = createInitialState(1);
+    state.catalysts = ['heavyPips', 'reinforcedPips'];
+    const tip = buildDieTooltip(state, makeDie(2, 4, 4));
+    expect(tip.chipsTitle).toBe('✦ Power & buffs');
+    expect(tip.chips).toEqual(['⚔ Base power +2']);
+    expect(tip.stats[0]?.text).toBe('3');
+  });
+
   it('lists temporary buffs and ability charges in endless instead of automatic level unlocks', () => {
     const bare = createInitialState(1);
     const unbuffed = buildDieTooltip(bare, makeDie(1, 8, 8));
@@ -70,6 +102,7 @@ describe('tooltip content', () => {
     const buffed = makeDie(2, 4, 2, {
       powerNext: 3,
       powerNextTurn: [{ amount: 2, expiresOnTurn: 3 }],
+      rampageStreak: 2,
       backstabNext: 3,
       blockNext: 2,
       wardNext: 1,
@@ -82,6 +115,7 @@ describe('tooltip content', () => {
     const tip = buildDieTooltip(bare, buffed);
     expect(tip.chips).toEqual([
       '⚔ Next attack +3',
+      '💥 Rampage +2',
       '⏳ Next-turn attack +2',
       '🗡 Backstab +3',
       '🛡 Block 2',

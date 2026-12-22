@@ -14,6 +14,7 @@ export type SfxName =
   | 'expand'
   | 'win'
   | 'lose'
+  | 'trigger'
   | 'ui';
 
 export class Sfx {
@@ -135,6 +136,10 @@ export class Sfx {
         case 'lose':
           this.tone(392, 0, 0.24, 'triangle', 0.07, 330);
           this.tone(261.63, 0.2, 0.42, 'triangle', 0.075, 190);
+          break;
+        case 'trigger':
+          this.tone(620, 0, 0.11, 'triangle', 0.045, 880);
+          this.tone(930, 0.05, 0.12, 'sine', 0.03, 1180);
           break;
         case 'ui':
           this.tone(560, 0, 0.045, 'triangle', 0.04);

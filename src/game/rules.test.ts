@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BALANCE, COMBAT_TUNING, ENEMY_STATS, GRID_PRESETS } from './balance';
+import { BALANCE, COMBAT_TUNING, DEBUG_MAX_DIE_LEVEL, ENEMY_STATS, GRID_PRESETS } from './balance';
 import {
   enemyIntentThreatensPos,
   findLineTarget,
@@ -11,6 +11,8 @@ import { findMergeTargetsInDirection, getValidMergeTargets } from './merging';
 import { canMoveDie, findMoveTargetInDirection, getValidMoveTargets } from './movement';
 import { planEnemyIntent } from './pathing';
 import {
+  actionEndsTurn,
+  createClassicState,
   createInitialState,
   dispatch,
   dispatchPlayerAction,
@@ -23,6 +25,7 @@ import { isValidPlacementCell } from './supply';
 import {
   emptyDieBuffs,
   getDieAbilities,
+  getDieBasePower,
   TACTIC_TUNING,
 
   type DieBuffs,
@@ -553,6 +556,7 @@ describe('merging and movement tiers', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 0, r: 2 }, 8, 8)],
       enemies: [makeEnemy('grunt', 1, { c: 1, r: 2 }, { countdown: 5 })],
+      mode: 'puzzle',
       puzzleId: 'stride-test',
     });
     expect(canMoveDie(state, { c: 0, r: 2 }, { c: 2, r: 2 })).toBe(true);
@@ -1907,6 +1911,168 @@ describe('debug mode', () => {
     runEnemyPhase(normal, []);
     expect(normal.phase).toBe('defeat');
   });
+
+  it('grants any catalyst and applies commands/fields immediately without advancing the wave', () => {
+    const base = makeState({
+      debugMode: true,
+      dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
+      enemies: [makeEnemy('grunt', 1, { c: 0, r: 0 }, { countdown: 2 })],
+      rack: [
+        { die: 2, fillTurns: 0 },
+        { die: null, fillTurns: 1 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+
+    const granted = dispatchPlayerAction(base, {
+      type: 'debugApplyTactic',
+      tacticId: 'heavyPips',
+    });
+    expect(granted.changed).toBe(true);
+    expect(granted.state.catalysts).toContain('heavyPips');
+    expect(granted.state.actionsTaken).toBe(base.actionsTaken);
+    expect(granted.state.rack).toEqual(base.rack);
+    expect(granted.state.dice).toEqual(base.dice);
+    expect(granted.state.enemies).toEqual(base.enemies);
+    expect(granted.state.waveIndex).toBe(base.waveIndex);
+    expect(granted.state.phase).toBe('playing');
+    expect(
+      dispatchPlayerAction(granted.state, { type: 'debugApplyTactic', tacticId: 'heavyPips' })
+        .changed,
+    ).toBe(false);
+
+    const cried = dispatchPlayerAction(base, {
+      type: 'debugApplyTactic',
+      tacticId: 'battleCry',
+    });
+    expect(cried.changed).toBe(true);
+    expect(cried.state.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.battleCryPower);
+    expect(cried.state.actionsTaken).toBe(base.actionsTaken);
+    expect(cried.events.some((event) => event.type === 'tacticTriggered')).toBe(true);
+
+    const damaged = {
+      ...base,
+      core: { ...base.core, hp: 4 },
+    };
+    const repaired = dispatchPlayerAction(damaged, {
+      type: 'debugApplyTactic',
+      tacticId: 'fieldRepair',
+    });
+    expect(repaired.changed).toBe(true);
+    expect(repaired.state.core.hp).toBe(Math.min(damaged.core.maxHp, 4 + TACTIC_TUNING.fieldRepairHeal));
+    expect(repaired.state.actionsTaken).toBe(damaged.actionsTaken);
+    expect(repaired.events.some((event) => event.type === 'tacticTriggered')).toBe(true);
+
+    expect(
+      dispatchPlayerAction(makeState({ debugMode: false }), {
+        type: 'debugApplyTactic',
+        tacticId: 'battleCry',
+      }).changed,
+    ).toBe(false);
+    expect(
+      dispatchPlayerAction(makeState({ debugMode: true, phase: 'reward' }), {
+        type: 'debugApplyTactic',
+        tacticId: 'battleCry',
+      }).changed,
+    ).toBe(false);
+    expect(actionEndsTurn({ type: 'debugApplyTactic', tacticId: 'battleCry' })).toBe(false);
+  });
+
+  it('places debug dice of levels 1-6 on any free non-Core cell without spending a turn', () => {
+    const pos = { c: 1, r: 1 };
+    for (let level = 1; level <= DEBUG_MAX_DIE_LEVEL; level += 1) {
+      const base = makeState({
+        debugMode: true,
+        enemies: [makeEnemy('grunt', 1, { c: 0, r: 0 }, { countdown: 2 })],
+        rack: [
+          { die: 1, fillTurns: 0 },
+          { die: 2, fillTurns: 0 },
+          { die: null, fillTurns: 2 },
+        ],
+        catalysts: ['placementGuard'],
+      });
+      expect(isValidPlacementCell(base, pos)).toBe(false);
+
+      const placed = dispatchPlayerAction(base, { type: 'debugPlaceDie', level, pos });
+      expect(placed.changed).toBe(true);
+      expect(placed.state.actionsTaken).toBe(base.actionsTaken);
+      expect(placed.state.rack).toEqual(base.rack);
+      expect(placed.state.enemies).toEqual(base.enemies);
+      expect(placed.state.nextId).toBe(base.nextId + 1);
+      expect(placed.events).toEqual([
+        {
+          type: 'diePlaced',
+          dieId: base.nextId,
+          pos,
+          level,
+          hp: level,
+        },
+      ]);
+      expect(placed.state.dice).toHaveLength(1);
+      expect(placed.state.dice[0]).toMatchObject({
+        id: base.nextId,
+        pos,
+        level,
+        hp: level,
+      });
+      expect(placed.state.dice[0]?.buffs).toEqual(emptyDieBuffs());
+      expect(placed.events.some((event) => event.type === 'tacticTriggered')).toBe(false);
+    }
+    expect(actionEndsTurn({ type: 'debugPlaceDie', level: 2, pos })).toBe(false);
+  });
+
+  it('rejects invalid debug die placements and non-debug use', () => {
+    const base = makeState({
+      debugMode: true,
+      dice: [makeDie(1, { c: 2, r: 2 }, 2, 2)],
+      enemies: [makeEnemy('grunt', 2, { c: 3, r: 1 })],
+      terrain: [{ pos: { c: 1, r: 2 }, kind: 'wall' }],
+      hazards: [
+        {
+          id: 99,
+          kind: 'fire',
+          pos: { c: 2, r: 1 },
+          turnsLeft: 2,
+          damage: 1,
+          createdAtAction: 0,
+        },
+      ],
+    });
+    const invalidAttempts = [
+      { level: 0, pos: { c: 1, r: 1 } },
+      { level: DEBUG_MAX_DIE_LEVEL + 1, pos: { c: 1, r: 1 } },
+      { level: 2.5, pos: { c: 1, r: 1 } },
+      { level: 2, pos: base.core.pos },
+      { level: 2, pos: { c: 2, r: 2 } },
+      { level: 2, pos: { c: 3, r: 1 } },
+      { level: 2, pos: { c: 1, r: 2 } },
+      { level: 2, pos: { c: 2, r: 1 } },
+      { level: 2, pos: { c: -1, r: 0 } },
+    ];
+    for (const attempt of invalidAttempts) {
+      expect(
+        dispatchPlayerAction(base, {
+          type: 'debugPlaceDie',
+          level: attempt.level,
+          pos: attempt.pos,
+        }).changed,
+      ).toBe(false);
+    }
+    expect(
+      dispatchPlayerAction(makeState({ debugMode: false }), {
+        type: 'debugPlaceDie',
+        level: 2,
+        pos: { c: 1, r: 1 },
+      }).changed,
+    ).toBe(false);
+    expect(
+      dispatchPlayerAction(makeState({ debugMode: true, phase: 'reward' }), {
+        type: 'debugPlaceDie',
+        level: 2,
+        pos: { c: 1, r: 1 },
+      }).changed,
+    ).toBe(false);
+  });
 });
 
 describe('teleporter, rhino, and safe enemy spawns', () => {
@@ -2026,5 +2192,202 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
       ],
     });
     expect(findSafeEnemySpawnPos(neverBelow, { c: 1, r: 3 })).toBeNull();
+  });
+});
+
+describe('Classic mode', () => {
+  it('creates a tiny 3x5 run with 15 HP, no build layer, and the opening surge', () => {
+    const state = createClassicState(2);
+    expect(state.mode).toBe('classic');
+    expect(state.labMode).toBe(false);
+    expect(state.puzzleId).toBeNull();
+    expect(state.grid).toEqual(GRID_PRESETS.tiny);
+    expect(state.core).toMatchObject({ hp: 15, maxHp: 15 });
+    expect(state.spawnTurnsRemaining).toBe(4);
+    expect(state.waveIndex).toBe(0);
+    expect(state.catalysts).toEqual([]);
+    expect(state.pendingTacticOffers).toBeNull();
+    expect(state.enemies.map((enemy) => enemy.kind).sort()).toEqual(['grunt', 'runner']);
+  });
+
+  it('uses die level as attack and the Classic tier ladder', () => {
+    const state = createClassicState(2);
+    const dieAt = (level: number): PlayerDie => makeDie(1, { c: 0, r: 0 }, level, level);
+    expect(getDieBasePower(state, dieAt(4))).toBe(4);
+
+    expect(getDieAbilities(state, dieAt(1))).toMatchObject({
+      jump: true,
+      diagonal: false,
+      stride: false,
+      armor: 0,
+      pierce: false,
+    });
+    expect(getDieAbilities(state, dieAt(3)).diagonal).toBe(true);
+    expect(getDieAbilities(state, dieAt(4)).stride).toBe(true);
+    expect(getDieAbilities(state, dieAt(4)).strideDistance).toBe(BALANCE.strideDistance);
+    expect(getDieAbilities(state, dieAt(5)).armor).toBe(1);
+    expect(getDieAbilities(state, dieAt(6)).pierce).toBe(true);
+
+    expect(getIncomingDamage(state, dieAt(4), 3)).toBe(3);
+    expect(getIncomingDamage(state, dieAt(5), 3)).toBe(2);
+  });
+
+  it('caps merging at level 6 and repairs the survivor to full HP', () => {
+    const state = createClassicState(2);
+    state.enemies = [];
+    state.dice = [makeDie(1, { c: 0, r: 0 }, 6, 2), makeDie(2, { c: 1, r: 0 }, 6, 1)];
+    const result = dispatchPlayerAction(state, {
+      type: 'swipeMerge',
+      from: { c: 0, r: 0 },
+      to: { c: 1, r: 0 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice).toHaveLength(1);
+    expect(result.state.dice[0]).toMatchObject({ level: 6, hp: 6 });
+    expect(result.events.find((event) => event.type === 'diceMerged')).toMatchObject({
+      level: 6,
+      hp: 6,
+    });
+
+    const lower = createClassicState(2);
+    lower.enemies = [];
+    lower.dice = [makeDie(3, { c: 0, r: 0 }, 5, 2), makeDie(4, { c: 1, r: 0 }, 5, 1)];
+    const leveled = dispatchPlayerAction(lower, {
+      type: 'swipeMerge',
+      from: { c: 0, r: 0 },
+      to: { c: 1, r: 0 },
+    });
+    expect(leveled.state.dice[0]).toMatchObject({ level: 6, hp: 6 });
+  });
+
+  it('ticks the spawn clock and fast-forwards it when the board is empty', () => {
+    const withEnemy = {
+      ...createClassicState(2),
+      enemies: [makeEnemy('grunt', 1, { c: 0, r: 0 }, { countdown: 99, attack: 0 })],
+      spawnTurnsRemaining: 4,
+    };
+    const ticked = resolveEnemyPhase(withEnemy);
+    expect(ticked.state.spawnTurnsRemaining).toBe(3);
+
+    const empty = { ...createClassicState(2), enemies: [], spawnTurnsRemaining: 4 };
+    const fastForwarded = resolveEnemyPhase(empty);
+    expect(fastForwarded.state.spawnTurnsRemaining).toBe(1);
+    expect(fastForwarded.state.waveIndex).toBe(0);
+    expect(fastForwarded.events.some((event) => event.type === 'waveSpawned')).toBe(false);
+
+    const spawned = resolveEnemyPhase(fastForwarded.state);
+    expect(spawned.state.waveIndex).toBe(1);
+    expect(spawned.state.spawnTurnsRemaining).toBe(4);
+    expect(spawned.state.enemies.length).toBeGreaterThan(0);
+    expect(spawned.events).toContainEqual(
+      expect.objectContaining({ type: 'waveSpawned', label: 'Surge 2' }),
+    );
+  });
+
+  it('holds the spawn at zero while the live cap is full, then refills when room opens', () => {
+    const enemies = Array.from({ length: 5 }, (_, index) =>
+      makeEnemy('grunt', 100 + index, { c: index % 3, r: 0 }, { countdown: 99, attack: 0 }),
+    );
+    const state = {
+      ...createClassicState(2),
+      enemies,
+      spawnTurnsRemaining: 1,
+    };
+    const capped = resolveEnemyPhase(state);
+    expect(capped.state.spawnTurnsRemaining).toBe(0);
+    expect(capped.state.waveIndex).toBe(0);
+    expect(capped.events.some((event) => event.type === 'waveSpawned')).toBe(false);
+
+    const room = { ...capped.state, enemies: capped.state.enemies.slice(0, 4) };
+    const refilled = resolveEnemyPhase(room);
+    expect(refilled.state.waveIndex).toBe(1);
+    expect(refilled.state.spawnTurnsRemaining).toBe(4);
+    expect(refilled.state.enemies).toHaveLength(5);
+  });
+
+  it('grows the arena at Surge 5 and Surge 13, then caps at large', () => {
+    const growSmall = {
+      ...createClassicState(2),
+      enemies: [],
+      dice: [makeDie(1, { c: 0, r: 0 }, 2, 2)],
+      waveIndex: 3,
+      spawnTurnsRemaining: 1,
+    };
+    const first = resolveEnemyPhase(growSmall);
+    expect(first.state.grid).toEqual(GRID_PRESETS.small);
+    expect(first.state.core.pos).toEqual(getCorePos(GRID_PRESETS.small));
+    expect(first.state.dice[0]?.pos).toEqual({ c: 1, r: 1 });
+    expect(first.state.waveIndex).toBe(4);
+    expect(first.state.spawnTurnsRemaining).toBe(4);
+    expect(first.events).toContainEqual(
+      expect.objectContaining({ type: 'arenaExpanded', grid: GRID_PRESETS.small }),
+    );
+    expect(first.events).toContainEqual(
+      expect.objectContaining({ type: 'waveSpawned', label: 'Surge 5' }),
+    );
+
+    const growLarge = {
+      ...first.state,
+      enemies: [],
+      dice: [makeDie(2, { c: 0, r: 0 }, 2, 2)],
+      waveIndex: 11,
+      spawnTurnsRemaining: 1,
+    };
+    const second = resolveEnemyPhase(growLarge);
+    expect(second.state.grid).toEqual(GRID_PRESETS.large);
+    expect(second.state.core.pos).toEqual(getCorePos(GRID_PRESETS.large));
+    expect(second.state.dice[0]?.pos).toEqual({ c: 1, r: 2 });
+    expect(second.state.waveIndex).toBe(12);
+    expect(second.state.spawnTurnsRemaining).toBe(3);
+    expect(second.events).toContainEqual(
+      expect.objectContaining({ type: 'arenaExpanded', grid: GRID_PRESETS.large }),
+    );
+    expect(second.events).toContainEqual(
+      expect.objectContaining({ type: 'waveSpawned', label: 'Surge 13' }),
+    );
+
+    const noMoreGrowth = {
+      ...second.state,
+      enemies: [],
+      waveIndex: 12,
+      spawnTurnsRemaining: 1,
+    };
+    const third = resolveEnemyPhase(noMoreGrowth);
+    expect(third.state.grid).toEqual(GRID_PRESETS.large);
+    expect(third.events.some((event) => event.type === 'arenaExpanded')).toBe(false);
+    expect(third.state.waveIndex).toBe(13);
+  });
+
+  it('never enters a reward or victory phase when the board is cleared', () => {
+    const state = { ...createClassicState(2), enemies: [], spawnTurnsRemaining: 4 };
+    const result = resolveEnemyPhase(state);
+    expect(result.state.phase).toBe('playing');
+    expect(result.state.pendingTacticOffers).toBeNull();
+    expect(
+      result.events.some((event) => event.type === 'waveCleared' || event.type === 'victory'),
+    ).toBe(false);
+  });
+
+  it('pauses the Classic spawn clock while debug mode is active', () => {
+    const state = {
+      ...createClassicState(2),
+      enemies: [],
+      spawnTurnsRemaining: 4,
+      debugMode: true,
+    };
+    const result = resolveEnemyPhase(state);
+    expect(result.state.spawnTurnsRemaining).toBe(4);
+  });
+
+  it('ends the run when Core HP reaches zero in Classic', () => {
+    const state = createClassicState(2);
+    const core = state.core.pos;
+    const runner = makeEnemy('runner', 99, { c: core.c, r: core.r - 1 }, { countdown: 1 });
+    state.enemies = [runner];
+    state.core.hp = 1;
+    runner.intent = planEnemyIntent(state, runner);
+    const result = dispatch(state, { type: 'wait' });
+    expect(result.state.phase).toBe('defeat');
+    expect(result.events.some((event) => event.type === 'defeat')).toBe(true);
   });
 });

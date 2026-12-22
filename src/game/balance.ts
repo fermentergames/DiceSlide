@@ -1,5 +1,59 @@
 import type { EnemyBehavior, EnemyKind, GridPresetName, GridSize } from './types';
 
+export type ClassicEnemyKind =
+  | 'grunt'
+  | 'runner'
+  | 'dasher'
+  | 'striker'
+  | 'gunner'
+  | 'launcher'
+  | 'brute';
+
+export const CLASSIC_BALANCE = {
+  coreHp: 15,
+  maxDieLevel: 6,
+  startGrid: 'tiny' as GridPresetName,
+  /** Grid growth milestones keyed by the 0-based cycle being spawned. */
+  growth: [
+    { cycle: 4, grid: 'small' as GridPresetName },
+    { cycle: 12, grid: 'large' as GridPresetName },
+  ],
+  spawnInterval: 4,
+  lateSpawnFromCycle: 12,
+  lateSpawnInterval: 3,
+  clearFastForwardTurns: 1,
+  liveCap: { tiny: 5, small: 8, large: 10 } as Record<GridPresetName, number>,
+  unlockCycle: {
+    grunt: 0,
+    runner: 0,
+    dasher: 3,
+    striker: 6,
+    gunner: 8,
+    launcher: 10,
+    brute: 16,
+  } as Record<ClassicEnemyKind, number>,
+  costs: {
+    grunt: 2,
+    runner: 1,
+    dasher: 2,
+    striker: 2,
+    gunner: 2,
+    launcher: 2,
+    brute: 4,
+  } as Record<ClassicEnemyKind, number>,
+  groupBudgetBase: 2,
+  groupBudgetPerCycle: 0.15,
+  groupBudgetMax: 4,
+  groupSizeMax: 3,
+  statHpEveryCycles: 15,
+  statAttackEveryCycles: 30,
+  bruteHpBonus: -1,
+  bruteAttackBonus: -2,
+} as const;
+
+/** Highest die level offered by the debug placement palette. */
+export const DEBUG_MAX_DIE_LEVEL = 6;
+
 export const BALANCE = {
   /** Number of visible dice rack slots. */
   rackSlots: 3,

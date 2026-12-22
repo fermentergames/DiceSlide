@@ -7,15 +7,21 @@ export interface DieBuffBadge {
   label: string;
 }
 
-export function getDieBuffBadges(die: PlayerDie): DieBuffBadge[] {
+export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBadge[] {
   const badges: DieBuffBadge[] = [];
   const buffs = die.buffs;
+  if (persistentPower > 0) {
+    badges.push({ key: 'powerPersistent', label: `+${persistentPower}` });
+  }
   if (buffs.powerNext > 0) {
     badges.push({ key: 'powerNext', label: `+${buffs.powerNext}` });
   }
   const nextTurn = getNextTurnPower(die);
   if (nextTurn > 0) {
     badges.push({ key: 'powerNextTurn', label: `+${nextTurn}` });
+  }
+  if (buffs.rampageStreak > 0) {
+    badges.push({ key: 'rampage', label: `+${buffs.rampageStreak}` });
   }
   if (buffs.backstabNext > 0) {
     badges.push({ key: 'backstab', label: `+${buffs.backstabNext}` });
@@ -73,8 +79,14 @@ export class DieBuffOverlay {
     this.seen.clear();
   }
 
-  place(die: PlayerDie, centerX: number, centerY: number, dieSize: number): void {
-    const badges = getDieBuffBadges(die);
+  place(
+    die: PlayerDie,
+    centerX: number,
+    centerY: number,
+    dieSize: number,
+    persistentPower = 0,
+  ): void {
+    const badges = getDieBuffBadges(die, persistentPower);
     let node = this.nodes.get(die.id);
     if (badges.length === 0) {
       if (node) {

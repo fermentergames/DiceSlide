@@ -15,7 +15,9 @@ import {
   rayCellsUntilWall,
 } from '../game/grid';
 import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
+import { canDebugPlaceDie } from '../game/rules';
 import { getEmptyDeployCells } from '../game/supply';
+import { getDiePersistentPowerBonus } from '../game/tactics';
 import type {
   EnemyIntentPlan,
   EnemyKind,
@@ -23,6 +25,8 @@ import type {
   GameState,
   GridSize,
   Pos,
+  TacticTriggerEffect,
+  TacticTriggeredEvent,
   TerrainKind,
 } from '../game/types';
 import {
@@ -33,6 +37,7 @@ import {
   COMBAT_LUNGE_MS,
   COMBAT_RETURN_MS,
   ENEMY_STRIKE_LEAD_MS,
+  getTacticTriggerTimings,
   type EnemyBattleBeat,
   type EnemyBattleDie,
   type EnemyBattleEnemy,
@@ -40,6 +45,13 @@ import {
 } from './combatPresentation';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
 import { DieBuffOverlay } from './buffOverlay';
+import { TacticFxOverlay } from './tacticFxOverlay';
+import { TRIGGER_FX_MS } from './triggerPresentation';
+import {
+  formatTriggerTargetLabel,
+  getTriggerEffectColor,
+  getTriggerEffectPalette,
+} from './triggerMeta';
 import {
   clamp01,
   easeOutBack,
@@ -133,6 +145,90 @@ function isAttackIntent(
   return state.dice.some((die) => isSamePos(die.pos, target));
 }
 
+export interface IntentArrowTarget {
+  target: Pos | null;
+  spawnMarker: Pos | null;
+}
+
+/**
+ * Resolves the cell an intent arrow points at (and launcher spawn marker).
+ * A blocked move keeps its locked path target visible so the player can see
+ * which tile the enemy will enter once the blocker is gone.
+ */
+export function resolveIntentArrow(
+  state: GameState,
+  enemyPos: Pos,
+  intent: EnemyIntent,
+): IntentArrowTarget {
+  let target: Pos | null = null;
+  let spawnMarker: Pos | null = null;
+  const plan = intent.plan;
+  if (plan) {
+    switch (plan.kind) {
+      case 'move':
+        target = plan.path[plan.path.length - 1] ?? null;
+        break;
+      case 'diagonal':
+        target = plan.target;
+        break;
+      case 'shoot':
+      case 'launch':
+      case 'flame': {
+        const ray = rayCellsUntilWall(state.grid, state.terrain, enemyPos, plan.dir);
+        target = ray[ray.length - 1] ?? null;
+        if (plan.kind === 'launch' && ray[0]) {
+          spawnMarker = ray[0];
+        }
+        break;
+      }
+      case 'trident':
+        target = addPos(enemyPos, plan.dir);
+        break;
+      case 'cross':
+        target = null;
+        break;
+      default:
+        break;
+    }
+  }
+
+  if (intent.actsNextAction && intent.preview) {
+    switch (intent.preview.kind) {
+      case 'shoot':
+        if (intent.preview.targetPos) {
+          target = intent.preview.targetPos;
+        }
+        break;
+      case 'flame':
+        if (intent.preview.targetPos) {
+          target = intent.preview.targetPos;
+        } else if (intent.preview.fireCells.length > 0) {
+          target = intent.preview.fireCells[intent.preview.fireCells.length - 1] ?? target;
+        }
+        break;
+      case 'launch':
+        if (intent.preview.spawnPos) {
+          spawnMarker = intent.preview.spawnPos;
+        }
+        break;
+      case 'wait':
+        if (
+          plan?.kind !== 'move' &&
+          plan?.kind !== 'diagonal' &&
+          plan?.kind !== 'trident' &&
+          plan?.kind !== 'cross'
+        ) {
+          target = null;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  return { target, spawnMarker };
+}
+
 interface Layout {
   originX: number;
   originY: number;
@@ -184,7 +280,27 @@ type ScheduledEffect =
       color: string;
       sizeFactor: number;
       liftFactor: number;
+    }
+  | {
+      at: number;
+      kind: 'trigger';
+      event: TacticTriggeredEvent;
+      stackIndex: number;
     };
+
+interface TriggerHighlight {
+  pos: Pos;
+  start: number;
+  duration: number;
+  color: string;
+}
+
+interface TriggerTrail {
+  cells: Pos[];
+  start: number;
+  duration: number;
+  color: string;
+}
 
 interface StagedEnemyVisual {
   center: { x: number; y: number };
@@ -470,6 +586,7 @@ export class BoardRenderer {
 
   private drag: DragVisual | null = null;
   private placementDrag: PlacementDragVisual | null = null;
+  private debugPlacementPreview: number | null = null;
   private deployPreview = false;
   private reducedMotion = false;
 
@@ -477,6 +594,9 @@ export class BoardRenderer {
   private intents: EnemyIntent[] = [];
   private resizeObserver: ResizeObserver | null = null;
   private readonly buffOverlay: DieBuffOverlay | null;
+  private readonly tacticFxOverlay: TacticFxOverlay | null;
+  private triggerHighlights: TriggerHighlight[] = [];
+  private triggerTrails: TriggerTrail[] = [];
   private overlayShakeX = 0;
   private overlayShakeY = 0;
 
@@ -488,6 +608,9 @@ export class BoardRenderer {
     }
     this.ctx = context;
     this.buffOverlay = canvas.parentElement ? new DieBuffOverlay(canvas.parentElement) : null;
+    this.tacticFxOverlay = canvas.parentElement
+      ? new TacticFxOverlay(canvas.parentElement)
+      : null;
 
     if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       const media = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -523,6 +646,7 @@ export class BoardRenderer {
 
   reset(): void {
     this.buffOverlay?.clear();
+    this.tacticFxOverlay?.clear();
     this.prev = null;
     this.prevValues.clear();
     this.ghosts = [];
@@ -530,6 +654,8 @@ export class BoardRenderer {
     this.enemyBattleBeats = [];
     this.enemyStrikes = [];
     this.scheduledEffects = [];
+    this.triggerHighlights = [];
+    this.triggerTrails = [];
     this.holdState = null;
     this.holdUntil = 0;
     this.particles = [];
@@ -542,6 +668,7 @@ export class BoardRenderer {
     this.animStart = 0;
     this.drag = null;
     this.placementDrag = null;
+    this.debugPlacementPreview = null;
     this.deployPreview = false;
     this.intentState = null;
     this.intents = [];
@@ -557,6 +684,10 @@ export class BoardRenderer {
 
   setDeployPreview(active: boolean): void {
     this.deployPreview = active;
+  }
+
+  setDebugPlacementPreview(level: number | null): void {
+    this.debugPlacementPreview = level;
   }
 
   getSlotSize(state: GameState): number {
@@ -604,6 +735,9 @@ export class BoardRenderer {
     this.enemyBattleBeats = [];
     this.enemyStrikes = [];
     this.scheduledEffects = [];
+    this.triggerHighlights = [];
+    this.triggerTrails = [];
+    this.tacticFxOverlay?.clear();
     this.holdState = null;
     this.holdUntil = 0;
     this.particles = [];
@@ -725,6 +859,10 @@ export class BoardRenderer {
     }
 
     const layout = this.computeLayout(next.grid);
+    const triggerTimingByEventIndex = new Map(
+      getTacticTriggerTimings(events).map((timing) => [timing.eventIndex, timing]),
+    );
+    let triggerStackIndex = 0;
     const addFloater = (
       pos: Pos,
       text: string,
@@ -741,6 +879,21 @@ export class BoardRenderer {
         continue;
       }
       switch (event.type) {
+        case 'tacticTriggered': {
+          if (event.quiet) {
+            break;
+          }
+          const timing = triggerTimingByEventIndex.get(eventIndex);
+          const at = now + (this.reducedMotion ? 0 : timing?.startMs ?? 0);
+          this.scheduledEffects.push({
+            at,
+            kind: 'trigger',
+            event,
+            stackIndex: triggerStackIndex,
+          });
+          triggerStackIndex += 1;
+          break;
+        }
         case 'diceMerged':
           this.pulseDice.add(event.survivorId);
           this.spawnParticles(cellCenter(event.to, layout), layout.slot, 7, [
@@ -750,6 +903,37 @@ export class BoardRenderer {
             COLORS.card,
           ], now);
           break;
+        case 'mergeBlast': {
+          for (const hit of event.hits) {
+            this.spawnParticles(cellCenter(hit.enemyPos, layout), layout.slot, 7, [
+              COLORS.coral,
+              COLORS.sunny,
+              COLORS.card,
+            ], now);
+            if (hit.enemyHpBefore > hit.enemyHpAfter) {
+              addFloater(
+                hit.enemyPos,
+                `-${hit.enemyHpBefore - hit.enemyHpAfter}`,
+                COLORS.coralDark,
+              );
+            }
+          }
+          break;
+        }
+        case 'diceDestroyed': {
+          for (const dieId of event.dieIds) {
+            const die = prev.dice.find((candidate) => candidate.id === dieId);
+            if (!die) {
+              continue;
+            }
+            this.spawnParticles(cellCenter(die.pos, layout), layout.slot, 7, [
+              COLORS.coral,
+              COLORS.card,
+              COLORS.sunny,
+            ], now);
+          }
+          break;
+        }
         case 'battle': {
           const beat = beatByEventIndex.get(eventIndex);
           if (beat) {
@@ -1098,6 +1282,10 @@ export class BoardRenderer {
     this.scheduledEffects = pending;
     due.sort((a, b) => a.at - b.at);
     for (const effect of due) {
+      if (effect.kind === 'trigger') {
+        this.activateTriggerEffect(effect.event, effect.at, layout, effect.stackIndex);
+        continue;
+      }
       if (effect.kind === 'particles') {
         const origin =
           effect.origin.kind === 'pos'
@@ -1120,6 +1308,95 @@ export class BoardRenderer {
         );
       }
     }
+  }
+
+  private firstTriggerTargetPos(effects: readonly TacticTriggerEffect[]): Pos | null {
+    for (const effect of effects) {
+      for (const target of effect.targets) {
+        if (target.pos) {
+          return target.pos;
+        }
+      }
+    }
+    return null;
+  }
+
+  private activateTriggerEffect(
+    event: TacticTriggeredEvent,
+    at: number,
+    layout: Layout,
+    stackIndex: number,
+  ): void {
+    if (event.effects.length === 0) {
+      return;
+    }
+    const primaryColor = getTriggerEffectColor(event.effects[0]!.kind);
+    const anchorPos = event.actor?.pos ?? this.firstTriggerTargetPos(event.effects) ?? null;
+    const anchorCenter = anchorPos
+      ? cellCenter(anchorPos, layout)
+      : { x: this.width / 2, y: this.height * 0.16 };
+    const duration = this.reducedMotion ? 550 : TRIGGER_FX_MS;
+    const stackLift = stackIndex * layout.slot * 0.86;
+    const bubbleY = Math.max(layout.slot * 1.1, anchorCenter.y - layout.slot * 0.36);
+
+    for (const effect of event.effects) {
+      const color = getTriggerEffectColor(effect.kind);
+      const palette = getTriggerEffectPalette(effect.kind);
+      if (anchorPos) {
+        this.spawnParticles(anchorCenter, layout.slot, 6, palette, at);
+      }
+      if (effect.cells && effect.cells.length > 1) {
+        this.triggerTrails.push({
+          cells: effect.cells.map((cell) => ({ ...cell })),
+          start: at,
+          duration,
+          color,
+        });
+      }
+      for (const target of effect.targets) {
+        const label = formatTriggerTargetLabel(effect, target);
+        const targetPos = target.pos ?? null;
+        if (targetPos) {
+          const center = cellCenter(targetPos, layout);
+          this.spawnParticles(center, layout.slot, 7, palette, at);
+          this.triggerHighlights.push({
+            pos: { ...targetPos },
+            start: at,
+            duration,
+            color,
+          });
+          if (label && effect.kind !== 'heal') {
+            this.pushFloater(
+              targetPos,
+              label,
+              color,
+              0.28,
+              0.22 + Math.min(stackIndex, 4) * 0.15,
+              at,
+              layout,
+            );
+          }
+        } else if (label) {
+          this.floaters.push({
+            text: label,
+            x: anchorCenter.x,
+            y: anchorCenter.y - stackLift * 0.4,
+            start: at,
+            duration: 1400,
+            color,
+            size: Math.max(15, layout.slot * 0.3),
+          });
+        }
+      }
+    }
+
+    this.tacticFxOverlay?.show(
+      event,
+      anchorCenter.x + this.overlayShakeX,
+      bubbleY + this.overlayShakeY,
+      layout.slot,
+      primaryColor,
+    );
   }
 
   private combatantEndAt(kind: 'die' | 'enemy', beat: ActiveEnemyBattleBeat): number {
@@ -1610,6 +1887,7 @@ export class BoardRenderer {
         : intents;
 
     this.drawCells(ctx, activeState, layout, now);
+    this.drawDebugPlacementPreview(ctx, activeState, layout, now);
     this.drawBombDanger(ctx, activeState, layout, now);
     this.drawHazards(ctx, activeState, layout, now);
     this.drawIntents(ctx, activeState, layout, visibleIntents, now);
@@ -1635,10 +1913,103 @@ export class BoardRenderer {
     this.drawPlacementHover(ctx, layout, now);
     this.drawPlacementDie(ctx, layout, now);
     this.drawShots(ctx, now);
+    this.drawTriggerTrails(ctx, layout, now);
+    this.drawTriggerHighlights(ctx, layout, now);
     this.drawParticles(ctx, now);
     this.drawFloaters(ctx, now);
 
     ctx.restore();
+  }
+
+  private drawTriggerTrails(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
+    this.triggerTrails = this.triggerTrails.filter(
+      (trail) => now < trail.start + trail.duration,
+    );
+    for (const trail of this.triggerTrails) {
+      if (trail.cells.length < 2 || now < trail.start) {
+        continue;
+      }
+      const progress = clamp01((now - trail.start) / trail.duration);
+      const alpha = (1 - progress) * 0.8;
+      ctx.save();
+      ctx.strokeStyle = trail.color;
+      ctx.fillStyle = trail.color;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const cell of trail.cells) {
+        const center = cellCenter(cell, layout);
+        const size = layout.slot * 0.74;
+        roundedRectPath(
+          ctx,
+          center.x - size / 2,
+          center.y - size / 2,
+          size,
+          size,
+          layout.slot * 0.16,
+        );
+        ctx.globalAlpha = alpha * 0.15;
+        ctx.fill();
+      }
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = Math.max(3, layout.slot * 0.12);
+      ctx.beginPath();
+      trail.cells.forEach((cell, index) => {
+        const center = cellCenter(cell, layout);
+        if (index === 0) {
+          ctx.moveTo(center.x, center.y);
+        } else {
+          ctx.lineTo(center.x, center.y);
+        }
+      });
+      ctx.stroke();
+      const headIndex = Math.min(
+        trail.cells.length - 1,
+        Math.floor(easeOutCubic(progress) * (trail.cells.length - 1)),
+      );
+      const head = cellCenter(trail.cells[headIndex]!, layout);
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, layout.slot * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawTriggerHighlights(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
+    this.triggerHighlights = this.triggerHighlights.filter(
+      (highlight) => now < highlight.start + highlight.duration,
+    );
+    for (const highlight of this.triggerHighlights) {
+      if (now < highlight.start) {
+        continue;
+      }
+      const progress = clamp01((now - highlight.start) / highlight.duration);
+      const fade = 1 - progress;
+      const pulse = 0.75 + 0.25 * Math.sin(now / 95);
+      const center = cellCenter(highlight.pos, layout);
+      const size = layout.slot * 0.86;
+      ctx.save();
+      ctx.fillStyle = highlight.color;
+      ctx.strokeStyle = highlight.color;
+      roundedRectPath(
+        ctx,
+        center.x - size / 2,
+        center.y - size / 2,
+        size,
+        size,
+        layout.slot * 0.2,
+      );
+      ctx.globalAlpha = 0.12 + 0.14 * fade;
+      ctx.fill();
+      ctx.globalAlpha = Math.min(1, 0.85 * fade + 0.15) * (0.7 + 0.3 * pulse);
+      ctx.lineWidth = Math.max(2, layout.slot * 0.055);
+      ctx.stroke();
+      ctx.globalAlpha = fade * 0.85;
+      ctx.lineWidth = Math.max(1.5, layout.slot * 0.045);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, layout.slot * (0.3 + 0.42 * easeOutCubic(progress)), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private expansionZoomRaw(now: number): number {
@@ -1755,6 +2126,46 @@ export class BoardRenderer {
       ctx.lineTo(cx, cy + plus);
       ctx.stroke();
       ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  private drawDebugPlacementPreview(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    if (this.debugPlacementPreview === null) {
+      return;
+    }
+    const pulse = 0.65 + 0.35 * Math.sin(now / 180);
+    ctx.save();
+    ctx.fillStyle = COLORS.mint;
+    ctx.strokeStyle = COLORS.mint;
+    ctx.lineWidth = Math.max(1.5, layout.slot * 0.035);
+    for (let r = 0; r < state.grid.rows; r += 1) {
+      for (let c = 0; c < state.grid.cols; c += 1) {
+        const pos = { c, r };
+        if (!canDebugPlaceDie(state, pos)) {
+          continue;
+        }
+        const box = tileBox(pos, layout);
+        const inset = Math.max(2.5, box.size * 0.055);
+        const radius = Math.max(5, box.size * 0.19);
+        roundedRectPath(
+          ctx,
+          box.x + inset,
+          box.y + inset,
+          box.size - inset * 2,
+          box.size - inset * 2,
+          radius,
+        );
+        ctx.globalAlpha = 0.1 + 0.05 * pulse;
+        ctx.fill();
+        ctx.globalAlpha = 0.5 + 0.25 * pulse;
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -2033,37 +2444,8 @@ export class BoardRenderer {
           continue;
         }
       }
-      let target: Pos | null = null;
-      let spawnMarker: Pos | null = null;
+      const { target, spawnMarker } = resolveIntentArrow(state, enemy.pos, intent);
       const plan = intent.plan;
-      if (plan) {
-        switch (plan.kind) {
-          case 'move':
-            target = plan.path[plan.path.length - 1] ?? null;
-            break;
-          case 'diagonal':
-            target = plan.target;
-            break;
-          case 'shoot':
-          case 'launch':
-          case 'flame': {
-            const ray = rayCellsUntilWall(state.grid, state.terrain, enemy.pos, plan.dir);
-            target = ray[ray.length - 1] ?? null;
-            if (plan.kind === 'launch' && ray[0]) {
-              spawnMarker = ray[0];
-            }
-            break;
-          }
-          case 'trident':
-            target = addPos(enemy.pos, plan.dir);
-            break;
-          case 'cross':
-            target = null;
-            break;
-          default:
-            break;
-        }
-      }
 
       let color: string = COLORS.inkSoft;
       let alpha = 0.42;
@@ -2084,23 +2466,7 @@ export class BoardRenderer {
               widthFactor = 0.1;
               break;
             case 'shoot':
-              color = COLORS.coralDark;
-              alpha = 0.96;
-              widthFactor = 0.1;
-              if (intent.preview.targetPos) {
-                target = intent.preview.targetPos;
-              }
-              break;
             case 'flame':
-              color = COLORS.coralDark;
-              alpha = 0.96;
-              widthFactor = 0.1;
-              if (intent.preview.targetPos) {
-                target = intent.preview.targetPos;
-              } else if (intent.preview.fireCells.length > 0) {
-                target = intent.preview.fireCells[intent.preview.fireCells.length - 1] ?? target;
-              }
-              break;
             case 'trident':
             case 'cross':
               color = COLORS.coralDark;
@@ -2111,18 +2477,8 @@ export class BoardRenderer {
               color = COLORS.coralDark;
               alpha = 0.86;
               widthFactor = 0.085;
-              if (intent.preview.spawnPos) {
-                spawnMarker = intent.preview.spawnPos;
-              }
               break;
             case 'wait':
-              if (
-                plan?.kind !== 'diagonal' &&
-                plan?.kind !== 'trident' &&
-                plan?.kind !== 'cross'
-              ) {
-                target = null;
-              }
               break;
           }
         } else {
@@ -2540,6 +2896,7 @@ export class BoardRenderer {
         center.x + offsetX + bump.x + this.overlayShakeX,
         center.y + offsetY + bump.y + this.overlayShakeY,
         (tokenLayout.slot - tokenLayout.gap) * 0.88 * scale,
+        getDiePersistentPowerBonus(state, die),
       );
 
       if (drag && drag.mergeTargets.some((target) => isSamePos(target, die.pos))) {

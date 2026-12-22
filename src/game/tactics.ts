@@ -1,7 +1,27 @@
 import { BALANCE } from './balance';
+import { isClassicMode, isEndlessMode } from './modes';
 import { nextRandom, rollDie } from './rng';
-import { getLegacyDieAbilities, type DieAbilities } from './upgrades';
-import type { GameEvent, GameState, PlayerDie, Pos } from './types';
+import {
+  getClassicDieAbilities,
+  getLegacyDieAbilities,
+  type DieAbilities,
+} from './upgrades';
+import type {
+  GameEvent,
+  GameState,
+  PlayerDie,
+  Pos,
+  TacticTriggerEffect,
+  TacticTriggerEffectKind,
+  TacticTriggerTarget,
+} from './types';
+import {
+  actionTriggerTarget,
+  coreTriggerTarget,
+  dieTriggerTarget,
+  pushTacticTrigger,
+  rackTriggerTarget,
+} from './triggers';
 
 export interface NextTurnPower {
   amount: number;
@@ -13,6 +33,8 @@ export interface DieBuffs {
   powerNext: number;
   /** Power valid only on the immediately following player turn. */
   powerNextTurn: NextTurnPower[];
+  /** Consecutive player-initiated attacks by this level 1 die (Rampage). */
+  rampageStreak: number;
   /** Power added to the next attack only if it comes from outside the target's locked path. */
   backstabNext: number;
   /** Flat reduction applied to the next damaging hit, then cleared. */
@@ -32,6 +54,7 @@ export function emptyDieBuffs(): DieBuffs {
   return {
     powerNext: 0,
     powerNextTurn: [],
+    rampageStreak: 0,
     backstabNext: 0,
     blockNext: 0,
     wardNext: 0,
@@ -58,6 +81,7 @@ export type CatalystId =
   | 'executionersChain'
   | 'bloodiedFury'
   | 'mergePulse'
+  | 'mergeBlast'
   | 'rampage'
   | 'counterweight'
   | 'soulHarvest'
@@ -106,7 +130,8 @@ export type CommandId =
   | 'longReach'
   | 'piercingTips'
   | 'holdTheLine'
-  | 'lastPush';
+  | 'lastPush'
+  | 'cleanSlate';
 
 export type FieldId =
   | 'rackSurge'
@@ -127,17 +152,23 @@ export interface TacticDef {
   description: string;
 }
 
+export const COMMAND_POWER_BY_RARITY: Record<TacticRarity, number> = {
+  common: 2,
+  rare: 5,
+  epic: 5,
+};
+
 export const TACTIC_TUNING = {
   offerCount: 3,
   diagonalMinLevel: 2,
   pierceMinLevel: 3,
   tempStrideDistance: 3,
   positionalStrideDistance: 5,
-  battleCryPower: 4,
+  battleCryPower: COMMAND_POWER_BY_RARITY.common,
   bulwarkBlock: 4,
   aegisWard: 1,
-  leapfrogMomentumPower: 6,
-  leapfrogShockwavePower: 6,
+  leapfrogMomentumPower: 2,
+  leapfrogShockwavePower: 2,
   leapfrogVitalityHeal: 3,
   leapfrogStrideCharges: 1,
   waveRunnerStrideCharges: 1,
@@ -155,22 +186,23 @@ export const TACTIC_TUNING = {
   lastStandPower: 2,
   highGroundBonus: 2,
   plungeHeal: 2,
-  executionersChainPower: 3,
-  bloodiedFuryPower: 4,
+  executionersChainPower: 2,
+  bloodiedFuryPower: 2,
   mergePulsePower: 3,
-  rampagePower: 3,
-  counterweightPower: 4,
-  soulHarvestPower: 3,
-  deathThroesPower: 4,
-  vengeancePower: 3,
+  mergeBlastDamage: 2,
+  rampagePower: 1,
+  counterweightPower: 2,
+  soulHarvestPower: 2,
+  deathThroesPower: 2,
+  vengeancePower: 2,
   placementGuardBlock: 2,
-  opportunistPower: 3,
-  keenEdgePower: 3,
-  backstabPower: 5,
-  freshEdgePower: 5,
-  sharpenedPipsPower: 5,
+  opportunistPower: 2,
+  keenEdgePower: 2,
+  backstabPower: COMMAND_POWER_BY_RARITY.common,
+  freshEdgePower: COMMAND_POWER_BY_RARITY.common,
+  sharpenedPipsPower: COMMAND_POWER_BY_RARITY.common,
   sharpenedPipsMinLevel: 3,
-  rallyPower: 5,
+  rallyPower: COMMAND_POWER_BY_RARITY.common,
   rallyMaxLevel: 2,
   fieldPromotionMaxLevel: 3,
   staggeringDelay: 2,
@@ -192,10 +224,11 @@ export const TACTIC_TUNING = {
   holdTheLineBlock: 3,
   holdTheLineWard: 1,
   lastPushMaxHp: 1,
-  lastPushPower: 4,
+  lastPushPower: COMMAND_POWER_BY_RARITY.rare,
   lastPushBlock: 2,
   tacticalReserveExtraActions: 1,
   rackTuneValue: 3,
+  cleanSlateRackValue: 3,
 } as const;
 
 export const TACTIC_CATEGORY_LABELS: Record<TacticCategory, string> = {
@@ -274,11 +307,18 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `On merge: merged die gains +${TACTIC_TUNING.mergePulsePower} power on its next-turn attack.`,
   },
   {
+    id: 'mergeBlast',
+    name: 'Merge Blast',
+    icon: '💢',
+    category: 'catalyst',
+    description: `On merge: deal ${TACTIC_TUNING.mergeBlastDamage} damage to enemies in the 8 adjacent cells.`,
+  },
+  {
     id: 'rampage',
     name: 'Rampage',
     icon: '💪',
     category: 'catalyst',
-    description: `After attacking: +${TACTIC_TUNING.rampagePower} power on the die's next attack.`,
+    description: `Level 1 dice: +${TACTIC_TUNING.rampagePower} power for each consecutive attack; resets on a turn without attacking.`,
   },
   {
     id: 'counterweight',
@@ -617,6 +657,13 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `Dice at ${TACTIC_TUNING.lastPushMaxHp} HP: +${TACTIC_TUNING.lastPushPower} power on their next attack and Block ${TACTIC_TUNING.lastPushBlock} on their next hit.`,
   },
   {
+    id: 'cleanSlate',
+    name: 'Clean Slate',
+    icon: '🧹',
+    category: 'command',
+    description: `Destroy all live dice; every rack slot becomes a level ${TACTIC_TUNING.cleanSlateRackValue} die.`,
+  },
+  {
     id: 'rackSurge',
     name: 'Rack Surge',
     icon: '⚡',
@@ -671,6 +718,7 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   executionersChain: 'rare',
   bloodiedFury: 'common',
   mergePulse: 'common',
+  mergeBlast: 'rare',
   rampage: 'common',
   counterweight: 'rare',
   soulHarvest: 'rare',
@@ -718,6 +766,7 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   piercingTips: 'rare',
   holdTheLine: 'rare',
   lastPush: 'rare',
+  cleanSlate: 'rare',
   rackSurge: 'common',
   loadedDice: 'common',
   coreWard: 'rare',
@@ -871,70 +920,103 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
     return;
   }
 
+  const grouped = new Map<TacticTriggerEffectKind, TacticTriggerTarget[]>();
+  const addTarget = (kind: TacticTriggerEffectKind, target: TacticTriggerTarget): void => {
+    const existing = grouped.get(kind);
+    if (existing) {
+      existing.push(target);
+    } else {
+      grouped.set(kind, [target]);
+    }
+  };
+
   for (const die of state.dice) {
     switch (tacticId) {
       case 'battleCry':
         die.buffs.powerNext += TACTIC_TUNING.battleCryPower;
+        addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.battleCryPower));
         break;
       case 'bulwark':
         die.buffs.blockNext += TACTIC_TUNING.bulwarkBlock;
+        addTarget('block', dieTriggerTarget(die, TACTIC_TUNING.bulwarkBlock));
         break;
       case 'aegis':
         die.buffs.wardNext += TACTIC_TUNING.aegisWard;
+        addTarget('ward', dieTriggerTarget(die, TACTIC_TUNING.aegisWard));
         break;
-      case 'fieldMending':
+      case 'fieldMending': {
+        const healed = die.level - die.hp;
         die.hp = die.level;
+        if (healed > 0) {
+          addTarget('heal', dieTriggerTarget(die, healed));
+        }
         break;
+      }
       case 'staggeringBlow':
         die.buffs.staggerNext += TACTIC_TUNING.staggeringDelay;
+        addTarget('stagger', dieTriggerTarget(die, TACTIC_TUNING.staggeringDelay));
         break;
       case 'leechingStrike':
         die.buffs.leechNext += TACTIC_TUNING.leechingStrikeHeal;
+        addTarget('leech', dieTriggerTarget(die, TACTIC_TUNING.leechingStrikeHeal));
         break;
       case 'backstab':
         die.buffs.backstabNext += TACTIC_TUNING.backstabPower;
+        addTarget('backstab', dieTriggerTarget(die, TACTIC_TUNING.backstabPower));
         break;
       case 'freshEdge':
         if (die.hp === die.level) {
           die.buffs.powerNext += TACTIC_TUNING.freshEdgePower;
+          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.freshEdgePower));
         }
         break;
       case 'sharpenedPips':
         if (die.level >= TACTIC_TUNING.sharpenedPipsMinLevel) {
           die.buffs.powerNext += TACTIC_TUNING.sharpenedPipsPower;
+          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.sharpenedPipsPower));
         }
         break;
       case 'rally':
         if (die.level <= TACTIC_TUNING.rallyMaxLevel) {
           die.buffs.powerNext += TACTIC_TUNING.rallyPower;
+          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.rallyPower));
         }
         break;
       case 'fieldPromotion':
         if (die.level < TACTIC_TUNING.fieldPromotionMaxLevel) {
           die.level += 1;
           die.hp = die.level;
+          die.buffs.rampageStreak = 0;
+          addTarget('promote', dieTriggerTarget(die, die.level));
         }
         break;
       case 'holdTheLine':
         if (isAdjacentToCore(state, die.pos)) {
           die.buffs.blockNext += TACTIC_TUNING.holdTheLineBlock;
           die.buffs.wardNext += TACTIC_TUNING.holdTheLineWard;
+          addTarget('block', dieTriggerTarget(die, TACTIC_TUNING.holdTheLineBlock));
+          addTarget('ward', dieTriggerTarget(die, TACTIC_TUNING.holdTheLineWard));
         }
         break;
       case 'lastPush':
         if (die.hp <= TACTIC_TUNING.lastPushMaxHp) {
           die.buffs.powerNext += TACTIC_TUNING.lastPushPower;
           die.buffs.blockNext += TACTIC_TUNING.lastPushBlock;
+          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.lastPushPower));
+          addTarget('block', dieTriggerTarget(die, TACTIC_TUNING.lastPushBlock));
         }
         break;
       case 'windStep':
         die.buffs.strideCharges += 1;
+        addTarget('stride', dieTriggerTarget(die, 1, 'Stride ×1'));
         break;
       case 'longReach':
         die.buffs.diagonalCharges += 1;
+        addTarget('diagonal', dieTriggerTarget(die, 1, 'Diagonal ×1'));
         break;
       case 'piercingTips':
         die.buffs.pierceCharges += 1;
+        addTarget('pierce', dieTriggerTarget(die, 1, 'Pierce ×1'));
         break;
       default:
         break;
@@ -942,11 +1024,24 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
   }
 
   switch (tacticId) {
-    case 'rackSurge':
+    case 'rackSurge': {
+      const before = state.rack.map((slot) => ({ ...slot }));
       for (let index = 0; index < state.rack.length; index += 1) {
         advanceRackStep(state, index, events);
       }
+      state.rack.forEach((slot, index) => {
+        const previous = before[index];
+        if (
+          !slot ||
+          !previous ||
+          (slot.die === previous.die && slot.fillTurns === previous.fillTurns)
+        ) {
+          return;
+        }
+        addTarget('rackFill', rackTriggerTarget(index, slot.die ?? undefined));
+      });
       break;
+    }
     case 'loadedDice': {
       const slotIndex = state.rack.findIndex((slot) => slot.die === null);
       const slot = state.rack[slotIndex];
@@ -954,17 +1049,26 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         slot.die = 3;
         slot.fillTurns = 0;
         events.push({ type: 'rackSlotFilled', slot: slotIndex, value: 3 });
+        addTarget('rackFill', rackTriggerTarget(slotIndex, 3));
       }
       break;
     }
     case 'coreWard':
       state.core.wardNext += TACTIC_TUNING.coreWard;
+      addTarget('ward', coreTriggerTarget(state.core.pos, TACTIC_TUNING.coreWard));
       break;
-    case 'fieldRepair':
+    case 'fieldRepair': {
+      const before = state.core.hp;
       state.core.hp = Math.min(state.core.maxHp, state.core.hp + TACTIC_TUNING.fieldRepairHeal);
+      const healed = state.core.hp - before;
+      if (healed > 0) {
+        addTarget('heal', coreTriggerTarget(state.core.pos, healed));
+      }
       break;
+    }
     case 'tacticalReserve':
       state.extraActions += TACTIC_TUNING.tacticalReserveExtraActions;
+      addTarget('extraAction', actionTriggerTarget(TACTIC_TUNING.tacticalReserveExtraActions));
       break;
     case 'rackTune': {
       const slotIndex = state.rack.findIndex(
@@ -979,11 +1083,45 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
           slot: slotIndex,
           value: TACTIC_TUNING.rackTuneValue,
         });
+        addTarget('rackFill', rackTriggerTarget(slotIndex, TACTIC_TUNING.rackTuneValue));
+      }
+      break;
+    }
+    case 'cleanSlate': {
+      if (state.dice.length > 0) {
+        const dieIds = state.dice.map((die) => die.id);
+        state.dice = [];
+        events.push({ type: 'diceDestroyed', dieIds });
+      }
+      for (let index = 0; index < state.rack.length; index += 1) {
+        const slot = state.rack[index];
+        if (!slot) {
+          continue;
+        }
+        if (slot.die === TACTIC_TUNING.cleanSlateRackValue && slot.fillTurns === 0) {
+          continue;
+        }
+        slot.die = TACTIC_TUNING.cleanSlateRackValue;
+        slot.fillTurns = 0;
+        events.push({
+          type: 'rackSlotFilled',
+          slot: index,
+          value: TACTIC_TUNING.cleanSlateRackValue,
+        });
+        addTarget('rackFill', rackTriggerTarget(index, TACTIC_TUNING.cleanSlateRackValue));
       }
       break;
     }
     default:
       break;
+  }
+
+  if (grouped.size > 0) {
+    const effects: TacticTriggerEffect[] = [];
+    for (const [kind, targets] of grouped) {
+      effects.push({ kind, targets });
+    }
+    pushTacticTrigger(events, { kind: 'tactic', id: tacticId }, effects);
   }
 }
 
@@ -1039,8 +1177,8 @@ export function expireNextTurnBuffs(state: GameState): void {
   }
 }
 
-export function isEndless(state: Pick<GameState, 'puzzleId' | 'labMode'>): boolean {
-  return state.puzzleId === null && !state.labMode;
+export function isEndless(state: Pick<GameState, 'mode'>): boolean {
+  return isEndlessMode(state);
 }
 
 export function isCornerPos(state: Pick<GameState, 'grid'>, pos: Pos): boolean {
@@ -1074,6 +1212,22 @@ export function canCornerDiagonalMove(state: GameState, die: PlayerDie): boolean
   return isEndless(state) && hasCatalyst(state, 'cornerCut') && isCornerPos(state, die.pos);
 }
 
+/** Always-on base-power catalysts shown as a persistent +power badge on dice. */
+export const PERSISTENT_POWER_CATALYSTS: readonly CatalystId[] = [
+  'heavyPips',
+  'reinforcedPips',
+  'titanPips',
+  'lastStand',
+  'cornerPocket',
+];
+
+/** Passive per-hit catalysts that only flash their catalyst-rack chip. */
+export const QUIET_TRIGGER_CATALYSTS: ReadonlySet<CatalystId> = new Set<CatalystId>([
+  ...PERSISTENT_POWER_CATALYSTS,
+  'highGround',
+  'rampage',
+]);
+
 export function getDieBasePower(state: GameState, die: PlayerDie): number {
   if (!isEndless(state)) {
     return die.level;
@@ -1097,7 +1251,18 @@ export function getDieBasePower(state: GameState, die: PlayerDie): number {
   return power;
 }
 
+/** Persistent base-power bonus from always-on catalysts, for die badges and tooltips. */
+export function getDiePersistentPowerBonus(state: GameState, die: PlayerDie): number {
+  if (!isEndless(state)) {
+    return 0;
+  }
+  return Math.max(0, getDieBasePower(state, die) - BALANCE.endlessDieBaseDamage);
+}
+
 export function getDieAbilities(state: GameState, die: PlayerDie): DieAbilities {
+  if (isClassicMode(state)) {
+    return getClassicDieAbilities(die.level);
+  }
   if (!isEndless(state)) {
     return getLegacyDieAbilities(die.level);
   }

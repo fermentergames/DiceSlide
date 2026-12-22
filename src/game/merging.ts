@@ -1,4 +1,5 @@
 import { NEIGHBOR_ORDER, findDieAt, isSamePos, keyOf } from './grid';
+import { isLabMode, isPuzzleMode } from './modes';
 import type { GameState, PlayerDie, Pos } from './types';
 
 export interface MergePair {
@@ -6,9 +7,9 @@ export interface MergePair {
   target: PlayerDie;
 }
 
-/** Merging two equal-level dice raises the level by 1 (2 + 2 -> 3, 3 + 3 -> 4). */
-export function getMergedLevel(level: number): number {
-  return level + 1;
+/** Merging two equal-level dice raises the level by 1, up to maxLevel (default uncapped). */
+export function getMergedLevel(level: number, maxLevel = Number.POSITIVE_INFINITY): number {
+  return Math.min(level + 1, maxLevel);
 }
 
 function isAligned(a: Pos, b: Pos): boolean {
@@ -82,7 +83,7 @@ export function getValidMergeTargets(state: GameState, from: Pos): Pos[] {
     return [];
   }
   const targets: Pos[] = [];
-  if (state.puzzleId !== null || state.labMode) {
+  if (isPuzzleMode(state) || isLabMode(state)) {
     for (const direction of NEIGHBOR_ORDER) {
       const target = findMergeTargetInDirection(state, from, direction);
       if (target) {

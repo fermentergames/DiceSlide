@@ -10,18 +10,21 @@ import { UndoHistory } from './game/history';
 import { createPuzzleState, getPuzzleById, getPuzzleCatalog } from './game/puzzles';
 import {
   actionEndsTurn,
+  canDebugPlaceDie,
+  createClassicState,
   createInitialState,
   createLabState,
   dispatchPlayerAction,
   resolveEnemyPhase,
 } from './game/rules';
 import { isValidPlacementCell } from './game/supply';
-import type { TacticId } from './game/tactics';
+import { getTacticDef, type TacticId } from './game/tactics';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
 import {
   combatPresentationDurationMs,
   getEnemyBattleEventTimings,
+  getTacticTriggerTimings,
 } from './view/combatPresentation';
 import { DebugPanel } from './view/debugPanel';
 import { Hud } from './view/hud';
@@ -65,6 +68,7 @@ function baseAnimationLockMs(events: GameEvent[]): number {
         event.type === 'coreDamaged' ||
         event.type === 'battle' ||
         event.type === 'pierce' ||
+        event.type === 'mergeBlast' ||
         event.type === 'enemyShot' ||
         event.type === 'enemyFlame' ||
         event.type === 'enemyMultiAttack' ||
@@ -92,7 +96,10 @@ function baseAnimationLockMs(events: GameEvent[]): number {
   if (
     events.some(
       (event) =>
-        event.type === 'diceMerged' || event.type === 'diePlaced' || event.type === 'hazardCreated',
+        event.type === 'diceMerged' ||
+        event.type === 'diceDestroyed' ||
+        event.type === 'diePlaced' ||
+        event.type === 'hazardCreated',
     )
   ) {
     return 240;
@@ -172,7 +179,7 @@ function labKindFromQuery(): EnemyKind | null {
 }
 
 const labKind = labKindFromQuery();
-type RunMode = 'endless' | 'puzzle';
+type RunMode = 'endless' | 'classic' | 'puzzle';
 let activeMode: RunMode = 'endless';
 let activePuzzleId: string | null = null;
 const CANT_LOSE_STORAGE_KEY = 'diceslide.cantLose';
@@ -204,7 +211,12 @@ function createRunState(seed?: number): GameState {
     }
   }
   const resolvedSeed = seed ?? randomSeed();
-  const next = labKind ? createLabState(labKind, resolvedSeed) : createInitialState(resolvedSeed);
+  const next =
+    activeMode === 'classic'
+      ? createClassicState(resolvedSeed)
+      : labKind
+        ? createLabState(labKind, resolvedSeed)
+        : createInitialState(resolvedSeed);
   next.cantLose = readCantLosePreference();
   return next;
 }
@@ -212,6 +224,9 @@ function createRunState(seed?: number): GameState {
 function startBannerLabel(): string {
   if (activeMode === 'puzzle') {
     return state.puzzleTitle ?? 'Puzzle';
+  }
+  if (activeMode === 'classic') {
+    return 'Surge 1';
   }
   return labKind ? `Lab: ${ENEMY_STATS[labKind].name}` : 'Wave 1';
 }
@@ -223,6 +238,7 @@ let busyToken = 0;
 let input: BoardInput | null = null;
 let debugPanel: DebugPanel | null = null;
 let debugArmed: EnemyKind | null = null;
+let debugDieLevel: number | null = null;
 let rackUi: RackUi | null = null;
 let selectedRackSlot: number | null = null;
 const undoHistory = new UndoHistory();
@@ -244,6 +260,13 @@ function clearRackSelection(): void {
   renderer.setDeployPreview(false);
 }
 
+function clearDebugDieSelection(): void {
+  debugDieLevel = null;
+  debugPanel?.setSelectedDieLevel(null);
+  renderer.setDebugPlacementPreview(null);
+  renderer.setPlacementDrag(null);
+}
+
 function updateRackDragVisual(slot: number, clientX: number, clientY: number): void {
   const value = state.rack[slot]?.die;
   if (value === null || value === undefined) {
@@ -253,6 +276,12 @@ function updateRackDragVisual(slot: number, clientX: number, clientY: number): v
   const pos = renderer.posFromClient(clientX, clientY, state);
   const valid = pos !== null && isValidPlacementCell(state, pos);
   renderer.setPlacementDrag({ value, clientX, clientY, hoveredCell: pos, valid });
+}
+
+function updateDebugDieDragVisual(level: number, clientX: number, clientY: number): void {
+  const pos = renderer.posFromClient(clientX, clientY, state);
+  const valid = pos !== null && canDebugPlaceDie(state, pos);
+  renderer.setPlacementDrag({ value: level, clientX, clientY, hoveredCell: pos, valid });
 }
 
 function syncDebugUi(enabled: boolean): void {
@@ -265,6 +294,11 @@ function syncDebugUi(enabled: boolean): void {
   debugPanel?.setCantLose(state.cantLose);
   if (!enabled) {
     debugArmed = null;
+    debugDieLevel = null;
+    debugPanel?.setSelected(null);
+    debugPanel?.setSelectedDieLevel(null);
+    renderer.setDebugPlacementPreview(null);
+    renderer.setPlacementDrag(null);
   }
 }
 
@@ -299,7 +333,11 @@ function handleUndo(): void {
   state = previous;
   renderer.reset();
   debugArmed = null;
+  debugDieLevel = null;
   debugPanel?.setSelected(null);
+  debugPanel?.setSelectedDieLevel(null);
+  renderer.setDebugPlacementPreview(null);
+  renderer.setPlacementDrag(null);
   syncDebugUi(state.debugMode);
   sfx.unlock();
   sfx.play('ui');
@@ -330,7 +368,7 @@ function startMode(mode: RunMode, puzzleId?: string): void {
     activeMode = 'puzzle';
     activePuzzleId = chosen;
   } else {
-    activeMode = 'endless';
+    activeMode = mode;
     activePuzzleId = null;
   }
   startNewRun();
@@ -350,6 +388,7 @@ function openModeMenu(): void {
     currentPuzzleId: state.puzzleId,
     puzzles,
     onEndless: () => startMode('endless'),
+    onClassic: () => startMode('classic'),
     onPuzzle: (id) => startMode('puzzle', id),
   });
 }
@@ -362,11 +401,23 @@ function handleEvents(events: GameEvent[]): void {
   const victory = events.some((event) => event.type === 'victory');
   const defeat = events.some((event) => event.type === 'defeat');
 
-  const combatMs = prefersReducedMotion() ? 0 : combatPresentationDurationMs(events);
-  const battleTimings = prefersReducedMotion() ? [] : getEnemyBattleEventTimings(events);
+  const reducedMotion = prefersReducedMotion();
+  const combatMs = reducedMotion ? 0 : combatPresentationDurationMs(events);
+  const battleTimings = reducedMotion ? [] : getEnemyBattleEventTimings(events);
   const battleTimingByIndex = new Map(
     battleTimings.map((timing) => [timing.eventIndex, timing]),
   );
+  const triggerTimings = getTacticTriggerTimings(events);
+  hud.pulseTriggers(events, reducedMotion ? [] : triggerTimings, reducedMotion);
+  if (reducedMotion) {
+    if (triggerTimings.length > 0) {
+      sfx.play('trigger');
+    }
+  } else {
+    for (const timing of triggerTimings) {
+      scheduleSfx(timing.startMs, 'trigger');
+    }
+  }
 
   let playedHazard = false;
   let playedBlock = false;
@@ -385,6 +436,12 @@ function handleEvents(events: GameEvent[]): void {
         break;
       case 'diceMerged':
         sfx.play('merge');
+        break;
+      case 'mergeBlast':
+        sfx.play('hit');
+        break;
+      case 'diceDestroyed':
+        sfx.play('explode');
         break;
       case 'dieMoved':
         sfx.play('move');
@@ -588,7 +645,9 @@ function isDebugAction(action: GameAction): boolean {
     action.type === 'debugSetEnabled' ||
     action.type === 'debugSetCantLose' ||
     action.type === 'debugPlaceEnemy' ||
-    action.type === 'debugClearEnemies'
+    action.type === 'debugClearEnemies' ||
+    action.type === 'debugApplyTactic' ||
+    action.type === 'debugPlaceDie'
   );
 }
 
@@ -606,7 +665,8 @@ function dispatchAction(action: GameAction): void {
     undoHistory.push(prev);
   }
   if (!endsTurn) {
-    applyResult(prev, result, isDebugAction(action));
+    const hasTriggerFx = result.events.some((event) => event.type === 'tacticTriggered');
+    applyResult(prev, result, isDebugAction(action) && !hasTriggerFx);
     return;
   }
   applyTurn(prev, result);
@@ -669,6 +729,9 @@ function toggleRackSelection(slot: number): void {
       debugArmed = null;
       debugPanel?.setSelected(null);
     }
+    if (debugDieLevel !== null) {
+      clearDebugDieSelection();
+    }
   }
 }
 
@@ -677,6 +740,10 @@ function handleEmptyCellTap(pos: Pos): void {
     return;
   }
   sfx.unlock();
+  if (state.debugMode && debugDieLevel !== null) {
+    dispatchAction({ type: 'debugPlaceDie', level: debugDieLevel, pos });
+    return;
+  }
   if (state.debugMode && debugArmed) {
     dispatchAction({ type: 'debugPlaceEnemy', kind: debugArmed, pos });
     return;
@@ -687,8 +754,10 @@ function handleEmptyCellTap(pos: Pos): void {
 }
 
 debugPanel = new DebugPanel({
+  isBusy: () => busy || state.phase !== 'playing',
   onSelect: (kind) => {
     debugArmed = kind;
+    clearDebugDieSelection();
     if (kind) {
       clearRackSelection();
       input?.clearSelection();
@@ -705,6 +774,70 @@ debugPanel = new DebugPanel({
     if (actual === enabled) {
       saveCantLosePreference(actual);
     }
+  },
+  onChooseUpgrade: () => {
+    if (busy || state.phase !== 'playing' || !state.debugMode) {
+      return;
+    }
+    sfx.unlock();
+    sfx.play('ui');
+    hud.showDebugUpgradeCatalog(state.catalysts, (tacticId) => {
+      if (busy || state.phase !== 'playing' || !state.debugMode) {
+        return;
+      }
+      const def = getTacticDef(tacticId);
+      dispatchAction({ type: 'debugApplyTactic', tacticId });
+      hud.showBanner(
+        `Debug: ${def.category === 'catalyst' ? 'granted' : 'applied'} ${def.name}`,
+        'expand',
+      );
+    });
+  },
+  onSelectDieLevel: (level) => {
+    debugDieLevel = level;
+    if (level !== null) {
+      debugArmed = null;
+      debugPanel?.setSelected(null);
+      clearRackSelection();
+      input?.clearSelection();
+      tooltip.hide();
+      sfx.unlock();
+      sfx.play('ui');
+    }
+    renderer.setDebugPlacementPreview(level);
+  },
+  onDieDragStart: (level) => {
+    if (busy || state.phase !== 'playing' || !state.debugMode) {
+      return;
+    }
+    debugArmed = null;
+    debugPanel?.setSelected(null);
+    clearRackSelection();
+    input?.clearSelection();
+    tooltip.hide();
+    sfx.unlock();
+    renderer.setDebugPlacementPreview(level);
+  },
+  onDieDragMove: (level, clientX, clientY) => {
+    updateDebugDieDragVisual(level, clientX, clientY);
+  },
+  onDieDrop: (level, clientX, clientY) => {
+    const pos = renderer.posFromClient(clientX, clientY, state);
+    renderer.setPlacementDrag(null);
+    if (
+      !busy &&
+      state.phase === 'playing' &&
+      state.debugMode &&
+      pos &&
+      canDebugPlaceDie(state, pos)
+    ) {
+      dispatchAction({ type: 'debugPlaceDie', level, pos });
+    }
+    renderer.setDebugPlacementPreview(debugDieLevel);
+  },
+  onDieDragCancel: () => {
+    renderer.setPlacementDrag(null);
+    renderer.setDebugPlacementPreview(debugDieLevel);
   },
 });
 

@@ -9,6 +9,7 @@ import {
   rayCellsUntilWall,
 } from './grid';
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
+import { usesLevelPowerRules } from './modes';
 import {
   getDieAbilities,
   getDieBasePower,
@@ -74,7 +75,7 @@ export function getIncomingDamage(state: GameState, die: PlayerDie, raw: number)
   if (raw <= 0) {
     return 0;
   }
-  if (state.puzzleId !== null || state.labMode) {
+  if (usesLevelPowerRules(state)) {
     return Math.max(0, raw - getDieAbilities(state, die).armor);
   }
   if (die.buffs.wardNext > 0) {
@@ -95,7 +96,7 @@ export function absorbIncomingDamage(
   if (raw <= 0) {
     return { damage: 0, absorbedBy: null };
   }
-  if (state.puzzleId !== null || state.labMode) {
+  if (usesLevelPowerRules(state)) {
     return { damage: Math.max(0, raw - getDieAbilities(state, die).armor), absorbedBy: null };
   }
   if (die.buffs.wardNext > 0) {
@@ -118,6 +119,9 @@ export function getDieAttackDamage(
   fromPos: Pos,
 ): number {
   let damage = getDieBasePower(state, die) + die.buffs.powerNext + getNextTurnPower(die);
+  if (hasCatalyst(state, 'rampage') && die.level === 1) {
+    damage += die.buffs.rampageStreak * TACTIC_TUNING.rampagePower;
+  }
   if (die.buffs.backstabNext > 0 && !enemyIntentThreatensPos(enemy, fromPos)) {
     damage += die.buffs.backstabNext;
   }
@@ -197,7 +201,7 @@ function previewReturnDamage(
   if (raw <= 0) {
     return 0;
   }
-  if (state.puzzleId !== null || state.labMode) {
+  if (usesLevelPowerRules(state)) {
     return Math.max(0, raw - getDieAbilities(state, die).armor);
   }
   if (defense.wardNext > 0) {

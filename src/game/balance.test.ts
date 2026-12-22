@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { runSimulation, type BotPolicy, type SimulationResult } from './simulation';
+import {
+  runClassicSimulation,
+  runSimulation,
+  type BotPolicy,
+  type SimulationResult,
+} from './simulation';
 import { INTRO_WAVE_COUNT } from './waveDirector';
 
 function runSeeds(
@@ -44,4 +49,38 @@ describe('balance harness (scripted bots)', () => {
       expect(active.killsByAttack).toBeGreaterThan(0);
     }
   }, 60000);
+
+  it('lets active Classic play outlast the bunker, reach the large board, and occasionally max a die', () => {
+    const seeds = Array.from({ length: 40 }, (_, index) => index + 1);
+    const active = seeds.map((seed) => runClassicSimulation(seed, 'active', 1500));
+    const bunker = seeds.map((seed) => runClassicSimulation(seed, 'bunker', 1500));
+    for (let index = 0; index < seeds.length; index += 1) {
+      const activeRun = active[index];
+      const bunkerRun = bunker[index];
+      expect(activeRun).toBeDefined();
+      expect(bunkerRun).toBeDefined();
+      if (!activeRun || !bunkerRun) {
+        continue;
+      }
+      expect(activeRun.attacks).toBeGreaterThan(0);
+      expect(activeRun.surgeReached).toBeGreaterThanOrEqual(18);
+      expect(bunkerRun.attacks).toBe(0);
+      expect(bunkerRun.defeated).toBe(true);
+      expect(bunkerRun.surgeReached).toBeLessThan(activeRun.surgeReached);
+    }
+    const averageActiveSurge =
+      active.reduce((total, result) => total + result.surgeReached, 0) / active.length;
+    expect(averageActiveSurge).toBeGreaterThanOrEqual(30);
+    const maxedDice = active.filter((result) => result.maxDieLevel >= 6).length;
+    expect(maxedDice).toBeGreaterThanOrEqual(4);
+    const maxBunkerSurge = Math.max(...bunker.map((result) => result.surgeReached));
+    expect(maxBunkerSurge).toBeLessThanOrEqual(25);
+  }, 60000);
+
+  it('stops a Classic run once the requested target surge is reached', () => {
+    const run = runClassicSimulation(2, 'active', 1000, 10);
+    expect(run.reachedLimit).toBe(true);
+    expect(run.defeated).toBe(false);
+    expect(run.surgeReached).toBeGreaterThanOrEqual(10);
+  });
 });

@@ -1,6 +1,12 @@
 import { ENEMY_STATS } from '../game/balance';
-import { getDieAbilities, getDieBasePower, TACTIC_TUNING } from '../game/tactics';
-import { TIER_UNLOCKS } from '../game/upgrades';
+import { isClassicMode, usesAutomaticAbilities } from '../game/modes';
+import {
+  getDieAbilities,
+  getDieBasePower,
+  getDiePersistentPowerBonus,
+  TACTIC_TUNING,
+} from '../game/tactics';
+import { CLASSIC_UNLOCKS, TIER_UNLOCKS } from '../game/upgrades';
 import type { CoreState, Enemy, EnemyKind, GameState, PlayerDie } from '../game/types';
 
 export interface TooltipStat {
@@ -77,16 +83,21 @@ export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
 export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipContent {
   const abilities = getDieAbilities(state, die);
   const attackPower = getDieBasePower(state, die);
-  const legacy = state.puzzleId !== null || state.labMode;
+  const persistentPower = getDiePersistentPowerBonus(state, die);
+  const fixedTier = usesAutomaticAbilities(state);
+  const classic = isClassicMode(state);
   let chips: string[];
-  if (legacy) {
-    chips = TIER_UNLOCKS.filter((unlock) => Boolean(abilities[unlock.id])).map(
-      (unlock) => `${unlock.icon} ${unlock.short}`,
-    );
+  if (fixedTier) {
+    const unlocks = classic ? CLASSIC_UNLOCKS : TIER_UNLOCKS;
+    chips = unlocks
+      .filter((unlock) => Boolean(abilities[unlock.id]))
+      .map((unlock) => `${unlock.icon} ${unlock.short}`);
   } else {
     const buffs = die.buffs;
     chips = [];
+    if (persistentPower > 0) chips.push(`⚔ Base power +${persistentPower}`);
     if (buffs.powerNext > 0) chips.push(`⚔ Next attack +${buffs.powerNext}`);
+    if (buffs.rampageStreak > 0) chips.push(`💥 Rampage +${buffs.rampageStreak}`);
     const nextTurn = buffs.powerNextTurn.reduce((sum, entry) => sum + entry.amount, 0);
     if (nextTurn > 0) chips.push(`⏳ Next-turn attack +${nextTurn}`);
     if (buffs.backstabNext > 0) chips.push(`🗡 Backstab +${buffs.backstabNext}`);
@@ -125,8 +136,12 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
       { icon: '♥', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
     ],
     note: null,
-    chipsTitle: legacy ? '✨ Unlocks' : '✦ Temporary buffs',
-    chips: chips.length > 0 ? chips : [legacy ? '🔒 None' : '— None'],
+    chipsTitle: fixedTier
+      ? '✨ Unlocks'
+      : persistentPower > 0
+        ? '✦ Power & buffs'
+        : '✦ Temporary buffs',
+    chips: chips.length > 0 ? chips : [fixedTier ? '🔒 None' : '— None'],
   };
 }
 

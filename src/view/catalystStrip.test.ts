@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEvent } from '../game/types';
+import { getCatalystPulsePlan, getCatalystStripItems } from './catalystStrip';
+
+describe('catalyst strip model', () => {
+  it('maps owned catalysts in order with icon and display metadata', () => {
+    const items = getCatalystStripItems(['placementGuard', 'rampage']);
+    expect(items.map((item) => item.id)).toEqual(['placementGuard', 'rampage']);
+    expect(items[0]).toMatchObject({
+      name: 'Placement Guard',
+      iconKey: 'block',
+      categoryLabel: 'Catalyst',
+    });
+    expect(items[1]).toMatchObject({
+      name: 'Rampage',
+      iconKey: 'rampage',
+      categoryLabel: 'Catalyst',
+    });
+    for (const item of items) {
+      expect(item.description.length).toBeGreaterThan(0);
+      expect(item.rarityLabel.length).toBeGreaterThan(0);
+    }
+    expect(getCatalystStripItems([])).toEqual([]);
+  });
+
+  it('plans pulses only for catalyst triggers and honors timing and immediate mode', () => {
+    const events: GameEvent[] = [
+      {
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'rampage' },
+        effects: [
+          {
+            kind: 'damage',
+            targets: [{ kind: 'enemy', id: 1, pos: { c: 2, r: 3 }, amount: 1 }],
+          },
+        ],
+      },
+      {
+        type: 'tacticTriggered',
+        source: { kind: 'ability', id: 'jump' },
+        effects: [{ kind: 'jump', targets: [{ kind: 'tile', pos: { c: 2, r: 3 } }] }],
+      },
+    ];
+    const timings = [
+      { eventIndex: 0, startMs: 160 },
+      { eventIndex: 1, startMs: 540 },
+    ];
+    expect(getCatalystPulsePlan(events, timings)).toEqual([
+      { catalystId: 'rampage', delayMs: 160, summary: 'Rampage: +1 dmg' },
+    ]);
+    expect(getCatalystPulsePlan(events, timings, true)[0]?.delayMs).toBe(0);
+  });
+
+  it('pulses quiet passive triggers immediately without requiring a beat', () => {
+    const events: GameEvent[] = [
+      {
+        type: 'tacticTriggered',
+        quiet: true,
+        source: { kind: 'catalyst', id: 'heavyPips' },
+        effects: [
+          {
+            kind: 'damage',
+            targets: [{ kind: 'enemy', id: 1, pos: { c: 2, r: 3 }, amount: 1 }],
+          },
+        ],
+      },
+    ];
+    expect(getCatalystPulsePlan(events, [])).toEqual([
+      { catalystId: 'heavyPips', delayMs: 0, summary: 'Heavy Pips: +1 dmg' },
+    ]);
+  });
+});

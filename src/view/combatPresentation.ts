@@ -1,4 +1,5 @@
 import type { Enemy, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos } from '../game/types';
+import { TRIGGER_BEAT_MS, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
 export const COMBAT_LUNGE_MS = 150;
 export const COMBAT_IMPACT_HOLD_MS = 130;
@@ -52,6 +53,18 @@ export interface EnemyBattleEventTiming {
   endMs: number;
 }
 
+export interface TacticTriggerTiming {
+  eventIndex: number;
+  startMs: number;
+  endMs: number;
+}
+
+export interface CombatPresentationTimeline {
+  battleTimings: EnemyBattleEventTiming[];
+  triggerTimings: TacticTriggerTiming[];
+  durationMs: number;
+}
+
 export interface EnemyStrikeBeat {
   eventIndex: number;
   startMs: number;
@@ -76,14 +89,43 @@ function isStagedBattle(
   return event.type === 'battle' && event.attacker === 'enemy';
 }
 
-export function getEnemyBattleEventTimings(
+function hasEnemyStrikeEvent(events: readonly GameEvent[]): boolean {
+  return events.some(
+    (event) =>
+      event.type === 'enemyMultiAttack' ||
+      (event.type === 'enemyStrike' && event.cells.length > 0),
+  );
+}
+
+/**
+ * Unified action timeline: enemy battle beats and tactic trigger beats both
+ * advance the same cursor, so a trigger pause never overlaps the next beat.
+ */
+export function buildCombatPresentationTimeline(
   events: readonly GameEvent[],
-): EnemyBattleEventTiming[] {
-  const timings: EnemyBattleEventTiming[] = [];
+): CombatPresentationTimeline {
+  const battleTimings: EnemyBattleEventTiming[] = [];
+  const triggerTimings: TacticTriggerTiming[] = [];
   let cursor = 0;
+  let lastTriggerEnd = 0;
+
   for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
     const event = events[eventIndex];
-    if (!event || !isStagedBattle(event)) {
+    if (!event) {
+      continue;
+    }
+    if (event.type === 'tacticTriggered') {
+      if (event.quiet) {
+        continue;
+      }
+      const startMs = Math.max(cursor, TRIGGER_FIRST_DELAY_MS);
+      const endMs = startMs + TRIGGER_BEAT_MS;
+      triggerTimings.push({ eventIndex, startMs, endMs });
+      cursor = endMs;
+      lastTriggerEnd = endMs;
+      continue;
+    }
+    if (!isStagedBattle(event)) {
       continue;
     }
     const startMs = cursor;
@@ -92,7 +134,7 @@ export function getEnemyBattleEventTimings(
     const returnEndMs = returnStartMs + COMBAT_RETURN_MS;
     const enemyKilled = event.enemyHpAfter <= 0;
     const endMs = returnEndMs + (enemyKilled ? COMBAT_ENEMY_DEATH_MS : 0);
-    timings.push({
+    battleTimings.push({
       eventIndex,
       startMs,
       impactMs,
@@ -102,21 +144,28 @@ export function getEnemyBattleEventTimings(
     });
     cursor = endMs + COMBAT_BEAT_GAP_MS;
   }
-  return timings;
+
+  const battleEndMs = battleTimings[battleTimings.length - 1]?.endMs ?? 0;
+  const durationMs = Math.max(
+    battleEndMs,
+    hasEnemyStrikeEvent(events) ? COMBAT_STRIKE_MS : 0,
+    lastTriggerEnd,
+  );
+  return { battleTimings, triggerTimings, durationMs };
 }
 
-function hasEnemyStrikeEvent(events: readonly GameEvent[]): boolean {
-  return events.some(
-    (event) =>
-      event.type === 'enemyMultiAttack' ||
-      (event.type === 'enemyStrike' && event.cells.length > 0),
-  );
+export function getEnemyBattleEventTimings(
+  events: readonly GameEvent[],
+): EnemyBattleEventTiming[] {
+  return buildCombatPresentationTimeline(events).battleTimings;
+}
+
+export function getTacticTriggerTimings(events: readonly GameEvent[]): TacticTriggerTiming[] {
+  return buildCombatPresentationTimeline(events).triggerTimings;
 }
 
 export function combatPresentationDurationMs(events: readonly GameEvent[]): number {
-  const timings = getEnemyBattleEventTimings(events);
-  const battleEndMs = timings[timings.length - 1]?.endMs ?? 0;
-  return Math.max(battleEndMs, hasEnemyStrikeEvent(events) ? COMBAT_STRIKE_MS : 0);
+  return buildCombatPresentationTimeline(events).durationMs;
 }
 
 export function buildEnemyStrikeBeats(events: readonly GameEvent[]): EnemyStrikeBeat[] {
