@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALANCE, COMBAT_TUNING, ENEMY_STATS, GRID_PRESETS } from './balance';
-import { getDieAttackDamage, getIncomingDamage, previewPlayerAttack } from './combat';
+import { absorbIncomingDamage, getDieAttackDamage, getIncomingDamage, previewPlayerAttack } from './combat';
 import { getCorePos } from './grid';
 import { canMoveDie } from './movement';
 import { createInitialState, dispatch, dispatchPlayerAction, resolveEnemyPhase, runEnemyPhase } from './rules';
@@ -15,7 +15,10 @@ import {
   getNextTurnPower,
   getTacticDef,
   getTacticOffers,
+  getTempCatalystDamageReduction,
+  getTempCatalystLeechHeal,
   hasCatalyst,
+  hasTempCatalyst,
   isTacticAvailable,
   TACTIC_DEFS,
   TACTIC_RARITY_LABELS,
@@ -1724,5 +1727,247 @@ describe('structured trigger events', () => {
       catalysts: ['heavyPips'],
     });
     expect(getDiePersistentPowerBonus(classic, classic.dice[0] as PlayerDie)).toBe(0);
+  });
+});
+
+describe('temporary catalysts', () => {
+  it('activates a temporary catalyst and clears it when the wave ends, then allows renewal on the next draft', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 1, r: 3 }, 2, 2)],
+    });
+    applyTactic(state, 'warpath', []);
+    expect(state.catalysts).toEqual([]);
+    expect(state.tempCatalysts).toEqual(['warpath']);
+    expect(hasTempCatalyst(state, 'warpath')).toBe(true);
+    const die = state.dice[0] as PlayerDie;
+    expect(getDieBasePower(state, die)).toBe(
+      BALANCE.endlessDieBaseDamage + TACTIC_TUNING.warpathPower,
+    );
+
+    const reward = resolveEnemyPhase(state);
+    expect(reward.state.phase).toBe('reward');
+    expect(reward.state.tempCatalysts).toEqual([]);
+    expect(hasTempCatalyst(reward.state, 'warpath')).toBe(false);
+    expect(getDieBasePower(reward.state, reward.state.dice[0] as PlayerDie)).toBe(
+      BALANCE.endlessDieBaseDamage,
+    );
+
+    const ready = structuredClone(reward.state);
+    ready.pendingTacticOffers = ['warpath'];
+    const renewed = dispatchPlayerAction(ready, { type: 'chooseTactic', tacticId: 'warpath' });
+    expect(renewed.changed).toBe(true);
+    expect(renewed.state.tempCatalysts).toEqual(['warpath']);
+    expect(renewed.state.waveIndex).toBe(state.waveIndex + 1);
+  });
+
+  it('expires every temporary catalyst effect on wave clear', () => {
+    const state = makeState({
+      tempCatalysts: ['warpath', 'ironhide', 'sanguineRite'],
+      dice: [makeDie(1, { c: 1, r: 3 }, 2, 2)],
+    });
+    expect(getTempCatalystDamageReduction(state)).toBe(TACTIC_TUNING.ironhideDamageReduction);
+    expect(getTempCatalystLeechHeal(state)).toBe(TACTIC_TUNING.sanguineRiteHeal);
+
+    const reward = resolveEnemyPhase(state);
+    expect(reward.state.tempCatalysts).toEqual([]);
+    expect(getTempCatalystDamageReduction(reward.state)).toBe(0);
+    expect(getTempCatalystLeechHeal(reward.state)).toBe(0);
+    expect(getDieBasePower(reward.state, reward.state.dice[0] as PlayerDie)).toBe(
+      BALANCE.endlessDieBaseDamage,
+    );
+  });
+
+  it('applies Warpath to current and later-placed dice, attacks, and previews', () => {
+    const state = makeState({
+      tempCatalysts: ['warpath'],
+      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 20, maxHp: 20, attack: 0, countdown: 5 }),
+      ],
+      rack: [
+        { die: 2, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    const die = state.dice[0] as PlayerDie;
+    const enemy = state.enemies[0] as Enemy;
+    const expectedPower = BALANCE.endlessDieBaseDamage + TACTIC_TUNING.warpathPower;
+    expect(getDieAttackDamage(state, die, enemy, die.pos)).toBe(expectedPower);
+    expect(getDiePersistentPowerBonus(state, die)).toBe(TACTIC_TUNING.warpathPower);
+    expect(previewPlayerAttack(state, die.pos, enemy.pos)?.dieAttack).toBe(expectedPower);
+
+    const placed = dispatchPlayerAction(state, {
+      type: 'placeRackDie',
+      slot: 0,
+      pos: { c: 1, r: 4 },
+    });
+    expect(placed.changed).toBe(true);
+    const placedDie = placed.state.dice.find(
+      (candidate) => candidate.pos.c === 1 && candidate.pos.r === 4,
+    );
+    expect(placedDie).toBeDefined();
+    expect(getDieBasePower(placed.state, placedDie as PlayerDie)).toBe(expectedPower);
+  });
+
+  it('adds Warpath power to enemy-phase counterattacks', () => {
+    const state = makeState({
+      tempCatalysts: ['warpath'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 4, 4)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: GameEvent[] = [];
+    runEnemyPhase(state, events);
+    const battle = events.find(
+      (event): event is Extract<GameEvent, { type: 'battle' }> =>
+        event.type === 'battle' && event.attacker === 'enemy',
+    );
+    expect(battle).toBeDefined();
+    expect((battle?.enemyHpBefore ?? 0) - (battle?.enemyHpAfter ?? 0)).toBe(
+      BALANCE.endlessDieBaseDamage + TACTIC_TUNING.warpathPower,
+    );
+  });
+
+  it('reduces every incoming hit with Ironhide and combines with Block and Ward', () => {
+    const state = makeState({ tempCatalysts: ['ironhide'] });
+    const die = makeDie(1, { c: 1, r: 3 }, 5, 5, { blockNext: 2 });
+    expect(getIncomingDamage(state, die, 5)).toBe(2);
+    expect(getIncomingDamage(state, die, 1)).toBe(0);
+
+    const first = absorbIncomingDamage(state, die, 5);
+    expect(first).toEqual({ damage: 2, absorbedBy: 'block', tempCatalystReduced: 1 });
+    expect(die.buffs.blockNext).toBe(0);
+    expect(absorbIncomingDamage(state, die, 5)).toEqual({
+      damage: 4,
+      absorbedBy: null,
+      tempCatalystReduced: 1,
+    });
+
+    const warded = makeDie(2, { c: 2, r: 3 }, 5, 5, { wardNext: 1 });
+    expect(absorbIncomingDamage(state, warded, 5)).toEqual({
+      damage: 0,
+      absorbedBy: 'ward',
+      tempCatalystReduced: 0,
+    });
+  });
+
+  it('reduces hazard damage with Ironhide and emits a quiet trigger', () => {
+    const state = makeState({
+      tempCatalysts: ['ironhide'],
+      dice: [makeDie(1, { c: 1, r: 3 }, 3, 3)],
+      hazards: [
+        {
+          id: 1,
+          kind: 'poison',
+          pos: { c: 1, r: 3 },
+          turnsLeft: 4,
+          damage: 1,
+          createdAtAction: 0,
+        },
+      ],
+      enemies: [makeEnemy('grunt', 1, { c: 4, r: 0 }, { countdown: 99 })],
+    });
+    const events: GameEvent[] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice[0]?.hp).toBe(3);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'tempCatalyst', id: 'ironhide' },
+        quiet: true,
+      }),
+    );
+  });
+
+  it('heals once per damaging attack with Sanguine Rite, including Pierce', () => {
+    const state = makeState({
+      tempCatalysts: ['sanguineRite'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 4, 1)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0, countdown: 5 }),
+      ],
+    });
+    const attacked = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+    });
+    expect(attacked.changed).toBe(true);
+    expect(attacked.state.dice.find((candidate) => candidate.id === 1)?.hp).toBe(3);
+    expect(
+      attacked.events.filter(
+        (event) =>
+          event.type === 'tacticTriggered' &&
+          event.source.kind === 'tempCatalyst' &&
+          event.source.id === 'sanguineRite',
+      ),
+    ).toHaveLength(1);
+
+    const pierceState = makeState({
+      tempCatalysts: ['sanguineRite'],
+      dice: [makeDie(1, { c: 0, r: 2 }, 4, 1, { pierceCharges: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 10, maxHp: 10, attack: 0, countdown: 5 }),
+        makeEnemy('grunt', 2, { c: 2, r: 2 }, { hp: 10, maxHp: 10, attack: 0, countdown: 5 }),
+      ],
+    });
+    const pierced = dispatchPlayerAction(pierceState, {
+      type: 'attackEnemy',
+      from: { c: 0, r: 2 },
+      to: { c: 1, r: 2 },
+    });
+    expect(pierced.changed).toBe(true);
+    expect(pierced.state.dice.find((candidate) => candidate.id === 1)?.hp).toBe(3);
+    expect(
+      pierced.events.filter(
+        (event) =>
+          event.type === 'tacticTriggered' &&
+          event.source.kind === 'tempCatalyst' &&
+          event.source.id === 'sanguineRite',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('defines temporary catalysts with their expected category and rarity metadata', () => {
+    expect(getTacticDef('warpath')).toMatchObject({ category: 'tempCatalyst', rarity: 'epic' });
+    expect(getTacticDef('ironhide')).toMatchObject({ category: 'tempCatalyst', rarity: 'rare' });
+    expect(getTacticDef('sanguineRite')).toMatchObject({
+      category: 'tempCatalyst',
+      rarity: 'rare',
+    });
+  });
+
+  it('makes live-dice command targeting explicit in command card copy', () => {
+    const liveDiceCommands = [
+      'battleCry',
+      'bulwark',
+      'aegis',
+      'fieldMending',
+      'staggeringBlow',
+      'leechingStrike',
+      'backstab',
+      'freshEdge',
+      'sharpenedPips',
+      'rally',
+      'fieldPromotion',
+      'windStep',
+      'longReach',
+      'piercingTips',
+      'holdTheLine',
+      'lastPush',
+      'cleanSlate',
+      'wildMerge',
+    ] as const;
+    for (const id of liveDiceCommands) {
+      expect(getTacticDef(id).description).toMatch(/live die|live dice/i);
+    }
   });
 });

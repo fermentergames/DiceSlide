@@ -93,6 +93,15 @@ describe('tooltip content', () => {
     expect(tip.stats[0]?.text).toBe('3');
   });
 
+  it('shows active temporary catalyst effects in die tooltips', () => {
+    const state = createInitialState(1);
+    state.tempCatalysts = ['warpath', 'ironhide', 'sanguineRite'];
+    const tip = buildDieTooltip(state, makeDie(2, 2, 2));
+    expect(tip.chipsTitle).toBe('✦ Power & buffs');
+    expect(tip.chips).toEqual(['⚔ Base power +2', '🛡 Wave guard -1', '🩸 Wave leech 2']);
+    expect(tip.stats[0]?.text).toBe('3');
+  });
+
   it('lists temporary buffs and ability charges in endless instead of automatic level unlocks', () => {
     const bare = createInitialState(1);
     const unbuffed = buildDieTooltip(bare, makeDie(1, 8, 8));

@@ -842,16 +842,19 @@ debugPanel = new DebugPanel({
     }
     sfx.unlock();
     sfx.play('ui');
-    hud.showDebugUpgradeCatalog(state.catalysts, (tacticId) => {
+    hud.showDebugUpgradeCatalog(state.catalysts, state.tempCatalysts, (tacticId) => {
       if (busy || state.phase !== 'playing' || !state.debugMode) {
         return;
       }
       const def = getTacticDef(tacticId);
       dispatchAction({ type: 'debugApplyTactic', tacticId });
-      hud.showBanner(
-        `Debug: ${def.category === 'catalyst' ? 'granted' : 'applied'} ${def.name}`,
-        'expand',
-      );
+      const action =
+        def.category === 'catalyst'
+          ? 'granted'
+          : def.category === 'tempCatalyst'
+            ? 'activated'
+            : 'applied';
+      hud.showBanner(`Debug: ${action} ${def.name}`, 'expand');
     });
   },
   onSelectDieLevel: (level) => {

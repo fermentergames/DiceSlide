@@ -588,6 +588,9 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'corePlating',
   'placementGuard',
   'coreSentinel',
+  'ironhide',
+  'warpath',
+  'sanguineRite',
   'bloodiedFury',
   'brawler',
   'counterweight',
@@ -868,6 +871,12 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 12;
     case 'wildMerge':
       return diceCount > 1 ? 26 + diceCount * 2 : 6;
+    case 'warpath':
+      return 120 + diceCount * 8;
+    case 'ironhide':
+      return 96 + diceCount * 7 + missingHp * 2;
+    case 'sanguineRite':
+      return 82 + diceCount * 6 + missingHp * 3;
     case 'rackSurge':
       return 36;
     case 'loadedDice':

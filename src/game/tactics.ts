@@ -71,7 +71,7 @@ export function emptyDieBuffs(): DieBuffs {
   };
 }
 
-export type TacticCategory = 'catalyst' | 'command' | 'field';
+export type TacticCategory = 'catalyst' | 'command' | 'field' | 'tempCatalyst';
 
 export type TacticRarity = 'common' | 'rare' | 'epic';
 
@@ -161,7 +161,9 @@ export type FieldId =
   | 'tacticalReserve'
   | 'rackTune';
 
-export type TacticId = CatalystId | CommandId | FieldId;
+export type TempCatalystId = 'warpath' | 'ironhide' | 'sanguineRite';
+
+export type TacticId = CatalystId | CommandId | FieldId | TempCatalystId;
 
 export interface TacticDef {
   id: TacticId;
@@ -267,12 +269,16 @@ export const TACTIC_TUNING = {
   combatExperienceTargetLevel: 1,
   wildMergeCharges: 1,
   expansionOfferChance: 0.15,
+  warpathPower: 2,
+  ironhideDamageReduction: 1,
+  sanguineRiteHeal: 2,
 } as const;
 
 export const TACTIC_CATEGORY_LABELS: Record<TacticCategory, string> = {
   catalyst: 'Catalyst',
   command: 'Command',
   field: 'Field',
+  tempCatalyst: 'Temporary Catalyst',
 };
 
 export const TACTIC_RARITY_LABELS: Record<TacticRarity, string> = {
@@ -674,116 +680,137 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `On wait: one random die on the top row gains ${TACTIC_TUNING.skyDiveStrideCharges} Stride charge (Stride ${TACTIC_TUNING.tempStrideDistance}).`,
   },
   {
+    id: 'warpath',
+    name: 'Warpath',
+    icon: '⚔️',
+    category: 'tempCatalyst',
+    description: `All dice gain +${TACTIC_TUNING.warpathPower} power on every attack until the wave ends.`,
+  },
+  {
+    id: 'ironhide',
+    name: 'Ironhide',
+    icon: '🛡️',
+    category: 'tempCatalyst',
+    description: `All dice take ${TACTIC_TUNING.ironhideDamageReduction} less damage from every hit until the wave ends.`,
+  },
+  {
+    id: 'sanguineRite',
+    name: 'Sanguine Rite',
+    icon: '🩸',
+    category: 'tempCatalyst',
+    description: `On attack: the attacker heals ${TACTIC_TUNING.sanguineRiteHeal} HP if damage is dealt, until the wave ends.`,
+  },
+  {
     id: 'battleCry',
     name: 'Battle Cry',
     icon: '📣',
     category: 'command',
-    description: `All dice gain +${TACTIC_TUNING.battleCryPower} power on their next attack.`,
+    description: `All live dice gain +${TACTIC_TUNING.battleCryPower} power on their next attack.`,
   },
   {
     id: 'bulwark',
     name: 'Bulwark',
     icon: '🛡️',
     category: 'command',
-    description: `All dice gain Block ${TACTIC_TUNING.bulwarkBlock} on their next hit.`,
+    description: `All live dice gain Block ${TACTIC_TUNING.bulwarkBlock} on their next hit.`,
   },
   {
     id: 'aegis',
     name: 'Aegis',
     icon: '✨',
     category: 'command',
-    description: `All dice gain Ward ${TACTIC_TUNING.aegisWard}.`,
+    description: `All live dice gain Ward ${TACTIC_TUNING.aegisWard}.`,
   },
   {
     id: 'fieldMending',
     name: 'Field Mending',
     icon: '🩹',
     category: 'command',
-    description: 'Heal all dice to full.',
+    description: 'Heal all live dice to full.',
   },
   {
     id: 'staggeringBlow',
     name: 'Staggering Blow',
     icon: '💫',
     category: 'command',
-    description: `Each die's next attack adds +${TACTIC_TUNING.staggeringDelay} countdown to enemies hit.`,
+    description: `Each live die's next attack adds +${TACTIC_TUNING.staggeringDelay} countdown to enemies hit.`,
   },
   {
     id: 'leechingStrike',
     name: 'Leeching Strike',
     icon: '🩸',
     category: 'command',
-    description: `Live dice heal ${TACTIC_TUNING.leechingStrikeHeal} on next attack.`,
+    description: `All live dice heal ${TACTIC_TUNING.leechingStrikeHeal} HP on their next attack.`,
   },
   {
     id: 'backstab',
     name: 'Backstab',
     icon: '🗡️',
     category: 'command',
-    description: `Each die's next attack only: +${TACTIC_TUNING.backstabPower} power from outside the target's path.`,
+    description: `Each live die's next attack only: +${TACTIC_TUNING.backstabPower} power from outside the target's path.`,
   },
   {
     id: 'freshEdge',
     name: 'Fresh Edge',
     icon: '✨',
     category: 'command',
-    description: `Full-HP dice gain +${TACTIC_TUNING.freshEdgePower} power on their next attack.`,
+    description: `Full-HP live dice gain +${TACTIC_TUNING.freshEdgePower} power on their next attack.`,
   },
   {
     id: 'sharpenedPips',
     name: 'Sharpened Pips',
     icon: '✳',
     category: 'command',
-    description: `Level ${TACTIC_TUNING.sharpenedPipsMinLevel}+ dice gain +${TACTIC_TUNING.sharpenedPipsPower} power on their next attack.`,
+    description: `Level ${TACTIC_TUNING.sharpenedPipsMinLevel}+ live dice gain +${TACTIC_TUNING.sharpenedPipsPower} power on their next attack.`,
   },
   {
     id: 'rally',
     name: 'Rally',
     icon: '📣',
     category: 'command',
-    description: `Level 1–${TACTIC_TUNING.rallyMaxLevel} dice gain +${TACTIC_TUNING.rallyPower} power on their next attack.`,
+    description: `Level 1–${TACTIC_TUNING.rallyMaxLevel} live dice gain +${TACTIC_TUNING.rallyPower} power on their next attack.`,
   },
   {
     id: 'fieldPromotion',
     name: 'Field Promotion',
     icon: '⬆️',
     category: 'command',
-    description: `Dice below level ${TACTIC_TUNING.fieldPromotionMaxLevel} gain 1 level and heal to full.`,
+    description: `Live dice below level ${TACTIC_TUNING.fieldPromotionMaxLevel} gain 1 level and heal to full.`,
   },
   {
     id: 'windStep',
     name: 'Wind Step',
     icon: '👟',
     category: 'command',
-    description: `All dice gain 1 Stride charge: move up to ${TACTIC_TUNING.tempStrideDistance} cells in a line; only walls block.`,
+    description: `All live dice gain 1 Stride charge: move up to ${TACTIC_TUNING.tempStrideDistance} cells in a line; only walls block.`,
   },
   {
     id: 'longReach',
     name: 'Long Reach',
     icon: '↗',
     category: 'command',
-    description: `All dice gain 1 diagonal-attack charge; usable at level ${TACTIC_TUNING.diagonalMinLevel}+.`,
+    description: `All live dice gain 1 diagonal-attack charge; usable at level ${TACTIC_TUNING.diagonalMinLevel}+.`,
   },
   {
     id: 'piercingTips',
     name: 'Piercing Tips',
     icon: '➤',
     category: 'command',
-    description: `All dice gain 1 Pierce charge; usable at level ${TACTIC_TUNING.pierceMinLevel}+.`,
+    description: `All live dice gain 1 Pierce charge; usable at level ${TACTIC_TUNING.pierceMinLevel}+.`,
   },
   {
     id: 'holdTheLine',
     name: 'Hold the Line',
     icon: '🛡️',
     category: 'command',
-    description: `Dice adjacent to the Core gain Block ${TACTIC_TUNING.holdTheLineBlock} and Ward ${TACTIC_TUNING.holdTheLineWard} on their next hit.`,
+    description: `Live dice adjacent to the Core gain Block ${TACTIC_TUNING.holdTheLineBlock} and Ward ${TACTIC_TUNING.holdTheLineWard} on their next hit.`,
   },
   {
     id: 'lastPush',
     name: 'Last Push',
     icon: '💥',
     category: 'command',
-    description: `Dice at ${TACTIC_TUNING.lastPushMaxHp} HP: +${TACTIC_TUNING.lastPushPower} power on their next attack and Block ${TACTIC_TUNING.lastPushBlock} on their next hit.`,
+    description: `Live dice at ${TACTIC_TUNING.lastPushMaxHp} HP: +${TACTIC_TUNING.lastPushPower} power on their next attack and Block ${TACTIC_TUNING.lastPushBlock} on their next hit.`,
   },
   {
     id: 'cleanSlate',
@@ -906,6 +933,9 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   coreRetribution: 'rare',
   patientEdge: 'rare',
   skyDive: 'rare',
+  warpath: 'epic',
+  ironhide: 'rare',
+  sanguineRite: 'rare',
   battleCry: 'common',
   bulwark: 'common',
   aegis: 'rare',
@@ -948,6 +978,25 @@ export function getTacticDef(id: TacticId): TacticDef {
 
 export function hasCatalyst(state: Pick<GameState, 'catalysts'>, id: CatalystId): boolean {
   return state.catalysts.includes(id);
+}
+
+export function hasTempCatalyst(
+  state: Pick<GameState, 'tempCatalysts'>,
+  id: TempCatalystId,
+): boolean {
+  return state.tempCatalysts.includes(id);
+}
+
+export function getTempCatalystDamageReduction(state: GameState): number {
+  return isEndless(state) && hasTempCatalyst(state, 'ironhide')
+    ? TACTIC_TUNING.ironhideDamageReduction
+    : 0;
+}
+
+export function getTempCatalystLeechHeal(state: GameState): number {
+  return isEndless(state) && hasTempCatalyst(state, 'sanguineRite')
+    ? TACTIC_TUNING.sanguineRiteHeal
+    : 0;
 }
 
 function getOfferRng(seed: number, waveIndex: number): () => number {
@@ -1002,6 +1051,9 @@ const EXPANSION_TACTIC_IDS: ReadonlySet<TacticId> = new Set<TacticId>([
   'skyDive',
   'airDrop',
   'wildMerge',
+  'warpath',
+  'ironhide',
+  'sanguineRite',
 ]);
 
 export function getTacticOffers(state: GameState): TacticId[] {
@@ -1123,6 +1175,13 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
   if (def.category === 'catalyst') {
     if (!state.catalysts.includes(tacticId as CatalystId)) {
       state.catalysts.push(tacticId as CatalystId);
+    }
+    return;
+  }
+  if (def.category === 'tempCatalyst') {
+    const tempId = tacticId as TempCatalystId;
+    if (!state.tempCatalysts.includes(tempId)) {
+      state.tempCatalysts.push(tempId);
     }
     return;
   }
@@ -1493,10 +1552,13 @@ export function getDieBasePower(state: GameState, die: PlayerDie): number {
   if (hasCatalyst(state, 'formation') && hasFormationAlly(state, die)) {
     power += TACTIC_TUNING.formationPower;
   }
+  if (hasTempCatalyst(state, 'warpath')) {
+    power += TACTIC_TUNING.warpathPower;
+  }
   return power;
 }
 
-/** Persistent base-power bonus from always-on catalysts, for die badges and tooltips. */
+/** Base-power bonus from always-on catalysts and temporary wave catalysts, for die badges and tooltips. */
 export function getDiePersistentPowerBonus(state: GameState, die: PlayerDie): number {
   if (!isEndless(state)) {
     return 0;

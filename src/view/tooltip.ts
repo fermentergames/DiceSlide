@@ -4,6 +4,8 @@ import {
   getDieAbilities,
   getDieBasePower,
   getDiePersistentPowerBonus,
+  getTempCatalystDamageReduction,
+  getTempCatalystLeechHeal,
   TACTIC_TUNING,
 } from '../game/tactics';
 import { CLASSIC_UNLOCKS, TIER_UNLOCKS } from '../game/upgrades';
@@ -94,8 +96,12 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
       .map((unlock) => `${unlock.icon} ${unlock.short}`);
   } else {
     const buffs = die.buffs;
+    const waveReduction = getTempCatalystDamageReduction(state);
+    const waveLeech = getTempCatalystLeechHeal(state);
     chips = [];
     if (persistentPower > 0) chips.push(`⚔ Base power +${persistentPower}`);
+    if (waveReduction > 0) chips.push(`🛡 Wave guard -${waveReduction}`);
+    if (waveLeech > 0) chips.push(`🩸 Wave leech ${waveLeech}`);
     if (buffs.powerNext > 0) chips.push(`⚔ Next attack +${buffs.powerNext}`);
     if (buffs.rampageStreak > 0) chips.push(`💥 Rampage +${buffs.rampageStreak}`);
     const nextTurn = buffs.powerNextTurn.reduce((sum, entry) => sum + entry.amount, 0);

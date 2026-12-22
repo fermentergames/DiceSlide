@@ -15,7 +15,16 @@ describe('catalyst strip model', () => {
       name: 'Rampage',
       iconKey: 'rampage',
       categoryLabel: 'Catalyst',
+      temporary: false,
     });
+    const withTemp = getCatalystStripItems(['placementGuard', 'warpath']);
+    expect(withTemp[1]).toMatchObject({
+      name: 'Warpath',
+      iconKey: 'powerPersistent',
+      categoryLabel: 'Temporary Catalyst',
+      temporary: true,
+    });
+    expect(withTemp[0]?.temporary).toBe(false);
     for (const item of items) {
       expect(item.description.length).toBeGreaterThan(0);
       expect(item.rarityLabel.length).toBeGreaterThan(0);
@@ -67,6 +76,25 @@ describe('catalyst strip model', () => {
     ];
     expect(getCatalystPulsePlan(events, [])).toEqual([
       { catalystId: 'heavyPips', delayMs: 0, summary: 'Heavy Pips: +1 dmg' },
+    ]);
+  });
+
+  it('pulses temporary catalyst triggers immediately when quiet', () => {
+    const events: GameEvent[] = [
+      {
+        type: 'tacticTriggered',
+        quiet: true,
+        source: { kind: 'tempCatalyst', id: 'warpath' },
+        effects: [
+          {
+            kind: 'damage',
+            targets: [{ kind: 'enemy', id: 1, pos: { c: 2, r: 3 }, amount: 2 }],
+          },
+        ],
+      },
+    ];
+    expect(getCatalystPulsePlan(events, [])).toEqual([
+      { catalystId: 'warpath', delayMs: 0, summary: 'Warpath: +2 dmg' },
     ]);
   });
 });

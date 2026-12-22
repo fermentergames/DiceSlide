@@ -1060,6 +1060,11 @@ button:focus-visible {
   --tactic-hover: #ffe8a2;
 }
 
+.debug-upgrade-item.category-tempCatalyst {
+  --tactic-tint: #e4f7ef;
+  --tactic-hover: #cfeee0;
+}
+
 .debug-upgrade-item.category-command {
   --tactic-tint: #ffe2da;
   --tactic-hover: #ffcfc4;
@@ -1804,6 +1809,14 @@ button:focus-visible {
   --tactic-glow: rgba(255, 201, 74, 0.55);
 }
 
+.upgrade-choice.tactic-choice.category-tempCatalyst {
+  --tactic-tint: #e4f7ef;
+  --tactic-hover: #cfeee0;
+  --tactic-label-bg: #c2e9d8;
+  --tactic-label-ink: #145c46;
+  --tactic-glow: rgba(84, 185, 146, 0.5);
+}
+
 .upgrade-choice.tactic-choice.category-command {
   --tactic-tint: #ffe2da;
   --tactic-hover: #ffcfc4;
@@ -2130,6 +2143,22 @@ button:focus-visible {
   --chip-color: #7c3aed;
   background: #f3e8ff;
   box-shadow: 0 0 0 1px rgba(124, 58, 237, 0.28);
+}
+
+.catalyst-chip.is-temporary {
+  border-style: dashed;
+}
+
+.catalyst-chip.is-temporary::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--chip-color);
+  pointer-events: none;
 }
 
 .catalyst-chip-glyph {

@@ -1,4 +1,4 @@
-import type { CatalystId, CommandId, DieBuffs, TacticId } from './tactics';
+import type { CatalystId, CommandId, DieBuffs, TacticId, TempCatalystId } from './tactics';
 
 export interface Pos {
   c: number;
@@ -204,6 +204,8 @@ export interface GameState {
   terrain: TerrainTile[];
   rack: RackSlot[];
   catalysts: CatalystId[];
+  /** Wave-scoped catalysts; cleared when the wave is cleared. */
+  tempCatalysts: TempCatalystId[];
   pendingTacticOffers: TacticId[] | null;
   actionsTaken: number;
   /** Number of upcoming player actions that skip the enemy phase. */
@@ -246,6 +248,7 @@ export type AbilityId = 'jump' | 'diagonal' | 'pierce' | 'armor' | 'stride';
 
 export type TacticTriggerSource =
   | { kind: 'catalyst'; id: CatalystId }
+  | { kind: 'tempCatalyst'; id: TempCatalystId }
   | { kind: 'tactic'; id: TacticId }
   | { kind: 'ability'; id: AbilityId };
 

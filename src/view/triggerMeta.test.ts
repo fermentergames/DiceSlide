@@ -21,6 +21,16 @@ describe('trigger metadata', () => {
         expect(meta.glyph.length).toBeGreaterThan(0);
       }
     }
+    for (const def of TACTIC_DEFS.filter((candidate) => candidate.category === 'tempCatalyst')) {
+      const meta = getTriggerSourceMeta({ kind: 'tempCatalyst', id: def.id as never });
+      expect(meta.name).toBe(def.name);
+      expect(meta.categoryLabel).toBe('Temporary Catalyst');
+      if (meta.iconKey) {
+        expect(BUFF_ICON_PATHS[meta.iconKey].length).toBeGreaterThan(0);
+      } else {
+        expect(meta.glyph.length).toBeGreaterThan(0);
+      }
+    }
     for (const [id, iconKey] of Object.entries(ABILITY_ICON_KEY)) {
       expect(BUFF_ICON_PATHS[iconKey].length).toBeGreaterThan(0);
       const meta = getTriggerSourceMeta({
@@ -53,6 +63,9 @@ describe('trigger metadata', () => {
         { kind: 'tile', pos: { c: 0, r: 0 } },
       ),
     ).toBe('Stride 3');
+    expect(
+      formatTriggerTargetLabel({ kind: 'armor', targets: [] }, { kind: 'die', amount: 1 }),
+    ).toBe('-1 dmg');
     expect(getTriggerEffectColor('power')).toBeTruthy();
     expect(getTriggerEffectColor('leech')).toBeTruthy();
   });
@@ -69,5 +82,18 @@ describe('trigger metadata', () => {
       ],
     });
     expect(summary).toBe('Placement Guard: Block 2');
+
+    expect(
+      getTriggerSummary({
+        type: 'tacticTriggered',
+        source: { kind: 'tempCatalyst', id: 'sanguineRite' },
+        effects: [
+          {
+            kind: 'heal',
+            targets: [{ kind: 'die', id: 1, pos: { c: 0, r: 0 }, amount: 2 }],
+          },
+        ],
+      }),
+    ).toBe('Sanguine Rite: +2 HP');
   });
 });

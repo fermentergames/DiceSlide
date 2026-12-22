@@ -94,8 +94,10 @@ import {
   getDieAbilities,
   getDieBasePower,
   getTacticOffers,
+  getTempCatalystLeechHeal,
   hasCatalyst,
   hasFormationAlly,
+  hasTempCatalyst,
   isAdjacentToCore,
   isCornerPos,
   isEndless,
@@ -105,6 +107,7 @@ import {
   type CatalystId,
   type CommandId,
   type TacticId,
+  type TempCatalystId,
 } from './tactics';
 import {
   actionTriggerTarget,
@@ -825,7 +828,7 @@ function applyIncomingDamageToDie(
   const hpBefore = die.hp;
   const fixedTier = usesLevelPowerRules(state);
   const armor = fixedTier ? getDieAbilities(state, die).armor : 0;
-  const { damage, absorbedBy } = absorbIncomingDamage(state, die, raw);
+  const { damage, absorbedBy, tempCatalystReduced } = absorbIncomingDamage(state, die, raw);
   die.hp = Math.max(0, hpBefore - damage);
   const actor = { kind: 'die' as const, id: die.id, pos: { ...die.pos } };
   if (armor > 0 && damage < raw) {
@@ -834,6 +837,15 @@ function applyIncomingDamageToDie(
       { kind: 'ability', id: 'armor' },
       [{ kind: 'armor', targets: [dieTriggerTarget(die, raw - damage)] }],
       actor,
+    );
+  }
+  if (tempCatalystReduced > 0) {
+    pushTacticTrigger(
+      triggerEvents,
+      { kind: 'tempCatalyst', id: 'ironhide' },
+      [{ kind: 'armor', targets: [dieTriggerTarget(die, tempCatalystReduced)] }],
+      actor,
+      { quiet: true },
     );
   }
   if (isEndless(state)) {
@@ -1215,6 +1227,7 @@ function createStateForWave(
     terrain: (wave.terrain ?? []).map((tile) => ({ kind: tile.kind, pos: { ...tile.pos } })),
     rack,
     catalysts: [],
+    tempCatalysts: [],
     pendingTacticOffers: null,
     actionsTaken: 0,
     extraActions: 0,
@@ -1272,6 +1285,7 @@ function applyPlayerAttack(
   const dieWasFull = die.hp === die.level;
   const staggerAmount = die.buffs.staggerNext;
   const leechAmount = die.buffs.leechNext;
+  const tempCatalystLeech = getTempCatalystLeechHeal(state);
   const endless = isEndless(state);
   let returnDamageTotal = 0;
   const killedEnemies: Enemy[] = [];
@@ -1283,6 +1297,11 @@ function applyPlayerAttack(
   const pushAttackCatalyst = (id: CatalystId, effects: TacticTriggerEffect[]): void => {
     pushTacticTrigger(triggerEvents, { kind: 'catalyst', id }, effects, dieActor, {
       quiet: QUIET_TRIGGER_CATALYSTS.has(id),
+    });
+  };
+  const pushTempCatalyst = (id: TempCatalystId, effects: TacticTriggerEffect[]): void => {
+    pushTacticTrigger(triggerEvents, { kind: 'tempCatalyst', id }, effects, dieActor, {
+      quiet: true,
     });
   };
   const pushPassiveAttackCatalysts = (
@@ -1375,6 +1394,11 @@ function applyPlayerAttack(
           },
         ]);
       }
+    }
+    if (hasTempCatalyst(state, 'warpath')) {
+      pushTempCatalyst('warpath', [
+        { kind: 'damage', targets: makeTargets(TACTIC_TUNING.warpathPower) },
+      ]);
     }
   };
   const pushExtraActionsCatalyst = (id: CatalystId, amount: number): void => {
@@ -1523,6 +1547,14 @@ function applyPlayerAttack(
       if (leechAmount > 0 && anyDamage) {
         healDie(state, die, leechAmount, events);
       }
+      if (tempCatalystLeech > 0 && anyDamage) {
+        const healed = healDie(state, die, tempCatalystLeech, events);
+        if (healed > 0) {
+          pushTempCatalyst('sanguineRite', [
+            { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
+          ]);
+        }
+      }
       if (hasCatalyst(state, 'opportunist') && anyOutside) {
         die.buffs.powerNext += TACTIC_TUNING.opportunistPower;
         pushAttackCatalyst('opportunist', [
@@ -1655,6 +1687,14 @@ function applyPlayerAttack(
     }
     if (leechAmount > 0 && anyDamage) {
       healDie(state, die, leechAmount, events);
+    }
+    if (tempCatalystLeech > 0 && anyDamage) {
+      const healed = healDie(state, die, tempCatalystLeech, events);
+      if (healed > 0) {
+        pushTempCatalyst('sanguineRite', [
+          { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
+        ]);
+      }
     }
     if (hasCatalyst(state, 'opportunist') && anyOutside) {
       die.buffs.powerNext += TACTIC_TUNING.opportunistPower;
@@ -2587,6 +2627,7 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
   }
   state.hazards = [];
   state.projectiles = [];
+  state.tempCatalysts = [];
 
   if (isLabMode(state)) {
     state.phase = 'victory';
@@ -3605,6 +3646,12 @@ function handleDebugApplyTactic(state: GameState, tacticId: TacticId): ReducerRe
     return unchanged(state);
   }
   if (def.category === 'catalyst' && state.catalysts.includes(tacticId as CatalystId)) {
+    return unchanged(state);
+  }
+  if (
+    def.category === 'tempCatalyst' &&
+    state.tempCatalysts.includes(tacticId as TempCatalystId)
+  ) {
     return unchanged(state);
   }
   const next = structuredClone(state);

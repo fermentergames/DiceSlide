@@ -1769,6 +1769,7 @@ describe('waves, expansion, and endless progression', () => {
           { id: 60, kind: 'fire', pos: { c: 0, r: 4 }, turnsLeft: 2, damage: 1, createdAtAction: 0 },
         ],
         projectiles: [{ id: 61, pos: { c: 0, r: 2 }, dir: { c: 0, r: 1 }, damage: 2, speed: 1 }],
+        tempCatalysts: ['warpath'],
       },
       'large',
     );
@@ -1776,6 +1777,7 @@ describe('waves, expansion, and endless progression', () => {
     expect(reward.state.phase).toBe('reward');
     expect(reward.state.hazards).toEqual([]);
     expect(reward.state.projectiles).toEqual([]);
+    expect(reward.state.tempCatalysts).toEqual([]);
     expect(reward.events.some((event) => event.type === 'victory')).toBe(false);
     expect(reward.events.some((event) => event.type === 'waveCleared')).toBe(true);
     expect(reward.state.waveIndex).toBe(INTRO_WAVE_COUNT + 3);
@@ -1981,6 +1983,18 @@ describe('debug mode', () => {
     expect(granted.state.phase).toBe('playing');
     expect(
       dispatchPlayerAction(granted.state, { type: 'debugApplyTactic', tacticId: 'heavyPips' })
+        .changed,
+    ).toBe(false);
+
+    const activated = dispatchPlayerAction(base, {
+      type: 'debugApplyTactic',
+      tacticId: 'warpath',
+    });
+    expect(activated.changed).toBe(true);
+    expect(activated.state.tempCatalysts).toEqual(['warpath']);
+    expect(activated.state.actionsTaken).toBe(base.actionsTaken);
+    expect(
+      dispatchPlayerAction(activated.state, { type: 'debugApplyTactic', tacticId: 'warpath' })
         .changed,
     ).toBe(false);
 

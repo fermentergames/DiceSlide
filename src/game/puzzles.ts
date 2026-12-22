@@ -111,6 +111,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     terrain: (def.terrain ?? []).map((tile) => ({ kind: tile.kind, pos: { ...tile.pos } })),
     rack,
     catalysts: [],
+    tempCatalysts: [],
     pendingTacticOffers: null,
     actionsTaken: 0,
     extraActions: 0,

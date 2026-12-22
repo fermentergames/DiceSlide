@@ -14,6 +14,7 @@ import {
   getDieAbilities,
   getDieBasePower,
   getNextTurnPower,
+  getTempCatalystDamageReduction,
   hasCatalyst,
   TACTIC_TUNING,
 } from './tactics';
@@ -81,10 +82,11 @@ export function getIncomingDamage(state: GameState, die: PlayerDie, raw: number)
   if (die.buffs.wardNext > 0) {
     return 0;
   }
+  let damage = raw;
   if (die.buffs.blockNext > 0) {
-    return Math.max(0, raw - die.buffs.blockNext);
+    damage = Math.max(0, damage - die.buffs.blockNext);
   }
-  return raw;
+  return Math.max(0, damage - getTempCatalystDamageReduction(state));
 }
 
 /** Final incoming damage plus the defensive buff consumed, if any. */
@@ -92,23 +94,31 @@ export function absorbIncomingDamage(
   state: GameState,
   die: PlayerDie,
   raw: number,
-): { damage: number; absorbedBy: 'ward' | 'block' | null } {
+): { damage: number; absorbedBy: 'ward' | 'block' | null; tempCatalystReduced: number } {
   if (raw <= 0) {
-    return { damage: 0, absorbedBy: null };
+    return { damage: 0, absorbedBy: null, tempCatalystReduced: 0 };
   }
   if (usesLevelPowerRules(state)) {
-    return { damage: Math.max(0, raw - getDieAbilities(state, die).armor), absorbedBy: null };
+    return {
+      damage: Math.max(0, raw - getDieAbilities(state, die).armor),
+      absorbedBy: null,
+      tempCatalystReduced: 0,
+    };
   }
   if (die.buffs.wardNext > 0) {
     die.buffs.wardNext -= 1;
-    return { damage: 0, absorbedBy: 'ward' };
+    return { damage: 0, absorbedBy: 'ward', tempCatalystReduced: 0 };
   }
+  let remaining = raw;
+  let absorbedBy: 'block' | null = null;
   if (die.buffs.blockNext > 0) {
     const block = die.buffs.blockNext;
     die.buffs.blockNext = 0;
-    return { damage: Math.max(0, raw - block), absorbedBy: 'block' };
+    remaining = Math.max(0, remaining - block);
+    absorbedBy = 'block';
   }
-  return { damage: raw, absorbedBy: null };
+  const tempCatalystReduced = Math.min(remaining, getTempCatalystDamageReduction(state));
+  return { damage: remaining - tempCatalystReduced, absorbedBy, tempCatalystReduced };
 }
 
 /** Player-initiated damage, including temporary buffs and catalysts. */
@@ -219,12 +229,13 @@ function previewReturnDamage(
     defense.wardNext -= 1;
     return 0;
   }
+  let damage = raw;
   if (defense.blockNext > 0) {
     const block = defense.blockNext;
     defense.blockNext = 0;
-    return Math.max(0, raw - block);
+    damage = Math.max(0, damage - block);
   }
-  return raw;
+  return Math.max(0, damage - getTempCatalystDamageReduction(state));
 }
 
 function pierceDirection(from: Pos, to: Pos): Pos | null {

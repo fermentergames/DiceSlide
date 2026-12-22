@@ -1,10 +1,12 @@
-import { getTacticDef, type CatalystId } from '../game/tactics';
+import { getTacticDef, type CatalystId, type TempCatalystId } from '../game/tactics';
 import type { GameEvent } from '../game/types';
 import { createBuffIcon, type BuffIconKey } from './buffIcons';
 import { getTriggerSourceMeta, getTriggerSummary } from './triggerMeta';
 
+export type ActiveCatalystId = CatalystId | TempCatalystId;
+
 export interface CatalystStripItem {
-  id: CatalystId;
+  id: ActiveCatalystId;
   name: string;
   description: string;
   rarity: string;
@@ -12,14 +14,20 @@ export interface CatalystStripItem {
   categoryLabel: string;
   glyph: string;
   iconKey: BuffIconKey | null;
+  temporary: boolean;
 }
 
 export function getCatalystStripItems(
-  catalysts: readonly CatalystId[],
+  catalysts: readonly ActiveCatalystId[],
 ): CatalystStripItem[] {
   return catalysts.map((id) => {
     const def = getTacticDef(id);
-    const meta = getTriggerSourceMeta({ kind: 'catalyst', id });
+    const temporary = def.category === 'tempCatalyst';
+    const meta = getTriggerSourceMeta(
+      temporary
+        ? { kind: 'tempCatalyst', id: id as TempCatalystId }
+        : { kind: 'catalyst', id: id as CatalystId },
+    );
     return {
       id,
       name: def.name,
@@ -29,12 +37,13 @@ export function getCatalystStripItems(
       categoryLabel: meta.categoryLabel,
       glyph: meta.glyph,
       iconKey: meta.iconKey,
+      temporary,
     };
   });
 }
 
 export interface CatalystPulse {
-  catalystId: CatalystId;
+  catalystId: ActiveCatalystId;
   delayMs: number;
   summary: string;
 }
@@ -48,7 +57,11 @@ export function getCatalystPulsePlan(
   const pulses: CatalystPulse[] = [];
   for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
     const event = events[eventIndex];
-    if (!event || event.type !== 'tacticTriggered' || event.source.kind !== 'catalyst') {
+    if (
+      !event ||
+      event.type !== 'tacticTriggered' ||
+      (event.source.kind !== 'catalyst' && event.source.kind !== 'tempCatalyst')
+    ) {
       continue;
     }
     pulses.push({
@@ -77,9 +90,9 @@ export class CatalystStrip {
   private readonly container: HTMLElement;
   private readonly detail: HTMLDivElement;
   private readonly status: HTMLElement | null;
-  private readonly chips = new Map<CatalystId, HTMLButtonElement>();
-  private items = new Map<CatalystId, CatalystStripItem>();
-  private pinnedId: CatalystId | null = null;
+  private readonly chips = new Map<ActiveCatalystId, HTMLButtonElement>();
+  private items = new Map<ActiveCatalystId, CatalystStripItem>();
+  private pinnedId: ActiveCatalystId | null = null;
   private statusTimer: number | null = null;
 
   constructor(root: HTMLElement, statusElement: HTMLElement | null = null) {
@@ -109,7 +122,7 @@ export class CatalystStrip {
     });
   }
 
-  update(catalysts: readonly CatalystId[]): void {
+  update(catalysts: readonly ActiveCatalystId[]): void {
     const items = getCatalystStripItems(catalysts);
     this.items = new Map(items.map((item) => [item.id, item]));
 
@@ -131,7 +144,7 @@ export class CatalystStrip {
     if (this.pinnedId && !activeIds.has(this.pinnedId)) {
       this.closeDetail();
     } else if (!this.detail.hidden) {
-      const detailId = this.detail.dataset.catalyst as CatalystId | undefined;
+      const detailId = this.detail.dataset.catalyst as ActiveCatalystId | undefined;
       if (!detailId || !activeIds.has(detailId)) {
         this.closeDetail();
       }
@@ -156,14 +169,15 @@ export class CatalystStrip {
   private createChip(item: CatalystStripItem): HTMLButtonElement {
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.className = `catalyst-chip rarity-${item.rarity}`;
+    chip.className = `catalyst-chip rarity-${item.rarity}${item.temporary ? ' is-temporary' : ''}`;
     chip.dataset.catalyst = item.id;
+    const kindLabel = item.categoryLabel.toLowerCase();
     chip.setAttribute(
       'aria-label',
-      `${item.name} (${item.rarityLabel} catalyst): ${item.description}`,
+      `${item.name} (${item.rarityLabel} ${kindLabel}${item.temporary ? ' — expires at wave end' : ''}): ${item.description}`,
     );
     chip.setAttribute('aria-expanded', 'false');
-    chip.title = item.name;
+    chip.title = item.temporary ? `${item.name} — expires at wave end` : item.name;
 
     const glyph = createGlyph(item, 'catalyst-chip-glyph');
     chip.append(glyph);
@@ -199,7 +213,7 @@ export class CatalystStrip {
     return chip;
   }
 
-  private showDetail(id: CatalystId): void {
+  private showDetail(id: ActiveCatalystId): void {
     if (!this.items.has(id)) {
       return;
     }
@@ -212,7 +226,7 @@ export class CatalystStrip {
   }
 
   private renderDetail(): void {
-    const id = this.detail.dataset.catalyst as CatalystId | undefined;
+    const id = this.detail.dataset.catalyst as ActiveCatalystId | undefined;
     const item = id ? this.items.get(id) : undefined;
     if (!item) {
       this.detail.replaceChildren();
@@ -231,7 +245,9 @@ export class CatalystStrip {
     );
     const meta = document.createElement('span');
     meta.className = 'catalyst-detail-meta';
-    meta.textContent = `${item.rarityLabel} ${item.categoryLabel}`;
+    meta.textContent = `${item.rarityLabel} ${item.categoryLabel}${
+      item.temporary ? ' · expires at wave end' : ''
+    }`;
     const description = document.createElement('span');
     description.className = 'catalyst-detail-desc';
     description.textContent = item.description;
@@ -259,7 +275,7 @@ export class CatalystStrip {
       }
       const delay = immediate || event.quiet ? 0 : timingByIndex.get(eventIndex) ?? 0;
       const summary = getTriggerSummary(event);
-      if (event.source.kind === 'catalyst') {
+      if (event.source.kind === 'catalyst' || event.source.kind === 'tempCatalyst') {
         const catalystId = event.source.id;
         window.setTimeout(() => {
           const chip = this.chips.get(catalystId);
