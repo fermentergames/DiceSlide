@@ -16,11 +16,9 @@ import {
 import { TIER_UNLOCKS } from '../game/upgrades';
 import type { GameEvent, GameState } from '../game/types';
 import { CatalystStrip } from './catalystStrip';
-import {
-  createBuffIcon,
-  TACTIC_BUFF_ICON,
-  tokenizeTacticDescription,
-} from './buffIcons';
+import { createBuffIcon, TACTIC_BUFF_ICON } from './buffIcons';
+import { buildTacticDescription } from './richText';
+import { createUiIcon } from './uiIcons';
 
 export interface HudCallbacks {
   onWait: () => void;
@@ -99,18 +97,8 @@ function statBox(label: string, value: string): HTMLDivElement {
   return box;
 }
 
-function buildTacticDescription(description: string): DocumentFragment {
-  const fragment = document.createDocumentFragment();
-  for (const segment of tokenizeTacticDescription(description)) {
-    if (segment.icon) {
-      const icon = makeEl('span', 'inline-buff-icon');
-      icon.setAttribute('aria-hidden', 'true');
-      icon.append(createBuffIcon(segment.icon));
-      fragment.append(icon);
-    }
-    fragment.append(document.createTextNode(segment.text));
-  }
-  return fragment;
+function setIconText(element: HTMLElement, icon: SVGSVGElement, text: string): void {
+  element.replaceChildren(icon, document.createTextNode(text));
 }
 
 const RARITY_PIP_COUNTS: Record<TacticRarity, number> = {
@@ -314,7 +302,7 @@ export class Hud {
     const spawnTurns = state.spawnTurnsRemaining;
     this.spawnTimerPill.hidden = !classic || spawnTurns === null;
     if (classic && spawnTurns !== null) {
-      this.spawnTimerPill.textContent = `⏱ ${spawnTurns}`;
+      setIconText(this.spawnTimerPill, createUiIcon('speed', 'pill-icon'), String(spawnTurns));
       const spawnLabel =
         spawnTurns <= 0
           ? 'Next surge is due — waiting for board space'
@@ -325,7 +313,11 @@ export class Hud {
     this.catalystHud.hidden = classic;
     this.extraActionsPill.hidden = state.extraActions <= 0;
     if (state.extraActions > 0) {
-      this.extraActionsPill.textContent = `⚡ ${state.extraActions}`;
+      setIconText(
+        this.extraActionsPill,
+        createBuffIcon('extraAction', 'pill-icon'),
+        String(state.extraActions),
+      );
       this.extraActionsPill.title = `${state.extraActions} extra action${state.extraActions === 1 ? '' : 's'} — enemy countdowns paused`;
     }
     const activeCatalysts = [...state.catalysts, ...state.tempCatalysts];
@@ -391,6 +383,9 @@ export class Hud {
     const rack = getRackAvailability(state);
     const spawnTurns = state.spawnTurnsRemaining;
 
+    if (state.phase === 'transition') {
+      return null;
+    }
     if (state.phase === 'reward') {
       return 'Wave cleared — pick 1 upgrade to continue.';
     }
@@ -629,10 +624,7 @@ export class Hud {
         );
 
         const head = makeEl('span', 'debug-upgrade-head');
-        const iconKey = TACTIC_BUFF_ICON[def.id];
-        const icon = iconKey
-          ? createBuffIcon(iconKey, 'debug-upgrade-icon is-svg')
-          : makeEl('span', 'debug-upgrade-icon', def.icon);
+        const icon = createBuffIcon(TACTIC_BUFF_ICON[def.id], 'debug-upgrade-icon is-svg');
         head.append(
           icon,
           makeEl('span', 'debug-upgrade-name', def.name),
@@ -692,10 +684,7 @@ export class Hud {
       );
 
       const head = makeEl('span', 'upgrade-choice-head');
-      const iconKey = TACTIC_BUFF_ICON[id];
-      const icon = iconKey
-        ? createBuffIcon(iconKey, 'upgrade-choice-icon is-svg')
-        : makeEl('span', 'upgrade-choice-icon', def.icon);
+      const icon = createBuffIcon(TACTIC_BUFF_ICON[id], 'upgrade-choice-icon is-svg');
       const meta = makeEl('span', 'tactic-meta-row');
       meta.append(makeEl('span', 'tactic-type-label', typeLabel), createRarityPips(def.rarity));
       head.append(icon, makeEl('span', 'upgrade-choice-name', def.name), meta);
@@ -770,10 +759,7 @@ export class Hud {
       );
 
       const head = makeEl('span', 'upgrade-choice-head');
-      const iconKey = TACTIC_BUFF_ICON[id];
-      const icon = iconKey
-        ? createBuffIcon(iconKey, 'upgrade-choice-icon is-svg')
-        : makeEl('span', 'upgrade-choice-icon', def.icon);
+      const icon = createBuffIcon(TACTIC_BUFF_ICON[id], 'upgrade-choice-icon is-svg');
       const meta = makeEl('span', 'tactic-meta-row');
       meta.append(makeEl('span', 'tactic-type-label', typeLabel), createRarityPips(def.rarity));
       head.append(icon, makeEl('span', 'upgrade-choice-name', def.name), meta);
@@ -940,12 +926,14 @@ export class Hud {
         const item = makeEl('div', 'upgrade-list-item');
         const head = makeEl('div', 'upgrade-list-head');
         head.append(
-          makeEl('span', 'upgrade-list-icon', def.icon),
+          createBuffIcon(TACTIC_BUFF_ICON[id], 'upgrade-list-icon is-svg'),
           makeEl('span', 'upgrade-list-name', def.name),
           makeEl('span', 'upgrade-list-category', TACTIC_CATEGORY_LABELS[def.category]),
           createRarityPips(def.rarity, true),
         );
-        item.append(head, makeEl('span', 'upgrade-list-desc', def.description));
+        const description = makeEl('span', 'upgrade-list-desc');
+        description.append(buildTacticDescription(def.description));
+        item.append(head, description);
         list.append(item);
       }
       body.push(list);
@@ -1042,9 +1030,9 @@ export class Hud {
       ruleItem('Enemies:', 'Grunt and Brute hunt dice they can beat; Runners rush the Core. Dashers cover two cells per action. Strikers are diagonal walkers: they move and attack only diagonally and can slip past adjacent units. Gunners fire along a straight line at the first die or the Core. Launchers fire a straight projectile that must be blocked — it dies on contact. Torches leave fire where they walk; Toxics leave a poison cloud when defeated. Bomb Droppers leave a timed bomb on death. Flame Throwers shoot like gunners and ignite their whole lane for 2 turns. Tridents hit the three cells in front of them. Cross enemies hit all four adjacent cells. Mothers spawn Runners in free orthogonal neighbors on death. Teleporters leap to a random free cell in the top two rows when damaged but still alive. Rhinos charge one cell straight per action until a wall stops them, then rest 1-2 turns and turn. New enemy spawns never overlap your dice and relocate above or beside them.'),
       ruleItem('Hazards:', 'fire lasts 2 turns and hurts a die that enters it; poison lasts 4 turns and hurts dice standing in it at the end of the enemy phase. Bombs explode after 3 turns in a radius-2 cross; their blast is shown with red diagonal danger stripes. Hazards never hurt enemies and clear when a wave ends.'),
       ruleItem('Terrain:', 'void tiles cannot be moved or placed on, but projectiles, shots, flame, pierce, and bomb blasts pass over them. Walls cannot be moved or placed on and also stop projectiles, shots, flame, pierce, bomb blast arms, and Stride. Void can be crossed during Stride but not landed on.'),
-      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Reinforced Pips (level 4+ dice +1), Titan Pips (level 5+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +2, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; temporary catalysts are repeatable wave-scoped rules that affect every current and later die until the wave ends (Warpath +2 power on every attack, Ironhide -1 damage from every hit, Sanguine Rite heals 2 HP on damaging attacks); commands and field cards are repeatable one-time effects, and command power scales by rarity (Common +2, Rare +5). Commands only affect live dice currently on the field. Rarity pips run from one (Common) to three (Epic) with an Epic glow; each draft guarantees at least one catalyst and one non-catalyst while those pools remain, with rarity weighting. Catalysts can reward attacking outside an enemy\'s locked path (Backstab, Opportunist) or inside it (Brawler, Toe to Toe, Press Forward, Into the Breach). Merge Blast deals 2 damage to enemies adjacent to a merge, and Clean Slate destroys all live dice and fills every rack slot with a 3. Extra actions from Head Start, Kill Chain, Core Surge, Tactical Reserve, and Into the Breach skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Rampage only works on level 1 dice: +1 power per consecutive attack, reset on any turn without an attack, on merge, or on leveling up. Combat Experience promotes a level 1 die to level 2 and heals it to full on its first direct kill. Care packages from Supply Drop or Air Drop land on random free tiles; reaching one pauses for a 3-Command pick, with Air Drop excluded from package contents. Leapfrog Quake and Merge Fault hit every enemy in the full row or column but are stopped by walls. Chain Reaction makes enemies with max HP 3+ deal 1 damage to adjacent enemies on death, and such blasts can chain through other max HP 3+ deaths. Formation gives +1 power when an ally shares its row, column, or adjacent cell; Stride-By damages enemies crossed by a Stride; Rack Salvage advances the rack on friendly deaths; Giant Slayer gives level 1–2 dice +2 power against max HP 3+ enemies; Core Retribution damages adjacent enemies when the Core takes damage; Wave Mending heals live dice 1 HP on wave clear; Patient Edge gives a random bottom-row die +1 next-attack power on wait, and Sky Dive gives a random top-row die Stride 3 on wait. Wild Merge lets the lowest-level live die merge once with any level, upgrading the higher level by 1. Block reduces the next damaging hit and Ward negates it; both are consumed by any enemy attack, projectile, or hazard. Stride moves in a line up to its distance: only walls block its path and the landing cell must be free. Crossing friendly dice or the Core triggers Leapfrog; crossing enemies does not, and every crossed friendly die is hopped. The 2-cell default Leapfrog is free; other multi-cell Stride moves spend a pre-existing charge, and a newly granted Step charge cannot pay for that move. Diagonal and Pierce charges are spent only by those attacks. No automatic level-based unlocks apply in endless.'),
-      ruleItem('Classic:', `Classic is the pared-down mode: no tactics, drafts, catalysts, commands, buffs, extra actions, bosses, or twists. Every die uses its level as both maximum HP and attack power, up to level ${CLASSIC_BALANCE.maxDieLevel}; merging two Lv${CLASSIC_BALANCE.maxDieLevel} dice leaves one Lv${CLASSIC_BALANCE.maxDieLevel} die at full HP. All dice can Leapfrog; Lv3 unlocks Diagonal strike, Lv4 unlocks Stride ${BALANCE.strideDistance}, Lv5 unlocks Armor 1, and Lv6 unlocks Pierce ${BALANCE.pierceLength}. Surges spawn on a ${CLASSIC_BALANCE.spawnInterval}-turn clock (${CLASSIC_BALANCE.lateSpawnInterval} turns from Surge ${CLASSIC_BALANCE.lateSpawnFromCycle + 1}); clearing the board fast-forwards the clock to ${CLASSIC_BALANCE.clearFastForwardTurns} turn, and spawning waits while the live cap is full. The board grows from 3×5 to 5×6 before Surge ${CLASSIC_BALANCE.growth[0].cycle + 1}, and to 7×8 before Surge ${CLASSIC_BALANCE.growth[1].cycle + 1}. Only Grunt, Runner, Dasher, Striker, Gunner, Launcher, and Brute appear; Brute is 5 HP / 4 attack in Classic. The Core starts at ${CLASSIC_BALANCE.coreHp} HP and never heals; the run ends when it reaches 0.`),
-      ruleItem('Puzzle & lab tiers:', `puzzles and the lab keep fixed, cumulative level unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Armor level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells in a line; only walls block and the landing cell must be free.`),
+      ruleItem('Endless tactics:', 'in endless, clearing a wave opens a 3-card pick-1 tactic draft in place of the next wave. Every die deals 1 base damage; spells and catalysts add power, including Heavy Pips (level 3+ dice +1), Reinforced Pips (level 4+ dice +1), Titan Pips (level 5+ dice +1), Last Stand (1 HP: +2 power), and stronger Leapfrog rewards (Momentum/Shockwave +2, Vitality heal 3, plus stride-granting Step/Relay). Catalysts are unique persistent trigger rules; temporary catalysts are repeatable wave-scoped rules that affect every current and later die until the wave ends (Warpath +2 power on every attack, Ironhide grants Resist 1, Sanguine Rite heals 2 HP on damaging attacks); commands and field cards are repeatable one-time effects, and command power scales by rarity (Common +2, Rare +5). Commands only affect live dice currently on the field. Rarity pips run from one (Common) to three (Epic) with an Epic glow; each draft guarantees at least one catalyst and one non-catalyst while those pools remain, with rarity weighting. Catalysts can reward attacking outside an enemy\'s locked path (Backstab, Opportunist) or inside it (Brawler, Toe to Toe, Press Forward, Into the Breach). Merge Blast deals 2 damage to enemies adjacent to a merge, and Clean Slate destroys all live dice and fills every rack slot with a 3. Extra actions from Head Start, Kill Chain, Core Surge, Tactical Reserve, and Into the Breach skip the enemy phase for that action. Most buffs stay on dice until consumed; a next-turn buff such as Merge Pulse expires after the very next player turn if unused. Rampage only works on level 1 dice: +1 power per consecutive attack, reset on any turn without an attack, on merge, or on leveling up. Combat Experience promotes a level 1 die to level 2 and heals it to full on its first direct kill. Care packages from Supply Drop or Air Drop land on random free tiles; reaching one pauses for a 3-Command pick, with Air Drop excluded from package contents. Leapfrog Quake hits the landing row for a sideways leap or the landing column for a vertical leap, travelling both ways until walls; Merge Fault hits the full row or column and is stopped by walls. Chain Reaction makes enemies with max HP 3+ deal 1 damage to adjacent enemies on death, and such blasts can chain through other max HP 3+ deaths. Formation gives +1 power when an ally shares its row, column, or adjacent cell; Stride-By damages enemies crossed by a Stride; Rack Salvage advances the rack on friendly deaths; Giant Slayer gives level 1–2 dice +2 power against max HP 3+ enemies; Core Retribution damages adjacent enemies when the Core takes damage; Wave Mending heals live dice 1 HP on wave clear; Patient Edge gives a random bottom-row die +1 next-attack power on wait, and Sky Dive gives a random top-row die Stride 3 on wait. Formation catalysts work only while their shape stands: Siege Tower (vertical trio) deals 1 damage to enemies in adjacent tiles at enemy-phase start, Shield Wall (horizontal trio) gives members Armor 2, Battle Square (2x2) gives members +2 next-attack power, Encircle deals 2 damage to an enemy surrounded on all 4 sides each enemy phase (and immediately if an enemy enters a surround during the enemy phase), and while all 4 corners hold dice Corner Bastion gives every die Armor 2 and Corner Might gives every die +2 next-attack power. Formation Armor and power charges refresh at the end of each real enemy phase, stay consumed during extra actions, and vanish immediately when the shape breaks. Wild Merge lets the lowest-level live die merge once with any level, upgrading the higher level by 1. Deflect negates the next damaging hit per charge, Block reduces only the next hit by its amount and then clears, Armor is a depleting pool that absorbs damage one-for-one and carries the remainder forward, and Resist reduces every incoming hit by its amount without depleting. Deflect resolves before Block, then Armor, then Resist; enemy attacks, projectiles, and hazards all use this defense order. Stride moves in a line up to its distance: only walls block its path and the landing cell must be free. Crossing friendly dice or the Core triggers Leapfrog; crossing enemies does not, and every crossed friendly die is hopped. The 2-cell default Leapfrog is free; other multi-cell Stride moves spend a pre-existing charge, and a newly granted Step charge cannot pay for that move. Diagonal and Pierce charges are spent only by those attacks. No automatic level-based unlocks apply in endless.'),
+      ruleItem('Classic:', `Classic is the pared-down mode: no tactics, drafts, catalysts, commands, buffs, extra actions, bosses, or twists. Every die uses its level as both maximum HP and attack power, up to level ${CLASSIC_BALANCE.maxDieLevel}; merging two Lv${CLASSIC_BALANCE.maxDieLevel} dice leaves one Lv${CLASSIC_BALANCE.maxDieLevel} die at full HP. All dice can Leapfrog; Lv3 unlocks Diagonal strike, Lv4 unlocks Stride ${BALANCE.strideDistance}, Lv5 unlocks Resist 1, and Lv6 unlocks Pierce ${BALANCE.pierceLength}. Surges spawn on a ${CLASSIC_BALANCE.spawnInterval}-turn clock (${CLASSIC_BALANCE.lateSpawnInterval} turns from Surge ${CLASSIC_BALANCE.lateSpawnFromCycle + 1}); clearing the board fast-forwards the clock to ${CLASSIC_BALANCE.clearFastForwardTurns} turn, and spawning waits while the live cap is full. The board grows from 3×5 to 5×6 before Surge ${CLASSIC_BALANCE.growth[0].cycle + 1}, and to 7×8 before Surge ${CLASSIC_BALANCE.growth[1].cycle + 1}. Only Grunt, Runner, Dasher, Striker, Gunner, Launcher, and Brute appear; Brute is 5 HP / 4 attack in Classic. The Core starts at ${CLASSIC_BALANCE.coreHp} HP and never heals; the run ends when it reaches 0.`),
+      ruleItem('Puzzle & lab tiers:', `puzzles and the lab keep fixed, cumulative level unlocks — ${tierText}. Jump level 2: over an adjacent die or the Core. Diagonal level 3: diagonal attacks. Pierce level 4: cardinal attacks hit every enemy in the next ${BALANCE.pierceLength} cells and advance to the chosen target if it dies. Resist level 6: each incoming hit is reduced by 1. Stride level 8: move ${BALANCE.strideDistance} cells in a line; only walls block and the landing cell must be free.`),
       ruleItem('Core:', 'when an enemy reaches the Core it deals its attack; gunners and projectiles can also hit the Core from range. If the Core reaches 0 HP the run ends.'),
       ruleItem('Debug mode:', 'the topbar bug button toggles a sandbox mode: wave clear/victory is paused, and a debug panel appears above the controls. Choose any upgrade from the full catalog (catalysts are granted permanently; temporary catalysts activate until this wave ends; commands and field cards apply immediately), pick any enemy then tap a free cell to spawn it, or pick a die level from 1–6 to tap-place it on any free non-wall cell. You can also drag a die level chip onto the board. The "Can\'t lose" toggle is remembered across reloads; while on, the Core floors at 1 HP instead of being defeated. Debug actions cost no turn and do not fire placement effects.'),
       ruleItem('Goal:', 'survive the endless waves. In endless, clear each wave, then pick one tactic from three offers to shape your build; permanent catalysts stay with you for the run, temporary catalysts expire when the wave ends, and one-time tactics can be repeated. New enemy types unlock gradually; every third wave is a boss wave, and later waves add seeded twists. The board grows before Wave 5 and again before Wave 9. Merge or place dice to build strength while the rack refills over turns.'),

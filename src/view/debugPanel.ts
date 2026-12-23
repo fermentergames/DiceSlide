@@ -1,6 +1,6 @@
 import { DEBUG_MAX_DIE_LEVEL, ENEMY_STATS } from '../game/balance';
 import type { EnemyKind } from '../game/types';
-import { getEnemyIcon } from './tooltip';
+import { createUiIcon } from './uiIcons';
 
 const ENEMY_ORDER: readonly EnemyKind[] = [
   'grunt',
@@ -104,7 +104,7 @@ export class DebugPanel {
       const icon = document.createElement('span');
       icon.className = 'debug-enemy-icon';
       icon.setAttribute('aria-hidden', 'true');
-      icon.textContent = getEnemyIcon(kind);
+      icon.append(createUiIcon('enemy'));
       const label = document.createElement('span');
       label.className = 'debug-enemy-name';
       label.textContent = ENEMY_STATS[kind].name;

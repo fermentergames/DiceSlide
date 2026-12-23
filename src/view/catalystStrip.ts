@@ -1,6 +1,7 @@
 import { getTacticDef, type CatalystId, type TempCatalystId } from '../game/tactics';
 import type { GameEvent } from '../game/types';
 import { createBuffIcon, type BuffIconKey } from './buffIcons';
+import { buildTacticDescription } from './richText';
 import { getTriggerSourceMeta, getTriggerSummary } from './triggerMeta';
 
 export type ActiveCatalystId = CatalystId | TempCatalystId;
@@ -250,7 +251,7 @@ export class CatalystStrip {
     }`;
     const description = document.createElement('span');
     description.className = 'catalyst-detail-desc';
-    description.textContent = item.description;
+    description.append(buildTacticDescription(item.description));
     this.detail.replaceChildren(head, meta, description);
   }
 
@@ -273,7 +274,8 @@ export class CatalystStrip {
       if (!event || event.type !== 'tacticTriggered') {
         continue;
       }
-      const delay = immediate || event.quiet ? 0 : timingByIndex.get(eventIndex) ?? 0;
+      const suppressCallout = event.quiet || event.presentation === 'action';
+      const delay = immediate || suppressCallout ? 0 : timingByIndex.get(eventIndex) ?? 0;
       const summary = getTriggerSummary(event);
       if (event.source.kind === 'catalyst' || event.source.kind === 'tempCatalyst') {
         const catalystId = event.source.id;
@@ -284,7 +286,7 @@ export class CatalystStrip {
           }
         }, delay);
       }
-      if (!event.quiet) {
+      if (!suppressCallout) {
         window.setTimeout(() => this.showStatus(summary), delay);
       }
     }

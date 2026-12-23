@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Enemy, GameEvent, PlayerDie } from '../game/types';
 import { emptyDieBuffs } from '../game/tactics';
 import {
+  AREA_DAMAGE_LEAD_MS,
+  AREA_DAMAGE_STEP_MS,
   buildCombatPresentationTimeline,
   buildEnemyBattleBeats,
   buildEnemyStrikeBeats,
@@ -12,6 +14,8 @@ import {
   COMBAT_LUNGE_MS,
   COMBAT_RETURN_MS,
   COMBAT_STRIKE_MS,
+  getEnemyDamageTimings,
+  PLAYER_MOVE_ANIM_MS,
 } from './combatPresentation';
 import { TRIGGER_BEAT_MS, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
@@ -359,5 +363,98 @@ describe('enemy battle presentation timeline', () => {
     expect(timeline.triggerTimings).toEqual([]);
     expect(timeline.durationMs).toBe(0);
     expect(combatPresentationDurationMs(events)).toBe(0);
+  });
+
+  it('staggers area damage impacts from catalyst beat timing along the leapfrog wavefront', () => {
+    const trigger: GameEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'leapfrogLine' },
+      effects: [
+        {
+          kind: 'damage',
+          targets: [{ kind: 'enemy', id: 1, pos: { c: 4, r: 2 }, amount: 1 }],
+        },
+      ],
+    };
+    const damage: GameEvent = {
+      type: 'enemyDamaged',
+      cause: 'leapfrogQuake',
+      origin: { c: 2, r: 2 },
+      axis: 'row',
+      hits: [
+        {
+          enemyId: 1,
+          enemyPos: { c: 4, r: 2 },
+          enemyHpBefore: 3,
+          enemyHpAfter: 2,
+          enemyRemoved: false,
+        },
+        {
+          enemyId: 2,
+          enemyPos: { c: 1, r: 2 },
+          enemyHpBefore: 3,
+          enemyHpAfter: 2,
+          enemyRemoved: false,
+        },
+      ],
+    };
+    const timings = getEnemyDamageTimings([trigger, damage]);
+    expect(timings).toHaveLength(1);
+    expect(timings[0]?.hits).toEqual([
+      {
+        enemyId: 1,
+        impactMs:
+          TRIGGER_FIRST_DELAY_MS + AREA_DAMAGE_LEAD_MS + AREA_DAMAGE_STEP_MS * 2,
+      },
+      {
+        enemyId: 2,
+        impactMs:
+          TRIGGER_FIRST_DELAY_MS + AREA_DAMAGE_LEAD_MS + AREA_DAMAGE_STEP_MS * 1,
+      },
+    ]);
+    const timeline = buildCombatPresentationTimeline([trigger, damage]);
+    expect(timeline.triggerTimings[0]?.startMs).toBe(TRIGGER_FIRST_DELAY_MS);
+    expect(timeline.durationMs).toBeGreaterThanOrEqual(timeline.enemyDamageTimings[0]!.endMs);
+  });
+
+  it('skips direct-action trigger beats and lands Stride-By damage on the crossing step', () => {
+    const strideAction: GameEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'ability', id: 'stride' },
+      presentation: 'action',
+      effects: [{ kind: 'stride', targets: [{ kind: 'tile', pos: { c: 3, r: 2 } }] }],
+    };
+    const strideByTrigger: GameEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'strideBy' },
+      effects: [
+        {
+          kind: 'damage',
+          targets: [{ kind: 'enemy', id: 1, pos: { c: 2, r: 2 }, amount: 2 }],
+        },
+      ],
+    };
+    const damage: GameEvent = {
+      type: 'enemyDamaged',
+      cause: 'strideBy',
+      origin: { c: 0, r: 2 },
+      dir: { c: 1, r: 0 },
+      travelDistance: 3,
+      hits: [
+        {
+          enemyId: 1,
+          enemyPos: { c: 2, r: 2 },
+          enemyHpBefore: 3,
+          enemyHpAfter: 1,
+          enemyRemoved: false,
+        },
+      ],
+    };
+    const timeline = buildCombatPresentationTimeline([strideAction, strideByTrigger, damage]);
+    expect(timeline.triggerTimings.map((timing) => timing.eventIndex)).toEqual([1]);
+    expect(timeline.triggerTimings[0]?.startMs).toBe(TRIGGER_FIRST_DELAY_MS);
+    expect(timeline.enemyDamageTimings[0]?.hits[0]?.impactMs).toBe(
+      Math.round((PLAYER_MOVE_ANIM_MS * 2) / 3),
+    );
   });
 });

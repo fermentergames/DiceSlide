@@ -44,11 +44,18 @@ import {
 } from './grid';
 import { findMergePair, getMergeResultLevel } from './merging';
 import {
+  areAllCornersOccupied,
+  getBattleSquareDice,
+  getShieldWallDice,
+  getSurroundedEnemies,
+  getTowerAdjacentTiles,
+  getTowerDice,
+} from './formations';
+import {
   getMaxDieLevel,
   isClassicMode,
   isLabMode,
   isPuzzleMode,
-  usesLevelPowerRules,
 } from './modes';
 import { canMoveDie } from './movement';
 import {
@@ -62,6 +69,7 @@ import { isValidPlacementCell } from './supply';
 import type {
   BattleOutcome,
   Enemy,
+  EnemyDamageCause,
   EnemyIntentPlan,
   EnemyKind,
   EnemyMultiHitResult,
@@ -70,6 +78,7 @@ import type {
   GameEvent,
   GameMode,
   GameState,
+  GridSize,
   Hazard,
   HazardKind,
   MergeBlastHit,
@@ -123,6 +132,18 @@ import { getLabWave } from './waves';
 
 function unchanged(state: GameState): ReducerResult {
   return { state, events: [], changed: false };
+}
+
+function composeStages(stages: readonly ReducerResult[]): ReducerResult {
+  const last = stages[stages.length - 1];
+  if (!last) {
+    throw new Error('composeStages requires at least one stage');
+  }
+  return {
+    state: last.state,
+    events: stages.flatMap((stage) => stage.events),
+    changed: stages.some((stage) => stage.changed),
+  };
 }
 
 /** Any event that removes HP from a player die or the Core. */
@@ -481,7 +502,11 @@ function applyDeathBlast(
     { kind: 'catalyst', id: 'deathBlast' },
     events,
     triggerEvents,
-    { actor: { kind: 'enemy', id: enemy.id, pos: { ...enemy.pos } } },
+    {
+      actor: { kind: 'enemy', id: enemy.id, pos: { ...enemy.pos } },
+      damageCause: 'deathBlast',
+      damageOrigin: { ...enemy.pos },
+    },
   );
 }
 
@@ -489,6 +514,11 @@ interface EnemyAreaDamageOptions {
   actor?: { kind: 'die' | 'enemy' | 'core'; id?: number; pos: Pos };
   teleportSurvivors?: boolean;
   applyKillRewards?: boolean;
+  damageCause: EnemyDamageCause;
+  damageOrigin?: Pos;
+  damageAxis?: 'row' | 'column';
+  damageDir?: Pos;
+  travelDistance?: number;
 }
 
 function applyEnemyAreaDamage(
@@ -498,7 +528,7 @@ function applyEnemyAreaDamage(
   source: TacticTriggerSource,
   events: GameEvent[],
   triggerEvents: GameEvent[],
-  options: EnemyAreaDamageOptions = {},
+  options: EnemyAreaDamageOptions,
 ): { hits: MergeBlastHit[]; killed: Enemy[] } {
   const targets = state.enemies.filter((enemy) =>
     cells.some((cell) => isSamePos(cell, enemy.pos)),
@@ -550,6 +580,18 @@ function applyEnemyAreaDamage(
       ],
       options.actor,
     );
+    triggerEvents.push({
+      type: 'enemyDamaged',
+      cause: options.damageCause,
+      ...(options.damageOrigin ? { origin: { ...options.damageOrigin } } : {}),
+      ...(options.damageAxis ? { axis: options.damageAxis } : {}),
+      ...(options.damageDir ? { dir: { ...options.damageDir } } : {}),
+      ...(options.travelDistance !== undefined ? { travelDistance: options.travelDistance } : {}),
+      hits: damagedTargets.map((hit) => ({
+        ...hit,
+        enemyPos: { ...hit.enemyPos },
+      })),
+    });
   }
   if (options.applyKillRewards !== false) {
     applyIntimidatingKill(state, killed, triggerEvents);
@@ -573,6 +615,217 @@ function applyEnemyAreaDamage(
     }
   }
   return { hits, killed };
+}
+
+type FormationChargeField =
+  | 'shieldWallArmor'
+  | 'battleSquarePower'
+  | 'cornerBastionArmor'
+  | 'cornerMightPower';
+
+interface FormationChargeSourceDef {
+  id: CatalystId;
+  field: FormationChargeField;
+  effectKind: 'armor' | 'power';
+  amount: number;
+}
+
+const FORMATION_CHARGE_SOURCES: readonly FormationChargeSourceDef[] = [
+  {
+    id: 'shieldWall',
+    field: 'shieldWallArmor',
+    effectKind: 'armor',
+    amount: TACTIC_TUNING.shieldWallArmor,
+  },
+  {
+    id: 'battleSquare',
+    field: 'battleSquarePower',
+    effectKind: 'power',
+    amount: TACTIC_TUNING.battleSquarePower,
+  },
+  {
+    id: 'cornerBastion',
+    field: 'cornerBastionArmor',
+    effectKind: 'armor',
+    amount: TACTIC_TUNING.cornerBastionArmor,
+  },
+  {
+    id: 'cornerMight',
+    field: 'cornerMightPower',
+    effectKind: 'power',
+    amount: TACTIC_TUNING.cornerMightPower,
+  },
+];
+
+function hasAnyFormationChargeCatalyst(state: Pick<GameState, 'catalysts'>): boolean {
+  return FORMATION_CHARGE_SOURCES.some((source) => state.catalysts.includes(source.id));
+}
+
+function getFormationChargeMembers(
+  state: Pick<GameState, 'dice' | 'grid'>,
+  source: FormationChargeSourceDef,
+): Set<number> {
+  switch (source.id) {
+    case 'shieldWall':
+      return new Set(getShieldWallDice(state).map((die) => die.id));
+    case 'battleSquare':
+      return new Set(getBattleSquareDice(state).map((die) => die.id));
+    case 'cornerBastion':
+    case 'cornerMight':
+      return areAllCornersOccupied(state)
+        ? new Set(state.dice.map((die) => die.id))
+        : new Set<number>();
+    default:
+      return new Set<number>();
+  }
+}
+
+function reconcileFormationCharges(
+  previousState: GameState,
+  nextState: GameState,
+  events: GameEvent[],
+): void {
+  if (!isEndless(nextState) || nextState.debugMode) {
+    return;
+  }
+  if (
+    !hasAnyFormationChargeCatalyst(previousState) &&
+    !hasAnyFormationChargeCatalyst(nextState)
+  ) {
+    return;
+  }
+  for (const source of FORMATION_CHARGE_SOURCES) {
+    const owned = hasCatalyst(nextState, source.id);
+    const ownedBefore = hasCatalyst(previousState, source.id);
+    if (!owned && !ownedBefore) {
+      continue;
+    }
+    const activeBefore = ownedBefore
+      ? getFormationChargeMembers(previousState, source)
+      : new Set<number>();
+    const activeAfter = owned
+      ? getFormationChargeMembers(nextState, source)
+      : new Set<number>();
+    const newlyGranted: PlayerDie[] = [];
+    for (const die of nextState.dice) {
+      if (!owned || !activeAfter.has(die.id)) {
+        die.buffs[source.field] = 0;
+      } else if (!ownedBefore || !activeBefore.has(die.id)) {
+        die.buffs[source.field] = source.amount;
+        newlyGranted.push(die);
+      }
+    }
+    if (newlyGranted.length > 0) {
+      const first = newlyGranted[0]!;
+      pushTacticTrigger(
+        events,
+        { kind: 'catalyst', id: source.id },
+        [
+          {
+            kind: source.effectKind,
+            targets: newlyGranted.map((die) => dieTriggerTarget(die, source.amount)),
+          },
+        ],
+        { kind: 'die', id: first.id, pos: { ...first.pos } },
+      );
+    }
+  }
+}
+
+function refreshFormationCharges(state: GameState): void {
+  if (!isEndless(state) || state.debugMode || !hasAnyFormationChargeCatalyst(state)) {
+    return;
+  }
+  for (const source of FORMATION_CHARGE_SOURCES) {
+    const owned = hasCatalyst(state, source.id);
+    const active = owned ? getFormationChargeMembers(state, source) : new Set<number>();
+    for (const die of state.dice) {
+      die.buffs[source.field] = owned && active.has(die.id) ? source.amount : 0;
+    }
+  }
+}
+
+function stripInvalidFormationCharges(state: GameState): void {
+  if (!isEndless(state) || state.debugMode || !hasAnyFormationChargeCatalyst(state)) {
+    return;
+  }
+  for (const source of FORMATION_CHARGE_SOURCES) {
+    if (!hasCatalyst(state, source.id)) {
+      continue;
+    }
+    const active = getFormationChargeMembers(state, source);
+    for (const die of state.dice) {
+      if (!active.has(die.id)) {
+        die.buffs[source.field] = 0;
+      }
+    }
+  }
+}
+
+function applyEncircleCrush(
+  state: GameState,
+  targets: readonly Enemy[],
+  events: GameEvent[],
+): void {
+  if (targets.length === 0) {
+    return;
+  }
+  const first = targets[0]!;
+  const adjacentDie = state.dice.find((die) => isAdjacent(die.pos, first.pos));
+  const actor = adjacentDie
+    ? { kind: 'die' as const, id: adjacentDie.id, pos: { ...adjacentDie.pos } }
+    : { kind: 'enemy' as const, id: first.id, pos: { ...first.pos } };
+  applyEnemyAreaDamage(
+    state,
+    targets.map((enemy) => ({ ...enemy.pos })),
+    TACTIC_TUNING.encircleDamage,
+    { kind: 'catalyst', id: 'encircle' },
+    events,
+    events,
+    { actor, damageCause: 'encircle' },
+  );
+}
+
+function applyNewlySurroundedCrush(
+  state: GameState,
+  previouslySurrounded: ReadonlySet<number>,
+  events: GameEvent[],
+): void {
+  if (!isEndless(state) || state.debugMode || !hasCatalyst(state, 'encircle')) {
+    return;
+  }
+  const newlySurrounded = getSurroundedEnemies(state).filter(
+    (enemy) => !previouslySurrounded.has(enemy.id),
+  );
+  applyEncircleCrush(state, newlySurrounded, events);
+}
+
+function applyFormationTurnEffects(state: GameState, events: GameEvent[]): void {
+  if (!isEndless(state) || state.debugMode) {
+    return;
+  }
+  if (hasCatalyst(state, 'siegeTower')) {
+    const towerDice = getTowerDice(state);
+    const adjacentTiles = getTowerAdjacentTiles(state);
+    const first = towerDice[0];
+    if (first && adjacentTiles.length > 0) {
+      applyEnemyAreaDamage(
+        state,
+        adjacentTiles,
+        TACTIC_TUNING.siegeTowerDamage,
+        { kind: 'catalyst', id: 'siegeTower' },
+        events,
+        events,
+        {
+          actor: { kind: 'die', id: first.id, pos: { ...first.pos } },
+          damageCause: 'siegeTower',
+        },
+      );
+    }
+  }
+  if (hasCatalyst(state, 'encircle')) {
+    applyEncircleCrush(state, getSurroundedEnemies(state), events);
+  }
 }
 
 function applyMergeBlast(state: GameState, die: PlayerDie, events: GameEvent[]): void {
@@ -657,11 +910,11 @@ function applyPostAttackCatalystRewards(
 ): void {
   const actor = { kind: 'die' as const, id: die.id, pos: { ...die.pos } };
   if (hasCatalyst(state, 'sidestepGuard') && anyOutside) {
-    die.buffs.blockNext += TACTIC_TUNING.sidestepGuardBlock;
+    die.buffs.armor += TACTIC_TUNING.sidestepGuardArmor;
     pushTacticTrigger(
       triggerEvents,
       { kind: 'catalyst', id: 'sidestepGuard' },
-      [{ kind: 'block', targets: [dieTriggerTarget(die, TACTIC_TUNING.sidestepGuardBlock)] }],
+      [{ kind: 'armor', targets: [dieTriggerTarget(die, TACTIC_TUNING.sidestepGuardArmor)] }],
       actor,
     );
   }
@@ -676,11 +929,11 @@ function applyPostAttackCatalystRewards(
       );
     }
     if (hasCatalyst(state, 'toeToToe')) {
-      die.buffs.blockNext += TACTIC_TUNING.toeToToeBlock;
+      die.buffs.armor += TACTIC_TUNING.toeToToeArmor;
       pushTacticTrigger(
         triggerEvents,
         { kind: 'catalyst', id: 'toeToToe' },
-        [{ kind: 'block', targets: [dieTriggerTarget(die, TACTIC_TUNING.toeToToeBlock)] }],
+        [{ kind: 'armor', targets: [dieTriggerTarget(die, TACTIC_TUNING.toeToToeArmor)] }],
         actor,
       );
     }
@@ -756,8 +1009,8 @@ function applyCoreDamage(
   triggerEvents: GameEvent[] = [],
 ): number {
   let damage = amount;
-  if (damage > 0 && state.core.wardNext > 0) {
-    state.core.wardNext -= 1;
+  if (damage > 0 && state.core.deflectCharges > 0) {
+    state.core.deflectCharges -= 1;
     damage = 0;
   }
   state.core.hp = Math.max(isInvincible(state) ? 1 : 0, state.core.hp - damage);
@@ -783,7 +1036,11 @@ function applyCoreDamage(
       { kind: 'catalyst', id: 'coreRetribution' },
       triggerEvents,
       triggerEvents,
-      { actor: { kind: 'core', pos: { ...state.core.pos } } },
+      {
+        actor: { kind: 'core', pos: { ...state.core.pos } },
+        damageCause: 'coreRetribution',
+        damageOrigin: { ...state.core.pos },
+      },
     );
   }
   return damage;
@@ -818,7 +1075,7 @@ function damageCore(
   return false;
 }
 
-/** Applies one incoming hit to a die, consuming Block/Ward and triggering defense catalysts. */
+/** Applies one incoming hit to a die, consuming Deflect/Block/Armor/Resist and triggering defense catalysts. */
 function applyIncomingDamageToDie(
   state: GameState,
   die: PlayerDie,
@@ -826,16 +1083,19 @@ function applyIncomingDamageToDie(
   triggerEvents: GameEvent[] = [],
 ): number {
   const hpBefore = die.hp;
-  const fixedTier = usesLevelPowerRules(state);
-  const armor = fixedTier ? getDieAbilities(state, die).armor : 0;
-  const { damage, absorbedBy, tempCatalystReduced } = absorbIncomingDamage(state, die, raw);
+  const {
+    damage,
+    absorbedBy,
+    abilityResistReduced,
+    tempCatalystReduced,
+  } = absorbIncomingDamage(state, die, raw);
   die.hp = Math.max(0, hpBefore - damage);
   const actor = { kind: 'die' as const, id: die.id, pos: { ...die.pos } };
-  if (armor > 0 && damage < raw) {
+  if (abilityResistReduced > 0) {
     pushTacticTrigger(
       triggerEvents,
-      { kind: 'ability', id: 'armor' },
-      [{ kind: 'armor', targets: [dieTriggerTarget(die, raw - damage)] }],
+      { kind: 'ability', id: 'resist' },
+      [{ kind: 'resist', targets: [dieTriggerTarget(die, abilityResistReduced)] }],
       actor,
     );
   }
@@ -843,7 +1103,7 @@ function applyIncomingDamageToDie(
     pushTacticTrigger(
       triggerEvents,
       { kind: 'tempCatalyst', id: 'ironhide' },
-      [{ kind: 'armor', targets: [dieTriggerTarget(die, tempCatalystReduced)] }],
+      [{ kind: 'resist', targets: [dieTriggerTarget(die, tempCatalystReduced)] }],
       actor,
       { quiet: true },
     );
@@ -1132,14 +1392,14 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
       const targets: TacticTriggerTarget[] = [];
       for (const die of state.dice) {
         if (isAdjacentToCore(state, die.pos)) {
-          die.buffs.blockNext += TACTIC_TUNING.coreSentinelBlock;
-          targets.push(dieTriggerTarget(die, TACTIC_TUNING.coreSentinelBlock));
+          die.buffs.armor += TACTIC_TUNING.coreSentinelArmor;
+          targets.push(dieTriggerTarget(die, TACTIC_TUNING.coreSentinelArmor));
         }
       }
       pushTacticTrigger(
         events,
         { kind: 'catalyst', id: 'coreSentinel' },
-        [{ kind: 'block', targets }],
+        [{ kind: 'armor', targets }],
         coreActor,
       );
     }
@@ -1217,7 +1477,7 @@ function createStateForWave(
     rngState,
     nextId: 1,
     grid,
-    core: { pos: corePos, hp: coreHp, maxHp: coreHp, wardNext: 0 },
+    core: { pos: corePos, hp: coreHp, maxHp: coreHp, deflectCharges: 0 },
     dice: [],
     enemies: [],
     projectiles: [],
@@ -1372,6 +1632,16 @@ function applyPlayerAttack(
     if (hasCatalyst(state, 'formation') && hasFormationAlly(state, die)) {
       pushAttackCatalyst('formation', [
         { kind: 'damage', targets: makeTargets(TACTIC_TUNING.formationPower) },
+      ]);
+    }
+    if (hasCatalyst(state, 'battleSquare') && die.buffs.battleSquarePower > 0) {
+      pushAttackCatalyst('battleSquare', [
+        { kind: 'damage', targets: makeTargets(die.buffs.battleSquarePower) },
+      ]);
+    }
+    if (hasCatalyst(state, 'cornerMight') && die.buffs.cornerMightPower > 0) {
+      pushAttackCatalyst('cornerMight', [
+        { kind: 'damage', targets: makeTargets(die.buffs.cornerMightPower) },
       ]);
     }
     if (
@@ -2677,10 +2947,14 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
   state.pendingTacticOffers = getTacticOffers(state);
 }
 
-function advanceClassicSpawns(state: GameState, events: GameEvent[]): void {
-  if (!isClassicMode(state) || state.phase !== 'playing' || state.debugMode) {
-    return;
-  }
+interface ClassicAdvancePlan {
+  expansionTarget: GridSize | null;
+  nextCycle: number | null;
+  wave: WaveDef | null;
+  timerAfter: number;
+}
+
+function planClassicAdvance(state: GameState): ClassicAdvancePlan {
   let timer = state.spawnTurnsRemaining ?? getClassicSpawnInterval(state.waveIndex);
   if (timer > 0) {
     timer -= 1;
@@ -2690,70 +2964,146 @@ function advanceClassicSpawns(state: GameState, events: GameEvent[]): void {
   }
   const liveCap = getClassicLiveCap(state.grid);
   if (timer <= 0 && state.enemies.length >= liveCap) {
-    state.spawnTurnsRemaining = 0;
-    return;
+    return { expansionTarget: null, nextCycle: null, wave: null, timerAfter: 0 };
   }
   if (timer <= 0) {
     const nextCycle = state.waveIndex + 1;
-    const targetGridName = getClassicGridForCycle(nextCycle);
-    const targetGrid = GRID_PRESETS[targetGridName];
-    if (targetGrid.cols !== state.grid.cols || targetGrid.rows !== state.grid.rows) {
-      const { dc, dr } = expandArena(state, targetGrid);
-      events.push({
-        type: 'arenaExpanded',
-        grid: { ...state.grid },
-        shiftCols: dc,
-        shiftRows: dr,
-      });
-    }
+    const targetGrid = GRID_PRESETS[getClassicGridForCycle(nextCycle)];
+    const expansionTarget =
+      targetGrid.cols !== state.grid.cols || targetGrid.rows !== state.grid.rows
+        ? { cols: targetGrid.cols, rows: targetGrid.rows }
+        : null;
     const group = getClassicSpawnGroup(state.seed, nextCycle);
     const room = Math.max(0, liveCap - state.enemies.length);
     const trimmed: WaveDef = { ...group, spawns: group.spawns.slice(0, room) };
     if (trimmed.spawns.length > 0) {
-      state.waveIndex = nextCycle;
-      spawnWave(state, trimmed, events);
-      state.spawnTurnsRemaining = getClassicSpawnInterval(nextCycle);
-      return;
+      return {
+        expansionTarget,
+        nextCycle,
+        wave: trimmed,
+        timerAfter: getClassicSpawnInterval(nextCycle),
+      };
     }
+    return { expansionTarget, nextCycle: null, wave: null, timerAfter: Math.max(0, timer) };
   }
-  state.spawnTurnsRemaining = Math.max(0, timer);
+  return { expansionTarget: null, nextCycle: null, wave: null, timerAfter: Math.max(0, timer) };
 }
 
-function handleChooseTactic(state: GameState, tacticId: TacticId): ReducerResult {
+function buildClassicAdvanceStages(
+  state: GameState,
+  mainEvents: GameEvent[],
+  plan: ClassicAdvancePlan,
+): ReducerResult[] {
+  const { expansionTarget, nextCycle, wave } = plan;
+  if (expansionTarget === null) {
+    const final = structuredClone(state);
+    const events = [...mainEvents];
+    if (wave !== null && nextCycle !== null) {
+      final.waveIndex = nextCycle;
+      spawnWave(final, wave, events);
+    }
+    final.spawnTurnsRemaining = plan.timerAfter;
+    expireNextTurnBuffs(final);
+    return [{ state: final, events, changed: true }];
+  }
+
+  const stages: ReducerResult[] = [];
+  let base = state;
+  if (mainEvents.length > 0) {
+    const enemyPhase = structuredClone(state);
+    enemyPhase.phase = 'transition';
+    stages.push({ state: enemyPhase, events: mainEvents, changed: true });
+    base = enemyPhase;
+  }
+
+  const spawnNeeded = wave !== null && nextCycle !== null;
+  const expanded = structuredClone(base);
+  expanded.phase = spawnNeeded ? 'transition' : 'playing';
+  const { dc, dr } = expandArena(expanded, expansionTarget);
+  const expansionEvents: GameEvent[] = [
+    {
+      type: 'arenaExpanded',
+      grid: { ...expanded.grid },
+      shiftCols: dc,
+      shiftRows: dr,
+    },
+  ];
+  if (!spawnNeeded) {
+    expanded.spawnTurnsRemaining = plan.timerAfter;
+    expireNextTurnBuffs(expanded);
+  }
+  stages.push({ state: expanded, events: expansionEvents, changed: true });
+
+  if (wave !== null && nextCycle !== null) {
+    const spawned = structuredClone(expanded);
+    spawned.waveIndex = nextCycle;
+    spawned.phase = 'playing';
+    const spawnEvents: GameEvent[] = [];
+    spawnWave(spawned, wave, spawnEvents);
+    spawned.spawnTurnsRemaining = plan.timerAfter;
+    expireNextTurnBuffs(spawned);
+    stages.push({ state: spawned, events: spawnEvents, changed: true });
+  }
+  return stages;
+}
+
+export function chooseTacticStages(state: GameState, tacticId: TacticId): ReducerResult[] {
   if (state.phase !== 'reward') {
-    return unchanged(state);
+    return [];
   }
   if (!state.pendingTacticOffers?.includes(tacticId)) {
-    return unchanged(state);
+    return [];
   }
 
   const clearedIndex = state.waveIndex;
   const clearedWave = getWaveForRun(state.seed, clearedIndex);
   const nextIndex = clearedIndex + 1;
   const nextWave = getWaveForRun(state.seed, nextIndex);
-  const next = structuredClone(state);
-  const events: GameEvent[] = [{ type: 'tacticChosen', tacticId }];
-  next.extraActions = 0;
-  applyTactic(next, tacticId, events);
-  next.pendingTacticOffers = null;
-  next.waveIndex = nextIndex;
-  next.phase = 'playing';
 
+  const upgraded = structuredClone(state);
+  const upgradeEvents: GameEvent[] = [{ type: 'tacticChosen', tacticId }];
+  upgraded.extraActions = 0;
+  applyTactic(upgraded, tacticId, upgradeEvents);
+  upgraded.pendingTacticOffers = null;
+  upgraded.phase = 'transition';
+  const stages: ReducerResult[] = [{ state: upgraded, events: upgradeEvents, changed: true }];
+
+  let base = upgraded;
   if (clearedWave.expandAfterClear) {
     const targetGrid = GRID_PRESETS[nextWave.grid];
-    if (targetGrid.cols !== next.grid.cols || targetGrid.rows !== next.grid.rows) {
-      const { dc, dr } = expandArena(next, targetGrid);
-      events.push({
-        type: 'arenaExpanded',
-        grid: { ...next.grid },
-        shiftCols: dc,
-        shiftRows: dr,
+    if (targetGrid.cols !== base.grid.cols || targetGrid.rows !== base.grid.rows) {
+      const expanded = structuredClone(base);
+      const { dc, dr } = expandArena(expanded, targetGrid);
+      stages.push({
+        state: expanded,
+        events: [
+          {
+            type: 'arenaExpanded',
+            grid: { ...expanded.grid },
+            shiftCols: dc,
+            shiftRows: dr,
+          },
+        ],
+        changed: true,
       });
+      base = expanded;
     }
   }
 
-  spawnWave(next, nextWave, events);
-  return { state: next, events, changed: true };
+  const spawned = structuredClone(base);
+  spawned.waveIndex = nextIndex;
+  spawned.phase = 'playing';
+  const spawnEvents: GameEvent[] = [];
+  spawnWave(spawned, nextWave, spawnEvents);
+  reconcileFormationCharges(state, spawned, spawnEvents);
+  refreshFormationCharges(spawned);
+  stages.push({ state: spawned, events: spawnEvents, changed: true });
+  return stages;
+}
+
+function handleChooseTactic(state: GameState, tacticId: TacticId): ReducerResult {
+  const stages = chooseTacticStages(state, tacticId);
+  return stages.length === 0 ? unchanged(state) : composeStages(stages);
 }
 
 /**
@@ -2793,6 +3143,8 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
   const due = state.enemies
     .filter((enemy) => !isEnemyStunned(enemy) && enemy.countdown === 0)
     .sort((a, b) => distanceOf(a.pos) - distanceOf(b.pos) || a.id - b.id);
+  const trackSurround =
+    isEndless(state) && !state.debugMode && hasCatalyst(state, 'encircle');
 
   for (const enemy of due) {
     if (state.phase !== 'playing') {
@@ -2801,9 +3153,16 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
     if (!state.enemies.some((candidate) => candidate.id === enemy.id)) {
       continue;
     }
+    const surroundedBefore = trackSurround
+      ? new Set(getSurroundedEnemies(state).map((candidate) => candidate.id))
+      : null;
 
     if (ENEMY_STATS[enemy.kind].behavior === 'rhino') {
       executeRhinoAction(state, enemy, events);
+      if (surroundedBefore) {
+        applyNewlySurroundedCrush(state, surroundedBefore, events);
+      }
+      stripInvalidFormationCharges(state);
       finishEnemyAction(state, enemy);
       continue;
     }
@@ -2888,6 +3247,10 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
       default:
         break;
     }
+    if (surroundedBefore) {
+      applyNewlySurroundedCrush(state, surroundedBefore, events);
+    }
+    stripInvalidFormationCharges(state);
     finishEnemyAction(state, enemy, { keepIntent, countdown });
   }
 
@@ -2899,6 +3262,7 @@ export function runEnemyPhase(state: GameState, events: GameEvent[]): void {
   if (state.phase !== 'playing') {
     return;
   }
+  stripInvalidFormationCharges(state);
   if (state.enemies.length === 0 && !state.debugMode && (isEndless(state) || isLabMode(state))) {
     advanceAfterClear(state, events);
   }
@@ -2968,9 +3332,9 @@ export function actionEndsTurn(action: GameAction): boolean {
  * Advances the enemy half of the current turn: ticks countdowns, runs enemy
  * actions and combat, then advances the wave or ends the run. Pure clone.
  */
-export function resolveEnemyPhase(state: GameState): ReducerResult {
+export function resolveEnemyPhaseStages(state: GameState): ReducerResult[] {
   if (state.phase !== 'playing' || state.pendingCarePackage !== null) {
-    return unchanged(state);
+    return [unchanged(state)];
   }
   const next = structuredClone(state);
   const events: GameEvent[] = [];
@@ -2991,9 +3355,13 @@ export function resolveEnemyPhase(state: GameState): ReducerResult {
         advanceAfterClear(next, events);
       }
     }
-    return { state: next, events, changed: true };
+    return [{ state: next, events, changed: true }];
   }
+  applyFormationTurnEffects(next, events);
   runEnemyPhase(next, events);
+  if (next.phase !== 'defeat') {
+    refreshFormationCharges(next);
+  }
   if (next.phase === 'playing') {
     if (isPuzzleMode(next)) {
       if (eventsDamageCore(events)) {
@@ -3003,15 +3371,19 @@ export function resolveEnemyPhase(state: GameState): ReducerResult {
         next.phase = 'victory';
         events.push({ type: 'victory' });
       }
-    } else if (isClassicMode(next)) {
-      advanceClassicSpawns(next, events);
-    } else if (!next.debugMode && next.enemies.length === 0) {
+    } else if (isClassicMode(next) && !next.debugMode) {
+      return buildClassicAdvanceStages(next, events, planClassicAdvance(next));
+    } else if (!isClassicMode(next) && !next.debugMode && next.enemies.length === 0) {
       // A player-initiated attack can clear the last enemy before the enemy phase runs.
       advanceAfterClear(next, events);
     }
   }
   expireNextTurnBuffs(next);
-  return { state: next, events, changed: true };
+  return [{ state: next, events, changed: true }];
+}
+
+export function resolveEnemyPhase(state: GameState): ReducerResult {
+  return composeStages(resolveEnemyPhaseStages(state));
 }
 
 function handlePlaceRackDie(state: GameState, slotIndex: number, pos: Pos): ReducerResult {
@@ -3047,14 +3419,14 @@ function handlePlaceRackDie(state: GameState, slotIndex: number, pos: Pos): Redu
   if (hasCatalyst(next, 'placementGuard')) {
     const placed = findDieAt(next.dice, die.pos);
     if (placed) {
-      placed.buffs.blockNext += TACTIC_TUNING.placementGuardBlock;
+      placed.buffs.armor += TACTIC_TUNING.placementGuardArmor;
       pushTacticTrigger(
         events,
         { kind: 'catalyst', id: 'placementGuard' },
         [
           {
-            kind: 'block',
-            targets: [dieTriggerTarget(placed, TACTIC_TUNING.placementGuardBlock)],
+            kind: 'armor',
+            targets: [dieTriggerTarget(placed, TACTIC_TUNING.placementGuardArmor)],
           },
         ],
         { kind: 'die', id: placed.id, pos: { ...placed.pos } },
@@ -3092,8 +3464,8 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
   target.level = mergedLevel;
   target.hp = mergedLevel;
   target.buffs.rampageStreak = 0;
-  if (hasCatalyst(next, 'mergeWard')) {
-    target.buffs.wardNext += TACTIC_TUNING.mergeWardCharges;
+  if (hasCatalyst(next, 'mergeDeflect')) {
+    target.buffs.deflectCharges += TACTIC_TUNING.mergeDeflectCharges;
   }
 
   const events: GameEvent[] = [
@@ -3123,14 +3495,24 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
       { kind: 'catalyst', id: 'mergeLine' },
       events,
       events,
-      { actor: mergeActor },
+      {
+        actor: mergeActor,
+        damageCause: 'mergeLine',
+        damageOrigin: { ...target.pos },
+        damageAxis: axis,
+      },
     );
   }
-  if (hasCatalyst(next, 'mergeWard')) {
+  if (hasCatalyst(next, 'mergeDeflect')) {
     pushTacticTrigger(
       events,
-      { kind: 'catalyst', id: 'mergeWard' },
-      [{ kind: 'ward', targets: [dieTriggerTarget(target, TACTIC_TUNING.mergeWardCharges)] }],
+      { kind: 'catalyst', id: 'mergeDeflect' },
+      [
+        {
+          kind: 'deflect',
+          targets: [dieTriggerTarget(target, TACTIC_TUNING.mergeDeflectCharges)],
+        },
+      ],
       mergeActor,
     );
   }
@@ -3239,6 +3621,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
           },
         ],
         moveActor,
+        { presentation: 'action' },
       );
     }
   } else if (straight && distance >= 2) {
@@ -3255,6 +3638,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
           },
         ],
         moveActor,
+        { presentation: 'action' },
       );
     } else if (abilitiesBeforeMove.stride && distance <= abilitiesBeforeMove.strideDistance) {
       pushTacticTrigger(
@@ -3269,6 +3653,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
           },
         ],
         moveActor,
+        { presentation: 'action' },
       );
     }
   }
@@ -3277,19 +3662,20 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
       die.buffs.strideCharges = Math.max(0, die.buffs.strideCharges - 1);
     }
     if (isDiagonalMove && startedInCorner && hasCatalyst(next, 'cornerCut')) {
-      pushTacticTrigger(
-        events,
-        { kind: 'catalyst', id: 'cornerCut' },
-        [
-          {
-            kind: 'diagonal',
-            label: 'Corner Cut',
-            targets: [positionTriggerTarget('tile', to)],
-            cells: travelCells,
-          },
-        ],
-        moveActor,
-      );
+        pushTacticTrigger(
+          events,
+          { kind: 'catalyst', id: 'cornerCut' },
+          [
+            {
+              kind: 'diagonal',
+              label: 'Corner Cut',
+              targets: [positionTriggerTarget('tile', to)],
+              cells: travelCells,
+            },
+          ],
+          moveActor,
+          { presentation: 'action' },
+        );
     }
     if (
       straight &&
@@ -3311,6 +3697,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
             },
           ],
           moveActor,
+          { quiet: true },
         );
       }
       if (startedInCorner && hasCatalyst(next, 'cornerStride')) {
@@ -3326,6 +3713,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
             },
           ],
           moveActor,
+          { quiet: true },
         );
       }
     }
@@ -3412,7 +3800,12 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
           { kind: 'catalyst', id: 'leapfrogLine' },
           events,
           events,
-          { actor: moveActor },
+          {
+            actor: moveActor,
+            damageCause: 'leapfrogQuake',
+            damageOrigin: { ...to },
+            damageAxis: axis,
+          },
         );
       }
     }
@@ -3424,7 +3817,13 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
         { kind: 'catalyst', id: 'strideBy' },
         events,
         events,
-        { actor: moveActor },
+        {
+          actor: moveActor,
+          damageCause: 'strideBy',
+          damageOrigin: { ...fromPos },
+          damageDir: { c: stepC, r: stepR },
+          travelDistance: distance,
+        },
       );
     }
   }
@@ -3735,6 +4134,13 @@ export function dispatchPlayerAction(state: GameState, action: GameAction): Redu
     case 'debugPlaceDie':
       result = handleDebugPlaceDie(state, action.level, action.pos);
       break;
+  }
+  if (
+    result.changed &&
+    action.type !== 'chooseTactic' &&
+    !action.type.startsWith('debug')
+  ) {
+    reconcileFormationCharges(state, result.state, result.events);
   }
   return finalizePuzzlePlayerResult(result, action);
 }

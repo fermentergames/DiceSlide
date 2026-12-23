@@ -4,14 +4,14 @@ export interface DieAbilities {
   jump: boolean;
   diagonal: boolean;
   pierce: boolean;
-  armor: number;
+  resist: number;
   stride: boolean;
   strideDistance: number;
 }
 
 export interface TierUnlock {
   level: number;
-  id: 'jump' | 'diagonal' | 'pierce' | 'armor' | 'stride';
+  id: 'jump' | 'diagonal' | 'pierce' | 'resist' | 'stride';
   name: string;
   /** Compact glyph for the tooltip. */
   icon: string;
@@ -48,10 +48,10 @@ export const TIER_UNLOCKS: readonly TierUnlock[] = [
   },
   {
     level: 6,
-    id: 'armor',
-    name: 'Armor 1',
-    icon: '🛡',
-    short: 'Armor 1',
+    id: 'resist',
+    name: 'Resist 1',
+    icon: '⛨',
+    short: 'Resist 1',
     description: 'Reduce each incoming hit by 1.',
   },
   {
@@ -70,7 +70,7 @@ export function getLegacyDieAbilities(level: number): DieAbilities {
     jump: level >= 2,
     diagonal: level >= 3,
     pierce: level >= 4,
-    armor: level >= 6 ? 1 : 0,
+    resist: level >= 6 ? 1 : 0,
     stride,
     strideDistance: stride ? BALANCE.strideDistance : 0,
   };
@@ -104,10 +104,10 @@ export const CLASSIC_UNLOCKS: readonly TierUnlock[] = [
   },
   {
     level: 5,
-    id: 'armor',
-    name: 'Armor 1',
-    icon: '🛡',
-    short: 'Armor 1',
+    id: 'resist',
+    name: 'Resist 1',
+    icon: '⛨',
+    short: 'Resist 1',
     description: 'Reduce each incoming hit by 1.',
   },
   {
@@ -126,7 +126,7 @@ export function getClassicDieAbilities(level: number): DieAbilities {
     jump: true,
     diagonal: level >= 3,
     pierce: level >= 6,
-    armor: level >= 5 ? 1 : 0,
+    resist: level >= 5 ? 1 : 0,
     stride,
     strideDistance: stride ? BALANCE.strideDistance : 0,
   };

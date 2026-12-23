@@ -12,6 +12,7 @@ import { canMoveDie, findMoveTargetInDirection, getValidMoveTargets } from './mo
 import { planEnemyIntent } from './pathing';
 import {
   actionEndsTurn,
+  chooseTacticStages,
   createClassicState,
   createInitialState,
   createLabState,
@@ -19,6 +20,7 @@ import {
   dispatchPlayerAction,
   findSafeEnemySpawnPos,
   resolveEnemyPhase,
+  resolveEnemyPhaseStages,
   runEnemyPhase,
 } from './rules';
 import { getEnemyIntents } from './selectors';
@@ -32,7 +34,16 @@ import {
   type DieBuffs,
 
 } from './tactics';
-import type { Enemy, EnemyKind, GameState, GridPresetName, PlayerDie, Pos, ReducerResult } from './types';
+import type {
+  Enemy,
+  EnemyKind,
+  GameEvent,
+  GameState,
+  GridPresetName,
+  PlayerDie,
+  Pos,
+  ReducerResult,
+} from './types';
 import { getLegacyDieAbilities } from './upgrades';
 import { INTRO_WAVE_COUNT, getWaveForRun, validateWave } from './waveDirector';
 import { LAB_WAVES } from './waves';
@@ -72,7 +83,7 @@ function makeState(
   return {
     ...base,
     grid,
-    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
     dice: [],
     enemies: [],
     projectiles: [],
@@ -393,21 +404,21 @@ describe('merging and movement tiers', () => {
       jump: false,
       diagonal: false,
       pierce: false,
-      armor: 0,
+      resist: 0,
       stride: false,
       strideDistance: 0,
     });
     expect(getLegacyDieAbilities(2).jump).toBe(true);
     expect(getLegacyDieAbilities(3).diagonal).toBe(true);
     expect(getLegacyDieAbilities(4).pierce).toBe(true);
-    expect(getLegacyDieAbilities(6).armor).toBe(1);
+    expect(getLegacyDieAbilities(6).resist).toBe(1);
     expect(getLegacyDieAbilities(8).stride).toBe(true);
 
     expect(getDieAbilities(empty, makeDie(1, { c: 0, r: 2 }, 8))).toEqual({
       jump: true,
       diagonal: false,
       pierce: false,
-      armor: 0,
+      resist: 0,
       stride: false,
       strideDistance: 0,
     });
@@ -424,7 +435,7 @@ describe('merging and movement tiers', () => {
       jump: true,
       diagonal: true,
       pierce: true,
-      armor: 0,
+      resist: 0,
       stride: true,
       strideDistance: TACTIC_TUNING.tempStrideDistance,
     });
@@ -516,7 +527,7 @@ describe('merging and movement tiers', () => {
     const noStride = makeState({
       dice: [makeDie(1, { c: 0, r: 2 }, 3, 3)],
       enemies: [makeEnemy('grunt', 1, { c: 1, r: 2 }, { countdown: 5 })],
-      core: { pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: { c: 2, r: 5 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
     });
     expect(canMoveDie(noStride, { c: 0, r: 2 }, { c: 2, r: 2 })).toBe(false);
   });
@@ -525,7 +536,7 @@ describe('merging and movement tiers', () => {
     const temporary = makeState(
       {
         dice: [makeDie(1, { c: 0, r: 0 }, 3, 3, { strideCharges: 1 })],
-        core: { pos: { c: 3, r: 7 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+        core: { pos: { c: 3, r: 7 }, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       },
       'large',
     );
@@ -1159,7 +1170,7 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     const state = makeState(
       {
         grid,
-        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
         enemies: [torch],
       },
       'large',
@@ -1383,7 +1394,7 @@ describe('terrain and new enemy types', () => {
     const open = makeState(
       {
         grid: { ...GRID_PRESETS.large },
-        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 1 }, { countdown: 2 })],
         terrain: [{ pos: { c: 3, r: 2 }, kind: 'void' }],
       },
@@ -1394,7 +1405,7 @@ describe('terrain and new enemy types', () => {
     const walled = makeState(
       {
         grid: { ...GRID_PRESETS.large },
-        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 1 }, { countdown: 2 })],
         terrain: [{ pos: { c: 3, r: 2 }, kind: 'wall' }],
       },
@@ -1760,6 +1771,105 @@ describe('waves, expansion, and endless progression', () => {
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
+  it('stages Aegis upgrade, arena growth, and wave spawn as separate beats', () => {
+    const state = makeState(
+      {
+        phase: 'reward',
+        pendingTacticOffers: ['aegis'],
+        waveIndex: 7,
+        dice: [makeDie(1, { c: 0, r: 3 }, 3, 3)],
+      },
+      'small',
+    );
+    const stages = chooseTacticStages(state, 'aegis');
+    expect(stages).toHaveLength(3);
+
+    const upgrade = stages[0]!;
+    expect(upgrade.state.grid).toEqual(GRID_PRESETS.small);
+    expect(upgrade.state.phase).toBe('transition');
+    expect(upgrade.state.enemies).toEqual([]);
+    expect(upgrade.state.dice[0]?.pos).toEqual({ c: 0, r: 3 });
+    expect(upgrade.events[0]).toEqual({ type: 'tacticChosen', tacticId: 'aegis' });
+    const trigger = upgrade.events.find(
+      (event): event is Extract<GameEvent, { type: 'tacticTriggered' }> =>
+        event.type === 'tacticTriggered',
+    );
+    const deflectTargets =
+      trigger?.effects.find((effect) => effect.kind === 'deflect')?.targets ?? [];
+    expect(deflectTargets.map((target) => target.pos)).toEqual([{ c: 0, r: 3 }]);
+
+    const expansion = stages[1]!;
+    expect(expansion.state.grid).toEqual(GRID_PRESETS.large);
+    expect(expansion.state.phase).toBe('transition');
+    expect(expansion.state.enemies).toEqual([]);
+    expect(expansion.state.dice[0]?.pos).toEqual({ c: 1, r: 5 });
+    expect(expansion.events).toHaveLength(1);
+    expect(expansion.events[0]).toMatchObject({
+      type: 'arenaExpanded',
+      grid: GRID_PRESETS.large,
+      shiftCols: 1,
+      shiftRows: 2,
+    });
+
+    const spawn = stages[2]!;
+    expect(spawn.state.phase).toBe('playing');
+    expect(spawn.state.waveIndex).toBe(8);
+    expect(spawn.state.enemies).toHaveLength(getWaveForRun(state.seed, 8).spawns.length);
+    expect(spawn.events.some((event) => event.type === 'waveSpawned')).toBe(true);
+    expect(spawn.events.some((event) => event.type === 'enemySpawned')).toBe(true);
+
+    const combined = dispatchPlayerAction(state, { type: 'chooseTactic', tacticId: 'aegis' });
+    expect(spawn.state).toEqual(combined.state);
+    expect([...upgrade.events, ...expansion.events, ...spawn.events]).toEqual(combined.events);
+  });
+
+  it('stages reward upgrade and enemy spawn even when no arena growth is due', () => {
+    const state = makeState(
+      {
+        phase: 'reward',
+        pendingTacticOffers: ['aegis'],
+        waveIndex: 0,
+        dice: [makeDie(1, { c: 1, r: 3 }, 3, 3)],
+      },
+      'small',
+    );
+    const stages = chooseTacticStages(state, 'aegis');
+    expect(stages).toHaveLength(2);
+    expect(stages[0]!.state.phase).toBe('transition');
+    expect(stages[0]!.state.dice[0]?.pos).toEqual({ c: 1, r: 3 });
+    expect(stages[0]!.events.some((event) => event.type === 'tacticTriggered')).toBe(true);
+    expect(
+      stages.every((stage) => !stage.events.some((event) => event.type === 'arenaExpanded')),
+    ).toBe(true);
+    expect(stages[1]!.state.phase).toBe('playing');
+    expect(stages[1]!.state.waveIndex).toBe(1);
+    expect(stages[1]!.events.some((event) => event.type === 'waveSpawned')).toBe(true);
+  });
+
+  it('shifts the Air Drop package with the board when expansion follows the upgrade beat', () => {
+    const state = makeState(
+      {
+        phase: 'reward',
+        pendingTacticOffers: ['airDrop'],
+        waveIndex: 7,
+      },
+      'small',
+    );
+    const stages = chooseTacticStages(state, 'airDrop');
+    expect(stages).toHaveLength(3);
+    const dropped = stages[0]!.events.find(
+      (event): event is Extract<GameEvent, { type: 'carePackageDropped' }> =>
+        event.type === 'carePackageDropped',
+    );
+    expect(dropped).toBeDefined();
+    expect(stages[0]!.state.carePackages).toEqual([
+      { id: dropped!.packageId, pos: dropped!.pos },
+    ]);
+    expect(stages[1]!.state.carePackages).toEqual([
+      { id: dropped!.packageId, pos: { c: dropped!.pos.c + 1, r: dropped!.pos.r + 2 } },
+    ]);
+  });
+
   it('clears hazards and projectiles before the tactic pick and continues endlessly', () => {
     const state = makeState(
       {
@@ -1874,7 +1984,7 @@ describe('debug mode', () => {
     const coreState = makeState(
       {
         debugMode: true,
-        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, wardNext: 0 },
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, deflectCharges: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
       },
       'large',
@@ -1918,7 +2028,7 @@ describe('debug mode', () => {
       {
         debugMode: true,
         cantLose: true,
-        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, wardNext: 0 },
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, deflectCharges: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
       },
       'large',
@@ -1948,7 +2058,7 @@ describe('debug mode', () => {
       {
         debugMode: false,
         cantLose: true,
-        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, wardNext: 0 },
+        core: { pos: { c: 3, r: 7 }, hp: 1, maxHp: BALANCE.coreHp, deflectCharges: 0 },
         enemies: [makeEnemy('gunner', 1, { c: 3, r: 0 }, { countdown: 1 })],
       },
       'large',
@@ -2332,7 +2442,7 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
 
     const blockedAbove = makeState({
       grid: GRID_PRESETS.tiny,
-      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, wardNext: 0 },
+      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, deflectCharges: 0 },
       dice: [
         makeDie(1, { c: 1, r: 3 }, 3, 3),
         makeDie(2, { c: 0, r: 0 }, 1, 1),
@@ -2350,7 +2460,7 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
 
     const topRow = makeState({
       grid: GRID_PRESETS.tiny,
-      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, wardNext: 0 },
+      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, deflectCharges: 0 },
       dice: [
         makeDie(1, { c: 1, r: 0 }, 3, 3),
         makeDie(2, { c: 0, r: 0 }, 1, 1),
@@ -2361,7 +2471,7 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
 
     const neverBelow = makeState({
       grid: GRID_PRESETS.tiny,
-      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, wardNext: 0 },
+      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, deflectCharges: 0 },
       dice: [
         makeDie(1, { c: 1, r: 3 }, 3, 3),
         makeDie(2, { c: 0, r: 3 }, 1, 1),
@@ -2405,13 +2515,13 @@ describe('Classic mode', () => {
       jump: true,
       diagonal: false,
       stride: false,
-      armor: 0,
+      resist: 0,
       pierce: false,
     });
     expect(getDieAbilities(state, dieAt(3)).diagonal).toBe(true);
     expect(getDieAbilities(state, dieAt(4)).stride).toBe(true);
     expect(getDieAbilities(state, dieAt(4)).strideDistance).toBe(BALANCE.strideDistance);
-    expect(getDieAbilities(state, dieAt(5)).armor).toBe(1);
+    expect(getDieAbilities(state, dieAt(5)).resist).toBe(1);
     expect(getDieAbilities(state, dieAt(6)).pierce).toBe(true);
 
     expect(getIncomingDamage(state, dieAt(4), 3)).toBe(3);
@@ -2542,6 +2652,41 @@ describe('Classic mode', () => {
     expect(third.state.grid).toEqual(GRID_PRESETS.large);
     expect(third.events.some((event) => event.type === 'arenaExpanded')).toBe(false);
     expect(third.state.waveIndex).toBe(13);
+  });
+
+  it('stages Classic arena growth before the surge spawn', () => {
+    const state = {
+      ...createClassicState(2),
+      enemies: [],
+      dice: [makeDie(1, { c: 0, r: 0 }, 2, 2)],
+      waveIndex: 3,
+      spawnTurnsRemaining: 1,
+    };
+    const stages = resolveEnemyPhaseStages(state);
+    expect(stages).toHaveLength(2);
+    const expansion = stages[0]!;
+    expect(expansion.state.grid).toEqual(GRID_PRESETS.small);
+    expect(expansion.state.phase).toBe('transition');
+    expect(expansion.state.enemies).toEqual([]);
+    expect(expansion.state.dice[0]?.pos).toEqual({ c: 1, r: 1 });
+    expect(expansion.events).toHaveLength(1);
+    expect(expansion.events[0]).toMatchObject({
+      type: 'arenaExpanded',
+      grid: GRID_PRESETS.small,
+      shiftCols: 1,
+      shiftRows: 1,
+    });
+
+    const spawn = stages[1]!;
+    expect(spawn.state.phase).toBe('playing');
+    expect(spawn.state.waveIndex).toBe(4);
+    expect(spawn.state.enemies.length).toBeGreaterThan(0);
+    expect(spawn.state.spawnTurnsRemaining).toBe(4);
+    expect(spawn.events.some((event) => event.type === 'waveSpawned')).toBe(true);
+
+    const combined = resolveEnemyPhase(state);
+    expect(spawn.state).toEqual(combined.state);
+    expect([...expansion.events, ...spawn.events]).toEqual(combined.events);
   });
 
   it('never enters a reward or victory phase when the board is cleared', () => {

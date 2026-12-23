@@ -62,4 +62,11 @@ describe('trigger presentation timeline', () => {
     expect(buildTriggerTimeline([quiet])).toEqual([]);
     expect(triggerPresentationDurationMs([quiet])).toBe(0);
   });
+
+  it('ignores direct-action feedback triggers in beat timing', () => {
+    const action = { ...makeTrigger('stride'), presentation: 'action' as const };
+    expect(getTacticTriggerEntries([action])).toEqual([]);
+    expect(buildTriggerTimeline([action])).toEqual([]);
+    expect(triggerPresentationDurationMs([action])).toBe(0);
+  });
 });

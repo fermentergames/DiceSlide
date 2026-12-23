@@ -1,4 +1,5 @@
 import type { TacticId } from '../game/tactics';
+import { createSvgIcon } from './svgIcon';
 
 export type BuffIconKey =
   | 'powerPersistent'
@@ -7,15 +8,20 @@ export type BuffIconKey =
   | 'rampage'
   | 'backstab'
   | 'block'
-  | 'ward'
+  | 'armor'
+  | 'deflect'
+  | 'resist'
   | 'stagger'
   | 'leech'
   | 'stride'
   | 'diagonal'
   | 'pierce'
   | 'jump'
-  | 'armor'
-  | 'wildMerge';
+  | 'wildMerge'
+  | 'extraAction'
+  | 'heal'
+  | 'carePackage'
+  | 'levelUp';
 
 /** Stroke-only 24x24 SVG path sets shared by the buff overlay and pick modal. */
 export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
@@ -34,10 +40,12 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
   rampage: ['M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3Z'],
   backstab: ['M18.5 3.5 20.5 5.5 11 15l-2-2 9.5-9.5Z', 'M7 14l3 3', 'M4 20l4-4'],
   block: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z'],
-  ward: [
+  armor: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z', 'M12 7v8', 'M8.5 10h7'],
+  deflect: [
     'M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z',
     'M8.5 12l2.4 2.4 4.6-5',
   ],
+  resist: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z', 'M8.5 12h7'],
   stagger: ['M7 4h10M7 20h10', 'M8 4c0 4 8 4 8 8s-8 4-8 8', 'M16 4c0 4-8 4-8 8s8 4 8 8'],
   leech: [
     'M12 3c3.2 4.2 5.5 7.1 5.5 10.3A5.5 5.5 0 0 1 6.5 13.3C6.5 10.1 8.8 7.2 12 3Z',
@@ -47,72 +55,116 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
   diagonal: ['M5 19 19 5', 'M11 5h8v8'],
   pierce: ['M4 12h13', 'M13 7l5 5-5 5', 'M5 8l3 4-3 4', 'M9 8l3 4-3 4'],
   jump: ['M5 19h14', 'M12 16V5', 'M7.5 9.5 12 5l4.5 4.5'],
-  armor: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z', 'M12 7v8', 'M8.5 10h7'],
   wildMerge: [
     'M4 6h6v12H4Z',
     'M14 6h6v12h-6Z',
     'M10 12h4',
     'M12.5 9.5 15 12l-2.5 2.5',
   ],
+  extraAction: ['M13 2 4 14h7l-1 8 9-12h-7l1-8Z'],
+  heal: [
+    'M12 20s-7-4.2-7-9.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 7 3.5C19 15.8 12 20 12 20Z',
+    'M12 10v5M9.5 12.5h5',
+  ],
+  carePackage: ['M4 8l8-4 8 4v10l-8 4-8-4V8Z', 'M4 8l8 4 8-4', 'M12 12v10'],
+  levelUp: ['M12 19V5', 'M6 11l6-6 6 6'],
 };
 
 /** Card header icons for tactics whose primary effect is a recognizable buff type. */
-export const TACTIC_BUFF_ICON: Partial<Record<TacticId, BuffIconKey>> = {
-  battleCry: 'powerNext',
-  freshEdge: 'powerNext',
-  sharpenedPips: 'powerNext',
-  rally: 'powerNext',
+export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
+  leapfrogMomentum: 'powerNext',
+  leapfrogShockwave: 'powerNext',
+  leapfrogVitality: 'heal',
+  highGround: 'powerNext',
+  plunge: 'heal',
+  executionersChain: 'powerNext',
+  bloodiedFury: 'powerNext',
+  mergePulse: 'powerNextTurn',
+  mergeBlast: 'rampage',
   rampage: 'rampage',
-  bulwark: 'block',
-  placementGuard: 'block',
-  aegis: 'ward',
-  coreWard: 'ward',
-  windStep: 'stride',
+  counterweight: 'armor',
+  soulHarvest: 'powerNext',
+  deathThroes: 'powerNext',
+  vengeance: 'powerNext',
+  placementGuard: 'armor',
+  opportunist: 'backstab',
+  keenEdge: 'powerNext',
+  corePlating: 'armor',
+  heavyPips: 'powerPersistent',
+  reinforcedPips: 'powerPersistent',
+  titanPips: 'powerPersistent',
+  lastStand: 'powerPersistent',
   leapfrogStep: 'stride',
   leapfrogRelay: 'stride',
   waveRunner: 'stride',
   recoveryStride: 'stride',
+  headStart: 'extraAction',
+  killChain: 'extraAction',
+  coreSurge: 'extraAction',
   coreStride: 'stride',
   cornerStride: 'stride',
-  longReach: 'diagonal',
   cornerCut: 'diagonal',
-  piercingTips: 'pierce',
-  backstab: 'backstab',
-  leechingStrike: 'leech',
-  staggeringBlow: 'stagger',
-  sidestepGuard: 'block',
-  mergeWard: 'ward',
+  sidestepGuard: 'armor',
+  mergeDeflect: 'deflect',
   cornerPocket: 'powerNext',
   killersStride: 'stride',
   intimidatingKill: 'stagger',
-  coreSentinel: 'block',
+  coreSentinel: 'armor',
   brawler: 'powerNext',
-  toeToToe: 'block',
+  toeToToe: 'armor',
   pressForward: 'stride',
-  holdTheLine: 'block',
-  lastPush: 'powerNext',
-  wildMerge: 'wildMerge',
+  intoTheBreach: 'extraAction',
+  combatExperience: 'levelUp',
+  waveMending: 'heal',
+  supplyDrop: 'carePackage',
+  leapfrogLine: 'pierce',
+  mergeLine: 'pierce',
+  deathBlast: 'rampage',
+  formation: 'wildMerge',
+  siegeTower: 'rampage',
+  shieldWall: 'armor',
+  battleSquare: 'powerNextTurn',
+  encircle: 'rampage',
+  cornerBastion: 'armor',
+  cornerMight: 'powerNextTurn',
+  strideBy: 'stride',
+  salvage: 'extraAction',
+  giantSlayer: 'powerNext',
+  coreRetribution: 'rampage',
+  patientEdge: 'powerNext',
+  skyDive: 'stride',
   warpath: 'powerPersistent',
-  ironhide: 'armor',
+  ironhide: 'resist',
   sanguineRite: 'leech',
+  battleCry: 'powerNext',
+  bulwark: 'armor',
+  aegis: 'deflect',
+  fieldMending: 'heal',
+  staggeringBlow: 'stagger',
+  leechingStrike: 'leech',
+  backstab: 'backstab',
+  freshEdge: 'powerNext',
+  sharpenedPips: 'powerNext',
+  rally: 'powerNext',
+  fieldPromotion: 'levelUp',
+  windStep: 'stride',
+  longReach: 'diagonal',
+  piercingTips: 'pierce',
+  holdTheLine: 'armor',
+  lastPush: 'powerNext',
+  cleanSlate: 'levelUp',
+  airDrop: 'carePackage',
+  wildMerge: 'wildMerge',
+  rackSurge: 'extraAction',
+  loadedDice: 'levelUp',
+  coreDeflect: 'deflect',
+  fieldRepair: 'heal',
+  tacticalReserve: 'extraAction',
+  rackTune: 'levelUp',
 };
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
 export function createBuffIcon(key: BuffIconKey, className?: string): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  if (className) {
-    svg.setAttribute('class', className);
-  }
-  for (const pathData of BUFF_ICON_PATHS[key]) {
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', pathData);
-    svg.append(path);
-  }
-  return svg;
+  return createSvgIcon(BUFF_ICON_PATHS[key], className);
 }
 
 export interface TacticTextSegment {
@@ -120,49 +172,66 @@ export interface TacticTextSegment {
   icon?: BuffIconKey;
 }
 
-const DESCRIPTION_ICON_TERMS: readonly {
-  term: string;
+interface KeywordRule {
   icon: BuffIconKey;
-  exactCase?: string;
-}[] = [
-  { term: 'backstab', icon: 'backstab' },
-  { term: 'diagonal', icon: 'diagonal' },
-  { term: 'pierce', icon: 'pierce' },
-  { term: 'stride', icon: 'stride' },
-  { term: 'block', icon: 'block', exactCase: 'Block' },
-  { term: 'power', icon: 'powerNext' },
-  { term: 'ward', icon: 'ward' },
+  pattern: RegExp;
+}
+
+const KEYWORD_RULES: readonly KeywordRule[] = [
+  { icon: 'wildMerge', pattern: /\bWild\s+Merge\b/gi },
+  { icon: 'stride', pattern: /\b(?:\d+\s+)?Stride(?:\s+(?:\d+|charge|move))?\b/gi },
+  { icon: 'diagonal', pattern: /\b(?:\d+\s+)?diagonal(?:-attack)?(?:\s+charge)?\b/gi },
+  { icon: 'pierce', pattern: /\b(?:\d+\s+)?Pierce(?:\s+(?:\d+|charge))?\b/gi },
+  { icon: 'block', pattern: /\bBlock(?:\s+\d+)?(?:\s*\(next hit\))?\b/g },
+  { icon: 'deflect', pattern: /\b(?:\d+\s+)?Deflect(?:\s+(?:×\s*)?\d+)?\b/gi },
+  { icon: 'powerNext', pattern: /(?:[+-]\d+\s+)?\bpower\b(?:\s+[+-]\d+)?/gi },
+  { icon: 'backstab', pattern: /(?:[+-]\d+\s+)?\bbackstab\b/gi },
+  { icon: 'stagger', pattern: /(?:[+-]\d+\s+)?\bstagger\b/gi },
+  { icon: 'leech', pattern: /(?:[+-]\d+\s+)?\bleech\b/gi },
+  { icon: 'resist', pattern: /\b(?:\d+\s+)?Resist(?:\s+\d+)?\b/gi },
+  { icon: 'armor', pattern: /\b(?:\d+\s+)?Armor(?:\s+\d+)?\b/gi },
 ];
 
-const DESCRIPTION_ICON_LOOKUP = new Map(
-  DESCRIPTION_ICON_TERMS.map(({ term, icon, exactCase }) => [term, { icon, exactCase }]),
-);
-
-const DESCRIPTION_ICON_PATTERN = new RegExp(
-  `\\b(${DESCRIPTION_ICON_TERMS.map(({ term }) => term)
-    .sort((a, b) => b.length - a.length)
-    .join('|')})\\b`,
-  'gi',
-);
+interface KeywordMatch {
+  index: number;
+  length: number;
+  text: string;
+  icon: BuffIconKey;
+}
 
 export function tokenizeTacticDescription(description: string): TacticTextSegment[] {
   const segments: TacticTextSegment[] = [];
   let cursor = 0;
-  DESCRIPTION_ICON_PATTERN.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = DESCRIPTION_ICON_PATTERN.exec(description)) !== null) {
-    const index = match.index;
-    if (index > cursor) {
-      segments.push({ text: description.slice(cursor, index) });
+  while (cursor < description.length) {
+    let best: KeywordMatch | null = null;
+    for (const rule of KEYWORD_RULES) {
+      rule.pattern.lastIndex = cursor;
+      const match = rule.pattern.exec(description);
+      if (!match || match[0].length === 0) {
+        continue;
+      }
+      const candidate: KeywordMatch = {
+        index: match.index,
+        length: match[0].length,
+        text: match[0],
+        icon: rule.icon,
+      };
+      if (
+        !best ||
+        candidate.index < best.index ||
+        (candidate.index === best.index && candidate.length > best.length)
+      ) {
+        best = candidate;
+      }
     }
-    const word = match[0];
-    const matched = DESCRIPTION_ICON_LOOKUP.get(word.toLowerCase());
-    const icon =
-      matched && (matched.exactCase === undefined || word === matched.exactCase)
-        ? matched.icon
-        : undefined;
-    segments.push(icon ? { text: word, icon } : { text: word });
-    cursor = index + word.length;
+    if (!best) {
+      break;
+    }
+    if (best.index > cursor) {
+      segments.push({ text: description.slice(cursor, best.index) });
+    }
+    segments.push({ text: best.text, icon: best.icon });
+    cursor = best.index + best.length;
   }
   if (cursor < description.length) {
     segments.push({ text: description.slice(cursor) });

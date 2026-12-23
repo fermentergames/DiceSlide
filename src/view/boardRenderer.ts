@@ -9,16 +9,18 @@ import {
   isDeployCell,
   isInBounds,
   isSamePos,
+  getAxisCellsUntilWall,
   isVoidAt,
   isWallAt,
   keyOf,
   rayCellsUntilWall,
 } from '../game/grid';
 import { isEnemyStunned } from '../game/combat';
+import { isEndlessMode } from '../game/modes';
 import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { canDebugPlaceDie } from '../game/rules';
 import { getEmptyDeployCells } from '../game/supply';
-import { getDiePersistentPowerBonus } from '../game/tactics';
+import { getDiePersistentPowerBonus, hasCatalyst } from '../game/tactics';
 import type {
   EnemyIntentPlan,
   EnemyKind,
@@ -31,6 +33,8 @@ import type {
   TerrainKind,
 } from '../game/types';
 import {
+  AREA_DAMAGE_LEAD_MS,
+  AREA_DAMAGE_STEP_MS,
   buildEnemyBattleBeats,
   buildEnemyStrikeBeats,
   COMBAT_ENEMY_DEATH_MS,
@@ -38,6 +42,7 @@ import {
   COMBAT_LUNGE_MS,
   COMBAT_RETURN_MS,
   ENEMY_STRIKE_LEAD_MS,
+  getEnemyDamageTimings,
   getTacticTriggerTimings,
   type EnemyBattleBeat,
   type EnemyBattleDie,
@@ -287,7 +292,72 @@ type ScheduledEffect =
       kind: 'trigger';
       event: TacticTriggeredEvent;
       stackIndex: number;
+    }
+  | {
+      at: number;
+      kind: 'enemyHit';
+      enemyId: number;
+      pos: Pos;
+      origin: Pos | null;
+      amount: number;
     };
+
+interface EnemyHitFeedback {
+  enemyId: number;
+  start: number;
+  dirX: number;
+  dirY: number;
+  hasDirection: boolean;
+}
+
+interface EnemyPainVisual {
+  flash: number;
+  painBlink: boolean;
+  shakeX: number;
+  shakeY: number;
+}
+
+const NEUTRAL_PAIN: EnemyPainVisual = {
+  flash: 0,
+  painBlink: false,
+  shakeX: 0,
+  shakeY: 0,
+};
+
+interface PendingEnemyDamage {
+  enemyId: number;
+  hpBefore: number;
+  hpAfter: number;
+  impactAt: number;
+}
+
+interface StagedRemovedEnemy {
+  enemy: {
+    id: number;
+    pos: Pos;
+    kind: EnemyKind;
+    hp: number;
+    maxHp: number;
+    attack: number;
+    elite?: boolean;
+  };
+  deathAt: number;
+}
+
+const HIT_FEEDBACK_MS = 320;
+const HIT_FLASH_MS = 105;
+const HIT_BLINK_MS = 145;
+const HIT_BUMP_MS = 280;
+const HIT_SHAKE_MS = 220;
+const AREA_WAVE_FADE_MS = 360;
+
+interface AreaWaveEffect {
+  origin: Pos;
+  cells: Pos[];
+  start: number;
+  maxDistance: number;
+  color: string;
+}
 
 interface TriggerHighlight {
   pos: Pos;
@@ -339,14 +409,21 @@ export interface PlacementDragVisual {
   valid: boolean;
 }
 
+interface PrevEnemySnapshot {
+  id: number;
+  pos: Pos;
+  kind: EnemyKind;
+  hp: number;
+  maxHp: number;
+  attack: number;
+  elite?: boolean;
+}
+
 interface PrevSnapshot {
   grid: GridSize;
   corePos: Pos;
   dice: Map<number, Pos>;
-  enemies: Map<
-    number,
-    { pos: Pos; kind: EnemyKind; hp: number; maxHp: number; attack: number }
-  >;
+  enemies: Map<number, PrevEnemySnapshot>;
 }
 
 type Ghost =
@@ -596,6 +673,39 @@ function pulseScale(now: number, start: number, duration: number, amount: number
   return 1 + Math.sin(p * Math.PI) * amount;
 }
 
+export interface TriggerHighlightFrame {
+  tileFillAlpha: number;
+  tileStrokeAlpha: number;
+  ringAlpha: number;
+  ringRadiusFactor: number;
+}
+
+export function getCornerStrideCueCells(
+  state: Pick<GameState, 'grid' | 'terrain' | 'catalysts' | 'mode'>,
+): Pos[] {
+  if (!isEndlessMode(state) || !hasCatalyst(state, 'cornerStride')) {
+    return [];
+  }
+  return [
+    { c: 0, r: 0 },
+    { c: state.grid.cols - 1, r: 0 },
+    { c: 0, r: state.grid.rows - 1 },
+    { c: state.grid.cols - 1, r: state.grid.rows - 1 },
+  ].filter((pos) => findTerrainAt(state.terrain, pos) === undefined);
+}
+
+export function triggerHighlightFrame(progress: number, pulseWave = 0): TriggerHighlightFrame {
+  const c = clamp01(progress);
+  const fade = 1 - c * c * (3 - 2 * c);
+  const pulse = 0.85 + 0.15 * Math.max(-1, Math.min(1, pulseWave));
+  return {
+    tileFillAlpha: 0.26 * fade,
+    tileStrokeAlpha: 0.9 * fade * pulse,
+    ringAlpha: 0.85 * fade,
+    ringRadiusFactor: 0.3 + 0.42 * easeOutCubic(c),
+  };
+}
+
 export class BoardRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -621,6 +731,10 @@ export class BoardRenderer {
   private expandedFrom: GridSize | null = null;
   private expansionStart = 0;
   private coreHitStart = 0;
+  private pendingEnemyDamage: PendingEnemyDamage[] = [];
+  private stagedRemovedEnemies: StagedRemovedEnemy[] = [];
+  private enemyHitFeedback: EnemyHitFeedback[] = [];
+  private areaWaves: AreaWaveEffect[] = [];
 
   private drag: DragVisual | null = null;
   private placementDrag: PlacementDragVisual | null = null;
@@ -700,6 +814,10 @@ export class BoardRenderer {
     this.floaters = [];
     this.shots = [];
     this.pulseDice.clear();
+    this.pendingEnemyDamage = [];
+    this.stagedRemovedEnemies = [];
+    this.enemyHitFeedback = [];
+    this.areaWaves = [];
     this.expandedFrom = null;
     this.expansionStart = 0;
     this.coreHitStart = 0;
@@ -780,6 +898,10 @@ export class BoardRenderer {
     this.particles = [];
     this.floaters = [];
     this.shots = [];
+    this.pendingEnemyDamage = [];
+    this.stagedRemovedEnemies = [];
+    this.enemyHitFeedback = [];
+    this.areaWaves = [];
     this.expandedFrom =
       prev.grid.cols !== next.grid.cols || prev.grid.rows !== next.grid.rows
         ? { ...prev.grid }
@@ -791,17 +913,16 @@ export class BoardRenderer {
       prevDice.set(die.id, { ...die.pos });
       this.prevValues.set(`die-${die.id}`, die.level * 10000 + die.hp);
     }
-    const prevEnemies = new Map<
-      number,
-      { pos: Pos; kind: EnemyKind; hp: number; maxHp: number; attack: number }
-    >();
+    const prevEnemies = new Map<number, PrevEnemySnapshot>();
     for (const enemy of prev.enemies) {
       prevEnemies.set(enemy.id, {
+        id: enemy.id,
         pos: { ...enemy.pos },
         kind: enemy.kind,
         hp: enemy.hp,
         maxHp: enemy.maxHp,
         attack: enemy.attack,
+        elite: enemy.elite === true,
       });
       this.prevValues.set(`enemy-${enemy.id}`, enemy.attack * 10000 + enemy.hp);
     }
@@ -819,6 +940,48 @@ export class BoardRenderer {
       dice: prevDice,
       enemies: prevEnemies,
     };
+
+    const enemyDamageTimings = getEnemyDamageTimings(events);
+    const enemyDamageTimingByEventIndex = new Map(
+      enemyDamageTimings.map((timing) => [timing.eventIndex, timing]),
+    );
+    const pendingRemovedEnemyIds = new Set<number>();
+    for (const timing of enemyDamageTimings) {
+      const event = events[timing.eventIndex];
+      if (!event || event.type !== 'enemyDamaged') {
+        continue;
+      }
+      for (const hit of event.hits) {
+        const hitTiming = timing.hits.find((candidate) => candidate.enemyId === hit.enemyId);
+        if (!hitTiming) {
+          continue;
+        }
+        const impactAt = now + hitTiming.impactMs;
+        this.pendingEnemyDamage.push({
+          enemyId: hit.enemyId,
+          hpBefore: hit.enemyHpBefore,
+          hpAfter: hit.enemyHpAfter,
+          impactAt,
+        });
+        if (hit.enemyRemoved) {
+          pendingRemovedEnemyIds.add(hit.enemyId);
+          const prevEnemy = this.prev.enemies.get(hit.enemyId);
+          if (prevEnemy) {
+            const existing = this.stagedRemovedEnemies.find(
+              (candidate) => candidate.enemy.id === hit.enemyId,
+            );
+            if (existing) {
+              existing.deathAt = Math.max(existing.deathAt, impactAt);
+            } else {
+              this.stagedRemovedEnemies.push({
+                enemy: { ...prevEnemy, pos: { ...prevEnemy.pos } },
+                deathAt: impactAt,
+              });
+            }
+          }
+        }
+      }
+    }
 
     const rawBeats = this.reducedMotion ? [] : buildEnemyBattleBeats(prev, events);
     this.enemyBattleBeats = rawBeats.map((beat) => ({
@@ -874,7 +1037,11 @@ export class BoardRenderer {
       });
     }
     for (const enemy of prev.enemies) {
-      if (nextEnemyIds.has(enemy.id) || stagedEnemyIds.has(enemy.id)) {
+      if (
+        nextEnemyIds.has(enemy.id) ||
+        stagedEnemyIds.has(enemy.id) ||
+        pendingRemovedEnemyIds.has(enemy.id)
+      ) {
         continue;
       }
       const coreHit = events.find(
@@ -926,9 +1093,11 @@ export class BoardRenderer {
             at,
             kind: 'trigger',
             event,
-            stackIndex: triggerStackIndex,
+            stackIndex: event.presentation === 'action' ? 0 : triggerStackIndex,
           });
-          triggerStackIndex += 1;
+          if (event.presentation !== 'action') {
+            triggerStackIndex += 1;
+          }
           break;
         }
         case 'diceMerged':
@@ -942,17 +1111,9 @@ export class BoardRenderer {
           break;
         case 'mergeBlast': {
           for (const hit of event.hits) {
-            this.spawnParticles(cellCenter(hit.enemyPos, layout), layout.slot, 7, [
-              COLORS.coral,
-              COLORS.sunny,
-              COLORS.card,
-            ], now);
-            if (hit.enemyHpBefore > hit.enemyHpAfter) {
-              addFloater(
-                hit.enemyPos,
-                `-${hit.enemyHpBefore - hit.enemyHpAfter}`,
-                COLORS.coralDark,
-              );
+            const amount = hit.enemyHpBefore - hit.enemyHpAfter;
+            if (amount > 0) {
+              this.queueEnemyHit(hit.enemyId, hit.enemyPos, event.pos, amount, now);
             }
           }
           break;
@@ -1017,17 +1178,71 @@ export class BoardRenderer {
             });
           }
           const impactPos = event.attacker === 'die' ? event.enemyPos : event.diePos;
-          this.spawnParticles(cellCenter(impactPos, layout), layout.slot, 9, [
-            COLORS.coral,
-            COLORS.coralDark,
-            COLORS.card,
-            COLORS.sunny,
-          ], now);
-          if (event.dieAttack > 0) {
-            addFloater(event.enemyPos, `-${event.dieAttack}`, COLORS.coralDark);
+          if (event.attacker === 'enemy') {
+            this.spawnParticles(cellCenter(impactPos, layout), layout.slot, 9, [
+              COLORS.coral,
+              COLORS.coralDark,
+              COLORS.card,
+              COLORS.sunny,
+            ], now);
+          }
+          const enemyDamage = event.enemyHpBefore - event.enemyHpAfter;
+          if (enemyDamage > 0) {
+            this.queueEnemyHit(event.enemyId, event.enemyPos, event.diePos, enemyDamage, now);
           }
           if (event.enemyAttack > 0) {
             addFloater(event.diePos, `-${event.enemyAttack}`, COLORS.inkSoft, 0.28, 0.04);
+          }
+          break;
+        }
+        case 'enemyDamaged': {
+          const timing = enemyDamageTimingByEventIndex.get(eventIndex);
+          if (!timing) {
+            break;
+          }
+          if (
+            (event.cause === 'leapfrogQuake' || event.cause === 'mergeLine') &&
+            event.origin &&
+            event.axis
+          ) {
+            const cells = getAxisCellsUntilWall(
+              next.grid,
+              next.terrain,
+              event.origin,
+              event.axis,
+            );
+            if (cells.length > 0) {
+              const maxDistance = Math.max(
+                ...cells.map(
+                  (cell) =>
+                    Math.abs(cell.c - event.origin!.c) + Math.abs(cell.r - event.origin!.r),
+                ),
+              );
+              this.areaWaves.push({
+                origin: { ...event.origin },
+                cells: cells.map((cell) => ({ ...cell })),
+                start: now + timing.startMs + AREA_DAMAGE_LEAD_MS,
+                maxDistance,
+                color: COLORS.coralDark,
+              });
+            }
+          }
+          for (const hit of event.hits) {
+            const hitTiming = timing.hits.find((candidate) => candidate.enemyId === hit.enemyId);
+            if (!hitTiming) {
+              continue;
+            }
+            const amount = hit.enemyHpBefore - hit.enemyHpAfter;
+            if (amount <= 0) {
+              continue;
+            }
+            this.queueEnemyHit(
+              hit.enemyId,
+              hit.enemyPos,
+              event.origin ?? null,
+              amount,
+              now + hitTiming.impactMs,
+            );
           }
           break;
         }
@@ -1044,13 +1259,9 @@ export class BoardRenderer {
             });
           }
           for (const target of event.targets) {
-            this.spawnParticles(cellCenter(target.enemyPos, layout), layout.slot, 7, [
-              COLORS.coral,
-              COLORS.sunny,
-              COLORS.card,
-            ], now);
-            if (target.attackDamage > 0) {
-              addFloater(target.enemyPos, `-${target.attackDamage}`, COLORS.coralDark);
+            const amount = target.enemyHpBefore - target.enemyHpAfter;
+            if (amount > 0) {
+              this.queueEnemyHit(target.enemyId, target.enemyPos, event.diePos, amount, now);
             }
           }
           if (event.dieHpBefore > event.dieHpAfter) {
@@ -1112,6 +1323,10 @@ export class BoardRenderer {
         }
         case 'enemyMultiAttack': {
           const impactAt = now + COMBAT_LUNGE_MS;
+          const enemyDamage = event.enemyHpBefore - event.enemyHpAfter;
+          if (enemyDamage > 0) {
+            this.queueEnemyHit(event.enemyId, event.enemyPos, null, enemyDamage, impactAt);
+          }
           for (const hit of event.hits) {
             this.scheduledEffects.push({
               at: impactAt,
@@ -1232,6 +1447,156 @@ export class BoardRenderer {
     }
   }
 
+  private queueEnemyHit(
+    enemyId: number,
+    pos: Pos,
+    origin: Pos | null,
+    amount: number,
+    at: number,
+  ): void {
+    this.scheduledEffects.push({
+      at,
+      kind: 'enemyHit',
+      enemyId,
+      pos: { ...pos },
+      origin: origin ? { ...origin } : null,
+      amount,
+    });
+  }
+
+  private activateEnemyHit(
+    enemyId: number,
+    pos: Pos,
+    origin: Pos | null,
+    amount: number,
+    at: number,
+    layout: Layout,
+  ): void {
+    const center = cellCenter(pos, layout);
+    let dirX = 0;
+    let dirY = 0;
+    if (origin) {
+      const source = cellCenter(origin, layout);
+      dirX = center.x - source.x;
+      dirY = center.y - source.y;
+      const length = Math.hypot(dirX, dirY);
+      if (length > 0.5) {
+        dirX /= length;
+        dirY /= length;
+      } else {
+        dirX = 0;
+        dirY = 0;
+      }
+    }
+    const hasDirection = Math.hypot(dirX, dirY) > 0.01;
+    this.enemyHitFeedback.push({
+      enemyId,
+      start: at,
+      dirX,
+      dirY,
+      hasDirection,
+    });
+    this.spawnHitParticles(center, dirX, dirY, layout.slot, at);
+    this.pushFloater(pos, `-${amount}`, COLORS.coralDark, 0.3, 0.2, at, layout);
+  }
+
+  private spawnHitParticles(
+    origin: { x: number; y: number },
+    dirX: number,
+    dirY: number,
+    slot: number,
+    now: number,
+  ): void {
+    if (this.reducedMotion) {
+      return;
+    }
+    const hasDir = Math.hypot(dirX, dirY) > 0.01;
+    const baseAngle = hasDir ? Math.atan2(dirY, dirX) : 0;
+    const palette = [COLORS.coral, COLORS.sunny, COLORS.card, COLORS.white] as const;
+    for (let i = 0; i < 9; i += 1) {
+      const angle = hasDir
+        ? baseAngle + (Math.random() - 0.5) * 2.2
+        : (Math.PI * 2 * i) / 9 + Math.random() * 0.6;
+      const speed = (0.0016 + Math.random() * 0.0022) * slot;
+      this.particles.push({
+        x: origin.x,
+        y: origin.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - slot * 0.0006,
+        start: now,
+        duration: 200 + Math.random() * 140,
+        size: Math.max(2, slot * (0.04 + Math.random() * 0.03)),
+        color: palette[i % palette.length] ?? COLORS.sunny,
+      });
+    }
+  }
+
+  private displayEnemyHp(enemyId: number, finalHp: number, now: number): number {
+    const pending = this.pendingEnemyDamage
+      .filter((hit) => hit.enemyId === enemyId && hit.impactAt > now)
+      .sort((a, b) => a.impactAt - b.impactAt);
+    if (pending.length === 0) {
+      return finalHp;
+    }
+    return pending[0]?.hpBefore ?? finalHp;
+  }
+
+  private activeEnemyHit(enemyId: number, now: number): EnemyHitFeedback | null {
+    let active: EnemyHitFeedback | null = null;
+    for (const hit of this.enemyHitFeedback) {
+      if (hit.enemyId !== enemyId) {
+        continue;
+      }
+      if (now < hit.start || now > hit.start + HIT_FEEDBACK_MS) {
+        continue;
+      }
+      active = hit;
+    }
+    return active;
+  }
+
+  private enemyBumpOffset(
+    enemyId: number,
+    layout: Layout,
+    now: number,
+  ): { x: number; y: number } {
+    if (this.reducedMotion) {
+      return { x: 0, y: 0 };
+    }
+    const hit = this.activeEnemyHit(enemyId, now);
+    if (!hit || !hit.hasDirection) {
+      return { x: 0, y: 0 };
+    }
+    const elapsed = now - hit.start;
+    if (elapsed < 0 || elapsed > HIT_BUMP_MS) {
+      return { x: 0, y: 0 };
+    }
+    const kick = Math.sin((elapsed / HIT_BUMP_MS) * Math.PI);
+    const amplitude = layout.slot * 0.18;
+    return { x: hit.dirX * amplitude * kick, y: hit.dirY * amplitude * kick };
+  }
+
+  private enemyPainVisual(enemyId: number, layout: Layout, now: number): EnemyPainVisual {
+    const hit = this.activeEnemyHit(enemyId, now);
+    if (!hit) {
+      return NEUTRAL_PAIN;
+    }
+    const elapsed = now - hit.start;
+    const flash = elapsed < HIT_FLASH_MS ? 1 - elapsed / HIT_FLASH_MS : 0;
+    const painBlink = elapsed < HIT_BLINK_MS;
+    if (this.reducedMotion) {
+      return { flash, painBlink, shakeX: 0, shakeY: 0 };
+    }
+    const decay = Math.max(0, 1 - elapsed / HIT_SHAKE_MS);
+    const amplitude = layout.slot * 0.04 * decay;
+    return {
+      flash,
+      painBlink,
+      shakeX: Math.sin(elapsed * 0.18) * amplitude,
+      shakeY: Math.cos(elapsed * 0.21) * amplitude,
+    };
+  }
+
   private spawnParticles(
     origin: { x: number; y: number },
     slot: number,
@@ -1265,15 +1630,7 @@ export class BoardRenderer {
     });
     const dieDamage = beat.enemy.hpBefore - beat.enemy.hpAfter;
     if (dieDamage > 0) {
-      this.scheduledEffects.push({
-        at: beat.lungeEndAt,
-        kind: 'floater',
-        pos: beat.enemy.pos,
-        text: `-${dieDamage}`,
-        color: COLORS.coralDark,
-        sizeFactor: 0.32,
-        liftFactor: 0.18,
-      });
+      this.queueEnemyHit(beat.enemy.id, beat.enemy.pos, beat.die.pos, dieDamage, beat.lungeEndAt);
     }
     const enemyDamage = beat.die.hpBefore - beat.die.hpAfter;
     if (enemyDamage > 0) {
@@ -1351,6 +1708,17 @@ export class BoardRenderer {
         this.activateTriggerEffect(effect.event, effect.at, layout, effect.stackIndex);
         continue;
       }
+      if (effect.kind === 'enemyHit') {
+        this.activateEnemyHit(
+          effect.enemyId,
+          effect.pos,
+          effect.origin,
+          effect.amount,
+          effect.at,
+          layout,
+        );
+        continue;
+      }
       if (effect.kind === 'particles') {
         const origin =
           effect.origin.kind === 'pos'
@@ -1395,22 +1763,30 @@ export class BoardRenderer {
     if (event.effects.length === 0) {
       return;
     }
+    const action = event.presentation === 'action';
     const primaryColor = getTriggerEffectColor(event.effects[0]!.kind);
     const anchorPos = event.actor?.pos ?? this.firstTriggerTargetPos(event.effects) ?? null;
     const anchorCenter = anchorPos
       ? cellCenter(anchorPos, layout)
       : { x: this.width / 2, y: this.height * 0.16 };
-    const duration = this.reducedMotion ? 550 : TRIGGER_FX_MS;
+    const duration = action
+      ? this.reducedMotion
+        ? 260
+        : 480
+      : this.reducedMotion
+        ? 550
+        : TRIGGER_FX_MS;
     const stackLift = stackIndex * layout.slot * 0.86;
     const bubbleY = Math.max(layout.slot * 1.1, anchorCenter.y - layout.slot * 0.36);
 
     for (const effect of event.effects) {
       const color = getTriggerEffectColor(effect.kind);
       const palette = getTriggerEffectPalette(effect.kind);
-      if (anchorPos) {
+      const isDamageEffect = effect.kind === 'damage';
+      if (anchorPos && !action && !isDamageEffect) {
         this.spawnParticles(anchorCenter, layout.slot, 6, palette, at);
       }
-      if (effect.cells && effect.cells.length > 1) {
+      if (!isDamageEffect && effect.cells && effect.cells.length > 1) {
         this.triggerTrails.push({
           cells: effect.cells.map((cell) => ({ ...cell })),
           start: at,
@@ -1423,14 +1799,18 @@ export class BoardRenderer {
         const targetPos = target.pos ?? null;
         if (targetPos) {
           const center = cellCenter(targetPos, layout);
-          this.spawnParticles(center, layout.slot, 7, palette, at);
-          this.triggerHighlights.push({
-            pos: { ...targetPos },
-            start: at,
-            duration,
-            color,
-          });
-          if (label && effect.kind !== 'heal') {
+          if (!action && !isDamageEffect) {
+            this.spawnParticles(center, layout.slot, 7, palette, at);
+          }
+          if (!isDamageEffect) {
+            this.triggerHighlights.push({
+              pos: { ...targetPos },
+              start: at,
+              duration,
+              color,
+            });
+          }
+          if (label && !action && !isDamageEffect && effect.kind !== 'heal') {
             this.pushFloater(
               targetPos,
               label,
@@ -1441,7 +1821,7 @@ export class BoardRenderer {
               layout,
             );
           }
-        } else if (label) {
+        } else if (label && !action && !isDamageEffect) {
           this.floaters.push({
             text: label,
             x: anchorCenter.x,
@@ -1455,13 +1835,15 @@ export class BoardRenderer {
       }
     }
 
-    this.tacticFxOverlay?.show(
-      event,
-      anchorCenter.x + this.overlayShakeX,
-      bubbleY + this.overlayShakeY,
-      layout.slot,
-      primaryColor,
-    );
+    if (!action) {
+      this.tacticFxOverlay?.show(
+        event,
+        anchorCenter.x + this.overlayShakeX,
+        bubbleY + this.overlayShakeY,
+        layout.slot,
+        primaryColor,
+      );
+    }
   }
 
   private combatantEndAt(kind: 'die' | 'enemy', beat: ActiveEnemyBattleBeat): number {
@@ -1527,12 +1909,14 @@ export class BoardRenderer {
         continue;
       }
       const scale = visual.scale * (visual.enemy.elite ? 1.08 : 1);
+      const bump = this.enemyBumpOffset(visual.enemy.id, layout, now);
+      const pain = this.enemyPainVisual(visual.enemy.id, layout, now);
       ctx.save();
       ctx.globalAlpha = visual.alpha;
       this.drawEnemyBody(
         ctx,
-        visual.center.x,
-        visual.center.y,
+        visual.center.x + bump.x,
+        visual.center.y + bump.y,
         visual.enemy.kind,
         visual.enemy.attack,
         visual.hp,
@@ -1543,12 +1927,68 @@ export class BoardRenderer {
         NEUTRAL_GAZE,
         false,
         false,
+        pain,
       );
       if (visual.enemy.elite) {
         this.drawEliteCrown(
           ctx,
-          visual.center.x,
-          visual.center.y - tokenLayout.slot * 0.34,
+          visual.center.x + bump.x,
+          visual.center.y + bump.y - tokenLayout.slot * 0.34,
+          tokenLayout.slot,
+        );
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawStagedRemovedEnemies(
+    ctx: CanvasRenderingContext2D,
+    layout: Layout,
+    tokenLayout: Layout,
+    now: number,
+  ): void {
+    if (this.stagedRemovedEnemies.length === 0) {
+      return;
+    }
+    this.stagedRemovedEnemies = this.stagedRemovedEnemies.filter(
+      (candidate) => now < candidate.deathAt + COMBAT_ENEMY_DEATH_MS,
+    );
+    for (const staged of this.stagedRemovedEnemies) {
+      const center = cellCenter(staged.enemy.pos, layout);
+      const bump = this.enemyBumpOffset(staged.enemy.id, layout, now);
+      const hp = this.displayEnemyHp(staged.enemy.id, 0, now);
+      let alpha = 1;
+      let scale = 1;
+      if (now >= staged.deathAt) {
+        const progress = clamp01((now - staged.deathAt) / COMBAT_ENEMY_DEATH_MS);
+        const fade = easeOutCubic(progress);
+        alpha = 1 - fade;
+        scale = 1 - 0.18 * fade;
+      }
+      const pain = this.enemyPainVisual(staged.enemy.id, layout, now);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      this.drawEnemyBody(
+        ctx,
+        center.x + bump.x,
+        center.y + bump.y,
+        staged.enemy.kind,
+        staged.enemy.attack,
+        hp,
+        staged.enemy.maxHp,
+        tokenLayout,
+        scale,
+        IDLE_NEUTRAL,
+        NEUTRAL_GAZE,
+        false,
+        false,
+        pain,
+      );
+      if (staged.enemy.elite) {
+        this.drawEliteCrown(
+          ctx,
+          center.x + bump.x,
+          center.y + bump.y - tokenLayout.slot * 0.34,
           tokenLayout.slot,
         );
       }
@@ -1953,6 +2393,8 @@ export class BoardRenderer {
         : intents;
 
     this.drawCells(ctx, activeState, layout, now);
+    this.drawCornerStrideCues(ctx, activeState, layout, now);
+    this.drawAreaWaves(ctx, layout, now);
     this.drawDebugPlacementPreview(ctx, activeState, layout, now);
     this.drawBombDanger(ctx, activeState, layout, now);
     this.drawHazards(ctx, activeState, layout, now);
@@ -1972,6 +2414,7 @@ export class BoardRenderer {
       now,
       tokenLayout,
     );
+    this.drawStagedRemovedEnemies(ctx, layout, tokenLayout, now);
     this.drawEnemyBattleBeats(ctx, layout, tokenLayout, now);
     this.drawDangerTargets(ctx, activeState, layout, visibleIntents, now);
     this.drawProjectiles(ctx, activeState, layout, now);
@@ -1988,6 +2431,51 @@ export class BoardRenderer {
     ctx.restore();
   }
 
+  private drawAreaWaves(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
+    if (this.areaWaves.length === 0) {
+      return;
+    }
+    this.areaWaves = this.areaWaves.filter(
+      (wave) =>
+        now <
+        wave.start + wave.maxDistance * AREA_DAMAGE_STEP_MS + AREA_WAVE_FADE_MS,
+    );
+    for (const wave of this.areaWaves) {
+      if (now < wave.start) {
+        continue;
+      }
+      for (const cell of wave.cells) {
+        const distance =
+          Math.abs(cell.c - wave.origin.c) + Math.abs(cell.r - wave.origin.r);
+        const arrival = wave.start + distance * AREA_DAMAGE_STEP_MS;
+        const age = now - arrival;
+        if (age < 0 || age > AREA_WAVE_FADE_MS) {
+          continue;
+        }
+        const fade = 1 - easeOutCubic(clamp01(age / AREA_WAVE_FADE_MS));
+        const center = cellCenter(cell, layout);
+        const size = layout.slot * (distance === 0 ? 0.7 : 0.78);
+        ctx.save();
+        roundedRectPath(
+          ctx,
+          center.x - size / 2,
+          center.y - size / 2,
+          size,
+          size,
+          layout.slot * 0.18,
+        );
+        ctx.globalAlpha = 0.2 * fade;
+        ctx.fillStyle = COLORS.sunny;
+        ctx.fill();
+        ctx.globalAlpha = 0.8 * fade;
+        ctx.strokeStyle = wave.color;
+        ctx.lineWidth = Math.max(2, layout.slot * 0.055);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
   private drawTriggerTrails(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
     this.triggerTrails = this.triggerTrails.filter(
       (trail) => now < trail.start + trail.duration,
@@ -1997,7 +2485,7 @@ export class BoardRenderer {
         continue;
       }
       const progress = clamp01((now - trail.start) / trail.duration);
-      const alpha = (1 - progress) * 0.8;
+      const alpha = easeOutCubic(1 - progress) * 0.8;
       ctx.save();
       ctx.strokeStyle = trail.color;
       ctx.fillStyle = trail.color;
@@ -2050,8 +2538,7 @@ export class BoardRenderer {
         continue;
       }
       const progress = clamp01((now - highlight.start) / highlight.duration);
-      const fade = 1 - progress;
-      const pulse = 0.75 + 0.25 * Math.sin(now / 95);
+      const frame = triggerHighlightFrame(progress, Math.sin(now / 95));
       const center = cellCenter(highlight.pos, layout);
       const size = layout.slot * 0.86;
       ctx.save();
@@ -2065,15 +2552,15 @@ export class BoardRenderer {
         size,
         layout.slot * 0.2,
       );
-      ctx.globalAlpha = 0.12 + 0.14 * fade;
+      ctx.globalAlpha = frame.tileFillAlpha;
       ctx.fill();
-      ctx.globalAlpha = Math.min(1, 0.85 * fade + 0.15) * (0.7 + 0.3 * pulse);
+      ctx.globalAlpha = frame.tileStrokeAlpha;
       ctx.lineWidth = Math.max(2, layout.slot * 0.055);
       ctx.stroke();
-      ctx.globalAlpha = fade * 0.85;
+      ctx.globalAlpha = frame.ringAlpha;
       ctx.lineWidth = Math.max(1.5, layout.slot * 0.045);
       ctx.beginPath();
-      ctx.arc(center.x, center.y, layout.slot * (0.3 + 0.42 * easeOutCubic(progress)), 0, Math.PI * 2);
+      ctx.arc(center.x, center.y, layout.slot * frame.ringRadiusFactor, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -2343,6 +2830,56 @@ export class BoardRenderer {
           findTerrainAt(state.terrain, pos)?.kind ?? null,
         );
       }
+    }
+  }
+
+  private drawCornerStrideCues(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    if (this.expandedFrom && this.expansionZoomRaw(now) < 1) {
+      return;
+    }
+    const cells = getCornerStrideCueCells(state);
+    if (cells.length === 0) {
+      return;
+    }
+    const pulse = this.reducedMotion ? 1 : 0.82 + 0.18 * Math.sin(now / 260);
+    for (const pos of cells) {
+      const box = tileBox(pos, layout);
+      const inset = Math.max(2.5, box.size * 0.075);
+      const radius = Math.max(5, box.size * 0.19);
+      const chevron = box.size * 0.11;
+      const cx = box.x + box.size - box.size * 0.24;
+      const cy = box.y + box.size * 0.24;
+      ctx.save();
+      ctx.strokeStyle = COLORS.stride;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.globalAlpha = 0.42 + 0.28 * pulse;
+      ctx.lineWidth = Math.max(1.5, box.size * 0.045);
+      roundedRectPath(
+        ctx,
+        box.x + inset,
+        box.y + inset,
+        box.size - inset * 2,
+        box.size - inset * 2,
+        radius,
+      );
+      ctx.stroke();
+      ctx.globalAlpha = 0.72 + 0.18 * pulse;
+      ctx.lineWidth = Math.max(1.6, box.size * 0.05);
+      ctx.beginPath();
+      ctx.moveTo(cx - chevron * 1.45, cy - chevron);
+      ctx.lineTo(cx - chevron * 0.45, cy);
+      ctx.lineTo(cx - chevron * 1.45, cy + chevron);
+      ctx.moveTo(cx - chevron * 0.25, cy - chevron);
+      ctx.lineTo(cx + chevron * 0.75, cy);
+      ctx.lineTo(cx - chevron * 0.25, cy + chevron);
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -3222,8 +3759,10 @@ export class BoardRenderer {
         center = cellCenter(enemy.pos, layout);
       }
       const bump = this.bumpOffset('enemy', enemy.id, layout, now);
-      center.x += bump.x;
-      center.y += bump.y;
+      const hitBump = this.enemyBumpOffset(enemy.id, layout, now);
+      center.x += bump.x + hitBump.x;
+      center.y += bump.y + hitBump.y;
+      const displayHp = this.displayEnemyHp(enemy.id, enemy.hp, now);
       let scale = 1;
       if (isNew) {
         if (gridChanged) {
@@ -3236,7 +3775,7 @@ export class BoardRenderer {
         } else {
           scale = popScale(now, this.animStart, 280, this.reducedMotion);
         }
-      } else if (this.prevValues.get(`enemy-${enemy.id}`) !== enemy.attack * 10000 + enemy.hp) {
+      } else if (this.prevValues.get(`enemy-${enemy.id}`) !== enemy.attack * 10000 + displayHp) {
         scale = pulseScale(now, this.animStart, 240, 0.12, this.reducedMotion);
       }
 
@@ -3269,13 +3808,14 @@ export class BoardRenderer {
       const gaze = intentGazeDirection(enemy.pos, gazeTarget);
       const attacking = isAttackIntent(state, intent, target);
       const stunned = isEnemyStunned(enemy);
+      const pain = this.enemyPainVisual(enemy.id, layout, now);
       this.drawEnemyBody(
         ctx,
         center.x,
         center.y,
         enemy.kind,
         enemy.attack,
-        enemy.hp,
+        displayHp,
         enemy.maxHp,
         tokenLayout,
         scale,
@@ -3283,6 +3823,7 @@ export class BoardRenderer {
         gaze,
         attacking,
         stunned,
+        pain,
       );
       if (enemy.elite) {
         this.drawEliteCrown(ctx, center.x, center.y - tokenLayout.slot * 0.34, tokenLayout.slot);
@@ -3335,6 +3876,7 @@ export class BoardRenderer {
     gaze: GazeDirection,
     attacking: boolean,
     stunned: boolean,
+    pain: EnemyPainVisual = NEUTRAL_PAIN,
   ): void {
     const look = ENEMY_LOOKS[kind];
     const tile = layout.slot - layout.gap;
@@ -3353,8 +3895,8 @@ export class BoardRenderer {
                   ? 0.76
                   : 0.78;
     const baseSize = tile * sizeFactor * scale;
-    const bodyCx = cx;
-    const bodyCy = cy - tile * 0.035;
+    const bodyCx = cx + pain.shakeX;
+    const bodyCy = cy - tile * 0.035 + pain.shakeY;
     const stroke = Math.max(2, layout.slot * 0.048);
     const bodyBottom =
       bodyCy + baseSize * (kind === 'runner' ? 0.46 : kind === 'brute' ? 0.43 : 0.42);
@@ -3614,6 +4156,16 @@ export class BoardRenderer {
     }
     ctx.restore();
 
+    if (pain.flash > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.72, pain.flash * 0.72);
+      ctx.fillStyle = COLORS.white;
+      ctx.beginPath();
+      ctx.ellipse(bodyCx, bodyCy, baseSize * 0.46, baseSize * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     const eyeR = Math.max(1.5, baseSize * 0.1);
     const pupilR = Math.max(0.9, baseSize * 0.045);
     const anchorY = bodyBottom - liftPx;
@@ -3629,56 +4181,76 @@ export class BoardRenderer {
     const rightPupilX = rightEyeX + pupilOffsetX;
     const pupilY = eyeY + pupilOffsetY;
 
-    ctx.fillStyle = COLORS.white;
-    ctx.beginPath();
-    ctx.arc(leftEyeX, eyeY, eyeR, 0, Math.PI * 2);
-    ctx.arc(rightEyeX, eyeY, eyeR, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (stunned) {
+    if (pain.painBlink && !stunned) {
+      ctx.save();
       ctx.strokeStyle = COLORS.ink;
-      ctx.lineWidth = Math.max(1.2, baseSize * 0.045);
+      ctx.lineWidth = Math.max(1.8, baseSize * 0.07);
       ctx.lineCap = 'round';
-      for (const eyeX of [leftEyeX, rightEyeX]) {
-        ctx.beginPath();
-        const steps = 24;
-        for (let step = 0; step <= steps; step += 1) {
-          const t = step / steps;
-          const angle = t * Math.PI * 2 * 1.75;
-          const radius = eyeR * (0.12 + 0.82 * t);
-          const x = eyeX + Math.cos(angle) * radius;
-          const y = eyeY + Math.sin(angle) * radius;
-          if (step === 0) {
-            ctx.moveTo(x, y);
-          } else {
-            ctx.lineTo(x, y);
+      ctx.beginPath();
+      const inwardY = eyeR * 0.65;
+      const outwardY = eyeR * 0.65;
+      const innerX = eyeR * 0.45;
+      const outerX = eyeR * 0.85;
+      ctx.moveTo(leftEyeX - outerX, eyeY - outwardY);
+      ctx.lineTo(leftEyeX + innerX, eyeY);
+      ctx.lineTo(leftEyeX - outerX, eyeY + inwardY);
+      ctx.moveTo(rightEyeX + outerX, eyeY - outwardY);
+      ctx.lineTo(rightEyeX - innerX, eyeY);
+      ctx.lineTo(rightEyeX + outerX, eyeY + inwardY);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = COLORS.white;
+      ctx.beginPath();
+      ctx.arc(leftEyeX, eyeY, eyeR, 0, Math.PI * 2);
+      ctx.arc(rightEyeX, eyeY, eyeR, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (stunned) {
+        ctx.strokeStyle = COLORS.ink;
+        ctx.lineWidth = Math.max(1.2, baseSize * 0.045);
+        ctx.lineCap = 'round';
+        for (const eyeX of [leftEyeX, rightEyeX]) {
+          ctx.beginPath();
+          const steps = 24;
+          for (let step = 0; step <= steps; step += 1) {
+            const t = step / steps;
+            const angle = t * Math.PI * 2 * 1.75;
+            const radius = eyeR * (0.12 + 0.82 * t);
+            const x = eyeX + Math.cos(angle) * radius;
+            const y = eyeY + Math.sin(angle) * radius;
+            if (step === 0) {
+              ctx.moveTo(x, y);
+            } else {
+              ctx.lineTo(x, y);
+            }
           }
+          ctx.stroke();
+        }
+      } else {
+        ctx.fillStyle = COLORS.ink;
+        ctx.beginPath();
+        ctx.arc(leftPupilX, pupilY, pupilR, 0, Math.PI * 2);
+        ctx.arc(rightPupilX, pupilY, pupilR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = COLORS.ink;
+        ctx.lineWidth = Math.max(1.8, baseSize * 0.072);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        if (attacking) {
+          ctx.moveTo(leftEyeX - eyeR * 1.0, eyeY - eyeR * 1.85);
+          ctx.lineTo(leftEyeX + eyeR * 0.9, eyeY - eyeR * 0.8);
+          ctx.moveTo(rightEyeX + eyeR * 1.0, eyeY - eyeR * 1.85);
+          ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.8);
+        } else {
+          ctx.moveTo(leftEyeX - eyeR * 0.95, eyeY - eyeR * 1.5);
+          ctx.lineTo(leftEyeX + eyeR * 0.85, eyeY - eyeR * 1.15);
+          ctx.moveTo(rightEyeX + eyeR * 0.95, eyeY - eyeR * 1.5);
+          ctx.lineTo(rightEyeX - eyeR * 0.85, eyeY - eyeR * 1.15);
         }
         ctx.stroke();
       }
-    } else {
-      ctx.fillStyle = COLORS.ink;
-      ctx.beginPath();
-      ctx.arc(leftPupilX, pupilY, pupilR, 0, Math.PI * 2);
-      ctx.arc(rightPupilX, pupilY, pupilR, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = COLORS.ink;
-      ctx.lineWidth = Math.max(1.8, baseSize * 0.072);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      if (attacking) {
-        ctx.moveTo(leftEyeX - eyeR * 1.0, eyeY - eyeR * 1.85);
-        ctx.lineTo(leftEyeX + eyeR * 0.9, eyeY - eyeR * 0.8);
-        ctx.moveTo(rightEyeX + eyeR * 1.0, eyeY - eyeR * 1.85);
-        ctx.lineTo(rightEyeX - eyeR * 0.9, eyeY - eyeR * 0.8);
-      } else {
-        ctx.moveTo(leftEyeX - eyeR * 0.95, eyeY - eyeR * 1.5);
-        ctx.lineTo(leftEyeX + eyeR * 0.85, eyeY - eyeR * 1.15);
-        ctx.moveTo(rightEyeX + eyeR * 0.95, eyeY - eyeR * 1.5);
-        ctx.lineTo(rightEyeX - eyeR * 0.85, eyeY - eyeR * 1.15);
-      }
-      ctx.stroke();
     }
 
     const attackText = String(attack);

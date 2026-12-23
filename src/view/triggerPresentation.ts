@@ -25,7 +25,7 @@ export function getTacticTriggerEntries(
   const entries: Array<{ eventIndex: number; event: TacticTriggeredEvent }> = [];
   for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
     const event = events[eventIndex];
-    if (event && isTacticTriggerEvent(event) && !event.quiet) {
+    if (event && isTacticTriggerEvent(event) && !event.quiet && event.presentation !== 'action') {
       entries.push({ eventIndex, event });
     }
   }

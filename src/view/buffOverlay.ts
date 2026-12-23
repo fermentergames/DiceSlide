@@ -1,4 +1,9 @@
-import { getNextTurnPower } from '../game/tactics';
+import {
+  getFormationArmorCharge,
+  getFormationPowerCharge,
+  getNextTurnPower,
+  getTimedResist,
+} from '../game/tactics';
 import type { PlayerDie } from '../game/types';
 import { createBuffIcon, type BuffIconKey } from './buffIcons';
 
@@ -13,10 +18,11 @@ export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBa
   if (persistentPower > 0) {
     badges.push({ key: 'powerPersistent', label: `+${persistentPower}` });
   }
-  if (buffs.powerNext > 0) {
-    badges.push({ key: 'powerNext', label: `+${buffs.powerNext}` });
-  }
   const nextTurn = getNextTurnPower(die);
+  const formationPower = getFormationPowerCharge(die);
+  if (buffs.powerNext + formationPower > 0) {
+    badges.push({ key: 'powerNext', label: `+${buffs.powerNext + formationPower}` });
+  }
   if (nextTurn > 0) {
     badges.push({ key: 'powerNextTurn', label: `+${nextTurn}` });
   }
@@ -29,8 +35,16 @@ export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBa
   if (buffs.blockNext > 0) {
     badges.push({ key: 'block', label: String(buffs.blockNext) });
   }
-  if (buffs.wardNext > 0) {
-    badges.push({ key: 'ward', label: `×${buffs.wardNext}` });
+  const armor = buffs.armor + getFormationArmorCharge(die);
+  if (armor > 0) {
+    badges.push({ key: 'armor', label: String(armor) });
+  }
+  if (buffs.deflectCharges > 0) {
+    badges.push({ key: 'deflect', label: `×${buffs.deflectCharges}` });
+  }
+  const timedResist = getTimedResist(die);
+  if (timedResist > 0) {
+    badges.push({ key: 'resist', label: String(timedResist) });
   }
   if (buffs.staggerNext > 0) {
     badges.push({ key: 'stagger', label: `+${buffs.staggerNext}` });

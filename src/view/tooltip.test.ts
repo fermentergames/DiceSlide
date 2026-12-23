@@ -28,59 +28,80 @@ describe('tooltip content', () => {
     };
     const tip = buildEnemyTooltip(toxic);
     expect(tip.title).toBe('Toxic');
-    expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['⚔2', '♥1/3', '⏱2']);
+    expect(tip.titleIcon).toBe('enemy');
+    expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual([
+      'attack2',
+      'hp1/3',
+      'speed2',
+    ]);
     expect(tip.note?.text).toBe('Poison cloud on death');
     expect(tip.chips).toEqual([]);
   });
 
-  it('summarizes the Core with its HP and a plea to protect it', () => {
-    const tip = buildCoreTooltip({ pos: { c: 1, r: 4 }, hp: 7, maxHp: 10, wardNext: 0 });
+  it('summarizes the Core with its HP, Deflect charges, and a plea to protect it', () => {
+    const tip = buildCoreTooltip({ pos: { c: 1, r: 4 }, hp: 7, maxHp: 10, deflectCharges: 0 });
     expect(tip.title).toBe('Core');
-    expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['♥7/10']);
+    expect(tip.titleIcon).toBe('core');
+    expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['hp7/10']);
     expect(tip.note?.text).toBe('Protect me!');
     expect(tip.chips).toEqual([]);
+
+    const defended = buildCoreTooltip({
+      pos: { c: 1, r: 4 },
+      hp: 7,
+      maxHp: 10,
+      deflectCharges: 2,
+    });
+    expect(defended.chipsTitle).toBe('Defenses');
+    expect(defended.chips).toEqual([{ icon: 'deflect', text: 'Deflect ×2' }]);
   });
 
   it('lists cumulative fixed unlocks in puzzles and the lab', () => {
     const legacyState = { ...createInitialState(1), mode: 'puzzle' as const, puzzleId: 'legacy' };
     const level1 = buildDieTooltip(legacyState, makeDie(1, 1, 1));
-    expect(level1.chips).toEqual(['🔒 None']);
+    expect(level1.chips).toEqual([{ text: 'None' }]);
 
     const level4 = buildDieTooltip(legacyState, makeDie(2, 4, 2));
     expect(level4.badge).toBe('Lv 4');
-    expect(level4.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['⚔4', '♥2/4']);
-    expect(level4.chips).toEqual(['⤴ Jump', '↗ Diag', '➤ Pierce 3']);
+    expect(level4.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['attack4', 'hp2/4']);
+    expect(level4.chips).toEqual([
+      { icon: 'jump', text: 'Jump' },
+      { icon: 'diagonal', text: 'Diag' },
+      { icon: 'pierce', text: 'Pierce 3' },
+    ]);
 
     const level8 = buildDieTooltip(legacyState, makeDie(3, 8, 8));
     expect(level8.chips).toEqual([
-      '⤴ Jump',
-      '↗ Diag',
-      '➤ Pierce 3',
-      '🛡 Armor 1',
-      '⇥ Stride 2',
+      { icon: 'jump', text: 'Jump' },
+      { icon: 'diagonal', text: 'Diag' },
+      { icon: 'pierce', text: 'Pierce 3' },
+      { icon: 'resist', text: 'Resist 1' },
+      { icon: 'stride', text: 'Stride 2' },
     ]);
   });
 
   it('lists the Classic unlock ladder with its shifted thresholds', () => {
     const classicState = createClassicState(1);
-    expect(buildDieTooltip(classicState, makeDie(1, 1, 1)).chips).toEqual(['⤴ Leapfrog']);
+    expect(buildDieTooltip(classicState, makeDie(1, 1, 1)).chips).toEqual([
+      { icon: 'jump', text: 'Leapfrog' },
+    ]);
     expect(buildDieTooltip(classicState, makeDie(2, 3, 3)).chips).toEqual([
-      '⤴ Leapfrog',
-      '↗ Diag',
+      { icon: 'jump', text: 'Leapfrog' },
+      { icon: 'diagonal', text: 'Diag' },
     ]);
     expect(buildDieTooltip(classicState, makeDie(3, 4, 4)).chips).toEqual([
-      '⤴ Leapfrog',
-      '↗ Diag',
-      '⇥ Stride 2',
+      { icon: 'jump', text: 'Leapfrog' },
+      { icon: 'diagonal', text: 'Diag' },
+      { icon: 'stride', text: 'Stride 2' },
     ]);
     const max = buildDieTooltip(classicState, makeDie(4, 6, 6));
-    expect(max.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['⚔6', '♥6/6']);
+    expect(max.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['attack6', 'hp6/6']);
     expect(max.chips).toEqual([
-      '⤴ Leapfrog',
-      '↗ Diag',
-      '⇥ Stride 2',
-      '🛡 Armor 1',
-      '➤ Pierce 3',
+      { icon: 'jump', text: 'Leapfrog' },
+      { icon: 'diagonal', text: 'Diag' },
+      { icon: 'stride', text: 'Stride 2' },
+      { icon: 'resist', text: 'Resist 1' },
+      { icon: 'pierce', text: 'Pierce 3' },
     ]);
   });
 
@@ -89,7 +110,7 @@ describe('tooltip content', () => {
     state.catalysts = ['heavyPips', 'reinforcedPips'];
     const tip = buildDieTooltip(state, makeDie(2, 4, 4));
     expect(tip.chipsTitle).toBe('✦ Power & buffs');
-    expect(tip.chips).toEqual(['⚔ Base power +2']);
+    expect(tip.chips).toEqual([{ icon: 'powerPersistent', text: 'Base power +2' }]);
     expect(tip.stats[0]?.text).toBe('3');
   });
 
@@ -98,7 +119,11 @@ describe('tooltip content', () => {
     state.tempCatalysts = ['warpath', 'ironhide', 'sanguineRite'];
     const tip = buildDieTooltip(state, makeDie(2, 2, 2));
     expect(tip.chipsTitle).toBe('✦ Power & buffs');
-    expect(tip.chips).toEqual(['⚔ Base power +2', '🛡 Wave guard -1', '🩸 Wave leech 2']);
+    expect(tip.chips).toEqual([
+      { icon: 'powerPersistent', text: 'Base power +2' },
+      { icon: 'resist', text: 'Resist 1 (wave)' },
+      { icon: 'leech', text: 'Wave leech 2' },
+    ]);
     expect(tip.stats[0]?.text).toBe('3');
   });
 
@@ -106,7 +131,7 @@ describe('tooltip content', () => {
     const bare = createInitialState(1);
     const unbuffed = buildDieTooltip(bare, makeDie(1, 8, 8));
     expect(unbuffed.chipsTitle).toBe('✦ Temporary buffs');
-    expect(unbuffed.chips).toEqual(['— None']);
+    expect(unbuffed.chips).toEqual([{ text: '— None' }]);
 
     const buffed = makeDie(2, 4, 2, {
       powerNext: 3,
@@ -114,7 +139,9 @@ describe('tooltip content', () => {
       rampageStreak: 2,
       backstabNext: 3,
       blockNext: 2,
-      wardNext: 1,
+      armor: 3,
+      deflectCharges: 1,
+      timedResist: [{ amount: 1, expiresOnTurn: 2 }],
       staggerNext: 1,
       leechNext: 2,
       strideCharges: 1,
@@ -123,23 +150,38 @@ describe('tooltip content', () => {
     });
     const tip = buildDieTooltip(bare, buffed);
     expect(tip.chips).toEqual([
-      '⚔ Next attack +3',
-      '💥 Rampage +2',
-      '⏳ Next-turn attack +2',
-      '🗡 Backstab +3',
-      '🛡 Block 2',
-      '✨ Ward ×1',
-      '💫 Stagger +1',
-      '🩸 Leech 2',
-      `👟 Stride ${TACTIC_TUNING.tempStrideDistance} ×1`,
-      '↗ Diagonal ×1',
-      '➤ Pierce ×1',
+      { icon: 'resist', text: 'Resist 1 (2 turns)' },
+      { icon: 'powerNext', text: 'Next attack +3' },
+      { icon: 'rampage', text: 'Rampage +2' },
+      { icon: 'powerNextTurn', text: 'Next-turn attack +2' },
+      { icon: 'backstab', text: 'Backstab +3' },
+      { icon: 'block', text: 'Block 2 (next hit)' },
+      { icon: 'armor', text: 'Armor 3' },
+      { icon: 'deflect', text: 'Deflect ×1' },
+      { icon: 'stagger', text: 'Stagger +1' },
+      { icon: 'leech', text: 'Leech 2' },
+      { icon: 'stride', text: `Stride ${TACTIC_TUNING.tempStrideDistance} ×1` },
+      { icon: 'diagonal', text: 'Diagonal ×1' },
+      { icon: 'pierce', text: 'Pierce ×1' },
     ]);
 
     const low = makeDie(3, 2, 2, { diagonalCharges: 1, pierceCharges: 1 });
     expect(buildDieTooltip(bare, low).chips).toEqual([
-      '↗ Diagonal ×1',
-      `➤ Pierce ×1 (needs Lv${TACTIC_TUNING.pierceMinLevel})`,
+      { icon: 'diagonal', text: 'Diagonal ×1' },
+      { icon: 'pierce', text: `Pierce ×1 (needs Lv${TACTIC_TUNING.pierceMinLevel})` },
     ]);
+  });
+
+  it('lists conditional formation power and Armor charges in die tooltips', () => {
+    const bare = createInitialState(1);
+    const tip = buildDieTooltip(
+      bare,
+      makeDie(1, 4, 4, {
+        battleSquarePower: 2,
+        cornerBastionArmor: 2,
+      }),
+    );
+    expect(tip.chips).toContainEqual({ icon: 'powerNext', text: 'Formation power +2' });
+    expect(tip.chips).toContainEqual({ icon: 'armor', text: 'Formation Armor 2' });
   });
 });

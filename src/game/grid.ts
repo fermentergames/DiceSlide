@@ -254,6 +254,12 @@ export function expandArena(state: GameState, newGrid: GridSize): { dc: number; 
   for (const hazard of state.hazards) {
     hazard.pos = addPos(hazard.pos, { c: dc, r: dr });
   }
+  for (const carePackage of state.carePackages) {
+    carePackage.pos = addPos(carePackage.pos, { c: dc, r: dr });
+  }
+  if (state.pendingCarePackage) {
+    state.pendingCarePackage.pos = addPos(state.pendingCarePackage.pos, { c: dc, r: dr });
+  }
   for (const tile of state.terrain) {
     tile.pos = addPos(tile.pos, { c: dc, r: dr });
   }

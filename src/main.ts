@@ -11,11 +11,12 @@ import { createPuzzleState, getPuzzleById, getPuzzleCatalog } from './game/puzzl
 import {
   actionEndsTurn,
   canDebugPlaceDie,
+  chooseTacticStages,
   createClassicState,
   createInitialState,
   createLabState,
   dispatchPlayerAction,
-  resolveEnemyPhase,
+  resolveEnemyPhaseStages,
 } from './game/rules';
 import { isValidPlacementCell } from './game/supply';
 import { getTacticDef, type CommandId, type TacticId } from './game/tactics';
@@ -31,6 +32,7 @@ import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
 import { RackUi } from './view/rackUi';
 import { Tooltip, buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
+import { TRIGGER_FX_MS } from './view/triggerPresentation';
 
 function getEl<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -139,6 +141,69 @@ function animationLockMs(events: GameEvent[]): number {
 
 /** Pause after the player action finishes animating so the enemy response reads as a separate beat. */
 const PLAYER_SETTLE_MS = 180;
+/** Breathing room between staged wave-transition beats. */
+const TRANSITION_BEAT_GAP_MS = 180;
+
+function triggerFxDurationMs(events: readonly GameEvent[]): number {
+  const reducedMotion = prefersReducedMotion();
+  const fxDuration = reducedMotion ? 550 : TRIGGER_FX_MS;
+  let end = 0;
+  for (const timing of getTacticTriggerTimings(events)) {
+    end = Math.max(end, (reducedMotion ? 0 : timing.startMs) + fxDuration);
+  }
+  return end;
+}
+
+function stagedBeatHoldMs(events: readonly GameEvent[]): number {
+  return Math.max(animationLockMs([...events]), triggerFxDurationMs(events));
+}
+
+function playStagedResults(
+  stages: readonly ReducerResult[],
+  token: number,
+  onComplete: () => void,
+): void {
+  let index = 0;
+  const playStage = (): void => {
+    if (token !== busyToken) {
+      return;
+    }
+    const stage = stages[index];
+    if (!stage) {
+      onComplete();
+      return;
+    }
+    const prev = state;
+    state = stage.state;
+    const now = performance.now();
+    renderer.sync(prev, state, stage.events, now);
+    handleEvents(stage.events);
+    updateUi(true);
+    index += 1;
+    const hasNext = index < stages.length;
+    const delay = stagedBeatHoldMs(stage.events) + (hasNext ? TRANSITION_BEAT_GAP_MS : 0);
+    if (hasNext) {
+      if (delay <= 0) {
+        playStage();
+      } else {
+        scheduleAfter(delay, playStage);
+      }
+      return;
+    }
+    if (delay <= 0) {
+      if (token === busyToken) {
+        onComplete();
+      }
+      return;
+    }
+    scheduleAfter(delay, () => {
+      if (token === busyToken) {
+        onComplete();
+      }
+    });
+  };
+  playStage();
+}
 
 const canvas = getEl<HTMLCanvasElement>('board');
 const renderer = new BoardRenderer(canvas);
@@ -574,15 +639,22 @@ function handleChooseTactic(tacticId: TacticId): void {
   if (busy || state.phase !== 'reward') {
     return;
   }
-  const prev = state;
-  const result = dispatchPlayerAction(state, { type: 'chooseTactic', tacticId });
-  if (!result.changed) {
+  const stages = chooseTacticStages(state, tacticId);
+  if (stages.length === 0) {
     return;
   }
   hud.hideModal();
   sfx.unlock();
   sfx.play('ui');
-  applyResult(prev, result);
+  busyToken += 1;
+  const token = busyToken;
+  if (busyTimer !== null) {
+    clearTimeout(busyTimer);
+    busyTimer = null;
+  }
+  busy = true;
+  updateUi(true);
+  playStagedResults(stages, token, () => finishBusy(token));
 }
 
 function applyResult(prev: GameState, result: ReducerResult, skipLock = false): void {
@@ -612,18 +684,28 @@ function runEnemyStage(token: number): void {
   if (token !== busyToken) {
     return;
   }
-  const prevStage = state;
-  const enemyResult = resolveEnemyPhase(state);
-  state = enemyResult.state;
-  renderer.sync(prevStage, state, enemyResult.events, performance.now());
-  handleEvents(enemyResult.events);
-  updateUi(true);
-  const enemyLockMs = animationLockMs(enemyResult.events);
-  if (enemyLockMs <= 0) {
+  const stages = resolveEnemyPhaseStages(state);
+  if (stages.length === 0) {
     finishBusy(token);
-  } else {
-    busyTimer = setTimeout(() => finishBusy(token), enemyLockMs);
+    return;
   }
+  if (stages.length === 1) {
+    const enemyResult = stages[0]!;
+    const prevStage = state;
+    state = enemyResult.state;
+    renderer.sync(prevStage, state, enemyResult.events, performance.now());
+    handleEvents(enemyResult.events);
+    updateUi(true);
+    const enemyLockMs = animationLockMs(enemyResult.events);
+    if (enemyLockMs <= 0) {
+      finishBusy(token);
+    } else {
+      busyTimer = setTimeout(() => finishBusy(token), enemyLockMs);
+    }
+    return;
+  }
+  busyTimer = null;
+  playStagedResults(stages, token, () => finishBusy(token));
 }
 
 function showCarePackageChoice(token: number): void {

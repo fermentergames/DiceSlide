@@ -49,7 +49,7 @@ describe('trigger metadata', () => {
 
   it('formats target labels and effect colors', () => {
     expect(formatTriggerTargetLabel({ kind: 'block', targets: [] }, { kind: 'die', amount: 2 })).toBe(
-      'Block 2',
+      'Block 2 (next hit)',
     );
     expect(
       formatTriggerTargetLabel({ kind: 'extraAction', targets: [] }, { kind: 'action', amount: 1 }),
@@ -64,8 +64,17 @@ describe('trigger metadata', () => {
       ),
     ).toBe('Stride 3');
     expect(
-      formatTriggerTargetLabel({ kind: 'armor', targets: [] }, { kind: 'die', amount: 1 }),
-    ).toBe('-1 dmg');
+      formatTriggerTargetLabel({ kind: 'armor', targets: [] }, { kind: 'die', amount: 4 }),
+    ).toBe('Armor 4');
+    expect(
+      formatTriggerTargetLabel({ kind: 'deflect', targets: [] }, { kind: 'die', amount: 1 }),
+    ).toBe('Deflect ×1');
+    expect(
+      formatTriggerTargetLabel({ kind: 'resist', targets: [] }, { kind: 'die', amount: 1 }),
+    ).toBe('Resist 1');
+    expect(getTriggerEffectColor('armor')).toBeTruthy();
+    expect(getTriggerEffectColor('deflect')).toBeTruthy();
+    expect(getTriggerEffectColor('resist')).toBeTruthy();
     expect(getTriggerEffectColor('power')).toBeTruthy();
     expect(getTriggerEffectColor('leech')).toBeTruthy();
   });
@@ -76,12 +85,12 @@ describe('trigger metadata', () => {
       source: { kind: 'catalyst', id: 'placementGuard' },
       effects: [
         {
-          kind: 'block',
+          kind: 'armor',
           targets: [{ kind: 'die', id: 1, pos: { c: 0, r: 0 }, amount: 2 }],
         },
       ],
     });
-    expect(summary).toBe('Placement Guard: Block 2');
+    expect(summary).toBe('Placement Guard: Armor 2');
 
     expect(
       getTriggerSummary({

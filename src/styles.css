@@ -14,6 +14,19 @@
   --coral-soft: #ffe1da;
   --sky: #6fbcf0;
   --lilac: #b59bf2;
+  --buff-power-persistent: #92400e;
+  --buff-power-next: #d95832;
+  --buff-power-next-turn: #b45309;
+  --buff-rampage: #c2410c;
+  --buff-backstab: #7c3aed;
+  --buff-block: #2563eb;
+  --buff-ward: #0d9488;
+  --buff-stagger: #64748b;
+  --buff-leech: #dc2626;
+  --buff-stride: #0284c7;
+  --buff-diagonal: #9333ea;
+  --buff-pierce: #ea580c;
+  --buff-wild-merge: var(--ink);
   --font: 'Fredoka Variable', 'Fredoka', 'Arial Rounded MT Bold', 'Segoe UI', system-ui, sans-serif;
   --shadow: 0 4px 0 var(--ink);
   --shadow-soft: 0 5px 0 rgba(36, 50, 74, 0.16);
@@ -806,8 +819,24 @@ button:focus-visible {
 
 .tt-title-icon,
 .tt-icon {
-  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  flex: 0 0 auto;
   line-height: 1;
+}
+
+.tt-title-icon svg,
+.tt-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .tt-badge {
@@ -1206,8 +1235,22 @@ button:focus-visible {
 }
 
 .debug-enemy-icon {
-  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
   line-height: 1;
+}
+
+.debug-enemy-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .debug-enemy-name {
@@ -1446,6 +1489,7 @@ button:focus-visible {
 .extra-actions-pill {
   display: inline-flex;
   align-items: center;
+  gap: 3px;
   flex: 0 0 auto;
   padding: 2px 7px;
   border: 2px solid var(--ink);
@@ -1456,6 +1500,17 @@ button:focus-visible {
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+}
+
+.extra-actions-pill .pill-icon {
+  width: 0.95em;
+  height: 0.95em;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .extra-actions-pill[hidden] {
@@ -1586,7 +1641,6 @@ button:focus-visible {
 
 .upgrade-choice-icon,
 .upgrade-list-icon {
-  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
   line-height: 1;
 }
 
@@ -1631,6 +1685,16 @@ button:focus-visible {
 
 .upgrade-list-icon {
   font-size: 1rem;
+}
+
+.upgrade-list-icon.is-svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .upgrade-list-name {
@@ -1780,25 +1844,75 @@ button:focus-visible {
   overflow-wrap: break-word;
 }
 
-.inline-buff-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.tactic-keyword {
+  color: var(--keyword-color, var(--ink));
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tactic-keyword svg {
+  display: inline-block;
   width: 1em;
   height: 1em;
   margin-right: 0.14em;
   vertical-align: -0.14em;
-  color: currentColor;
-}
-
-.inline-buff-icon svg {
-  width: 100%;
-  height: 100%;
   fill: none;
   stroke: currentColor;
   stroke-width: 2.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.tactic-keyword[data-key='powerPersistent'] {
+  --keyword-color: var(--buff-power-persistent);
+}
+
+.tactic-keyword[data-key='powerNext'] {
+  --keyword-color: var(--buff-power-next);
+}
+
+.tactic-keyword[data-key='powerNextTurn'] {
+  --keyword-color: var(--buff-power-next-turn);
+}
+
+.tactic-keyword[data-key='rampage'] {
+  --keyword-color: var(--buff-rampage);
+}
+
+.tactic-keyword[data-key='backstab'] {
+  --keyword-color: var(--buff-backstab);
+}
+
+.tactic-keyword[data-key='block'] {
+  --keyword-color: var(--buff-block);
+}
+
+.tactic-keyword[data-key='ward'] {
+  --keyword-color: var(--buff-ward);
+}
+
+.tactic-keyword[data-key='stagger'] {
+  --keyword-color: var(--buff-stagger);
+}
+
+.tactic-keyword[data-key='leech'] {
+  --keyword-color: var(--buff-leech);
+}
+
+.tactic-keyword[data-key='stride'] {
+  --keyword-color: var(--buff-stride);
+}
+
+.tactic-keyword[data-key='diagonal'] {
+  --keyword-color: var(--buff-diagonal);
+}
+
+.tactic-keyword[data-key='pierce'] {
+  --keyword-color: var(--buff-pierce);
+}
+
+.tactic-keyword[data-key='wildMerge'] {
+  --keyword-color: var(--buff-wild-merge);
 }
 
 .upgrade-choice.tactic-choice.category-catalyst {
@@ -2016,52 +2130,52 @@ button:focus-visible {
 }
 
 .die-buff-badge[data-key='powerPersistent'] {
-  --badge-color: #92400e;
+  --badge-color: var(--buff-power-persistent);
   background: #fef3c7;
 }
 
 .die-buff-badge[data-key='powerNext'] {
-  --badge-color: #d95832;
+  --badge-color: var(--buff-power-next);
 }
 
 .die-buff-badge[data-key='powerNextTurn'] {
-  --badge-color: #b45309;
+  --badge-color: var(--buff-power-next-turn);
 }
 
 .die-buff-badge[data-key='rampage'] {
-  --badge-color: #c2410c;
+  --badge-color: var(--buff-rampage);
 }
 
 .die-buff-badge[data-key='backstab'] {
-  --badge-color: #7c3aed;
+  --badge-color: var(--buff-backstab);
 }
 
 .die-buff-badge[data-key='block'] {
-  --badge-color: #2563eb;
+  --badge-color: var(--buff-block);
 }
 
 .die-buff-badge[data-key='ward'] {
-  --badge-color: #0d9488;
+  --badge-color: var(--buff-ward);
 }
 
 .die-buff-badge[data-key='stagger'] {
-  --badge-color: #64748b;
+  --badge-color: var(--buff-stagger);
 }
 
 .die-buff-badge[data-key='leech'] {
-  --badge-color: #dc2626;
+  --badge-color: var(--buff-leech);
 }
 
 .die-buff-badge[data-key='stride'] {
-  --badge-color: #0284c7;
+  --badge-color: var(--buff-stride);
 }
 
 .die-buff-badge[data-key='diagonal'] {
-  --badge-color: #9333ea;
+  --badge-color: var(--buff-diagonal);
 }
 
 .die-buff-badge[data-key='pierce'] {
-  --badge-color: #ea580c;
+  --badge-color: var(--buff-pierce);
 }
 
 .hud-catalysts {

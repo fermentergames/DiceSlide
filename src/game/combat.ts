@@ -9,12 +9,13 @@ import {
   rayCellsUntilWall,
 } from './grid';
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
-import { usesLevelPowerRules } from './modes';
 import {
   getDieAbilities,
   getDieBasePower,
+  getFormationPowerCharge,
   getNextTurnPower,
-  getTempCatalystDamageReduction,
+  getTempCatalystResist,
+  getTimedResist,
   hasCatalyst,
   TACTIC_TUNING,
 } from './tactics';
@@ -72,53 +73,145 @@ export interface AttackTargetStatus {
   preview: AttackPreview;
 }
 
-export function getIncomingDamage(state: GameState, die: PlayerDie, raw: number): number {
-  if (raw <= 0) {
-    return 0;
-  }
-  if (usesLevelPowerRules(state)) {
-    return Math.max(0, raw - getDieAbilities(state, die).armor);
-  }
-  if (die.buffs.wardNext > 0) {
-    return 0;
-  }
-  let damage = raw;
-  if (die.buffs.blockNext > 0) {
-    damage = Math.max(0, damage - die.buffs.blockNext);
-  }
-  return Math.max(0, damage - getTempCatalystDamageReduction(state));
+interface DefenseSnapshot {
+  deflectCharges: number;
+  blockNext: number;
+  shieldWallArmor: number;
+  cornerBastionArmor: number;
+  armor: number;
+  abilityResist: number;
+  timedResist: number;
+  tempCatalystResist: number;
 }
 
-/** Final incoming damage plus the defensive buff consumed, if any. */
+export interface IncomingDamageResolution {
+  damage: number;
+  absorbedBy: 'deflect' | 'block' | 'armor' | null;
+  deflectConsumed: boolean;
+  blockAbsorbed: number;
+  armorAbsorbed: number;
+  resistReduced: number;
+  abilityResistReduced: number;
+  timedResistReduced: number;
+  tempCatalystReduced: number;
+}
+
+function captureDefense(state: GameState, die: PlayerDie): DefenseSnapshot {
+  return {
+    deflectCharges: die.buffs.deflectCharges,
+    blockNext: die.buffs.blockNext,
+    shieldWallArmor: die.buffs.shieldWallArmor,
+    cornerBastionArmor: die.buffs.cornerBastionArmor,
+    armor: die.buffs.armor,
+    abilityResist: getDieAbilities(state, die).resist,
+    timedResist: getTimedResist(die),
+    tempCatalystResist: getTempCatalystResist(state),
+  };
+}
+
+function applyDefenseToDie(die: PlayerDie, defense: DefenseSnapshot): void {
+  die.buffs.deflectCharges = defense.deflectCharges;
+  die.buffs.blockNext = defense.blockNext;
+  die.buffs.shieldWallArmor = defense.shieldWallArmor;
+  die.buffs.cornerBastionArmor = defense.cornerBastionArmor;
+  die.buffs.armor = defense.armor;
+}
+
+function emptyDefenseResolution(): IncomingDamageResolution {
+  return {
+    damage: 0,
+    absorbedBy: null,
+    deflectConsumed: false,
+    blockAbsorbed: 0,
+    armorAbsorbed: 0,
+    resistReduced: 0,
+    abilityResistReduced: 0,
+    timedResistReduced: 0,
+    tempCatalystReduced: 0,
+  };
+}
+
+/** Deflect → Block → Armor → Resist; mutates the supplied defense snapshot. */
+function resolveDefenseDamage(defense: DefenseSnapshot, raw: number): IncomingDamageResolution {
+  if (raw <= 0) {
+    return emptyDefenseResolution();
+  }
+  if (defense.deflectCharges > 0) {
+    defense.deflectCharges -= 1;
+    return { ...emptyDefenseResolution(), absorbedBy: 'deflect', deflectConsumed: true };
+  }
+
+  let remaining = raw;
+  let absorbedBy: IncomingDamageResolution['absorbedBy'] = null;
+  let blockAbsorbed = 0;
+  if (defense.blockNext > 0) {
+    blockAbsorbed = Math.min(remaining, defense.blockNext);
+    remaining -= blockAbsorbed;
+    defense.blockNext = 0;
+    absorbedBy = 'block';
+  }
+
+  let armorAbsorbed = 0;
+  const totalArmor = defense.shieldWallArmor + defense.cornerBastionArmor + defense.armor;
+  if (remaining > 0 && totalArmor > 0) {
+    armorAbsorbed = Math.min(remaining, totalArmor);
+    let armorToRemove = armorAbsorbed;
+    const fromShieldWall = Math.min(defense.shieldWallArmor, armorToRemove);
+    defense.shieldWallArmor -= fromShieldWall;
+    armorToRemove -= fromShieldWall;
+    const fromCornerBastion = Math.min(defense.cornerBastionArmor, armorToRemove);
+    defense.cornerBastionArmor -= fromCornerBastion;
+    armorToRemove -= fromCornerBastion;
+    defense.armor -= armorToRemove;
+    remaining -= armorAbsorbed;
+    if (absorbedBy === null) {
+      absorbedBy = 'armor';
+    }
+  }
+
+  let abilityResistReduced = 0;
+  let timedResistReduced = 0;
+  let tempCatalystReduced = 0;
+  if (remaining > 0) {
+    abilityResistReduced = Math.min(remaining, defense.abilityResist);
+    remaining -= abilityResistReduced;
+  }
+  if (remaining > 0) {
+    timedResistReduced = Math.min(remaining, defense.timedResist);
+    remaining -= timedResistReduced;
+  }
+  if (remaining > 0) {
+    tempCatalystReduced = Math.min(remaining, defense.tempCatalystResist);
+    remaining -= tempCatalystReduced;
+  }
+
+  return {
+    damage: remaining,
+    absorbedBy,
+    deflectConsumed: false,
+    blockAbsorbed,
+    armorAbsorbed,
+    resistReduced: abilityResistReduced + timedResistReduced + tempCatalystReduced,
+    abilityResistReduced,
+    timedResistReduced,
+    tempCatalystReduced,
+  };
+}
+
+export function getIncomingDamage(state: GameState, die: PlayerDie, raw: number): number {
+  return resolveDefenseDamage(captureDefense(state, die), raw).damage;
+}
+
+/** Final incoming damage plus the defensive layers consumed or reduced. */
 export function absorbIncomingDamage(
   state: GameState,
   die: PlayerDie,
   raw: number,
-): { damage: number; absorbedBy: 'ward' | 'block' | null; tempCatalystReduced: number } {
-  if (raw <= 0) {
-    return { damage: 0, absorbedBy: null, tempCatalystReduced: 0 };
-  }
-  if (usesLevelPowerRules(state)) {
-    return {
-      damage: Math.max(0, raw - getDieAbilities(state, die).armor),
-      absorbedBy: null,
-      tempCatalystReduced: 0,
-    };
-  }
-  if (die.buffs.wardNext > 0) {
-    die.buffs.wardNext -= 1;
-    return { damage: 0, absorbedBy: 'ward', tempCatalystReduced: 0 };
-  }
-  let remaining = raw;
-  let absorbedBy: 'block' | null = null;
-  if (die.buffs.blockNext > 0) {
-    const block = die.buffs.blockNext;
-    die.buffs.blockNext = 0;
-    remaining = Math.max(0, remaining - block);
-    absorbedBy = 'block';
-  }
-  const tempCatalystReduced = Math.min(remaining, getTempCatalystDamageReduction(state));
-  return { damage: remaining - tempCatalystReduced, absorbedBy, tempCatalystReduced };
+): IncomingDamageResolution {
+  const defense = captureDefense(state, die);
+  const resolution = resolveDefenseDamage(defense, raw);
+  applyDefenseToDie(die, defense);
+  return resolution;
 }
 
 /** Player-initiated damage, including temporary buffs and catalysts. */
@@ -128,7 +221,11 @@ export function getDieAttackDamage(
   enemy: Enemy,
   fromPos: Pos,
 ): number {
-  let damage = getDieBasePower(state, die) + die.buffs.powerNext + getNextTurnPower(die);
+  let damage =
+    getDieBasePower(state, die) +
+    die.buffs.powerNext +
+    getNextTurnPower(die) +
+    getFormationPowerCharge(die);
   if (hasCatalyst(state, 'rampage') && die.level === 1) {
     damage += die.buffs.rampageStreak * TACTIC_TUNING.rampagePower;
   }
@@ -213,29 +310,8 @@ function enemyReturnDamage(state: GameState, enemy: Enemy, die: PlayerDie): numb
 }
 
 /** Pure single-hit defense simulation used when several counterattacks are previewed. */
-function previewReturnDamage(
-  state: GameState,
-  die: PlayerDie,
-  raw: number,
-  defense: { blockNext: number; wardNext: number },
-): number {
-  if (raw <= 0) {
-    return 0;
-  }
-  if (usesLevelPowerRules(state)) {
-    return Math.max(0, raw - getDieAbilities(state, die).armor);
-  }
-  if (defense.wardNext > 0) {
-    defense.wardNext -= 1;
-    return 0;
-  }
-  let damage = raw;
-  if (defense.blockNext > 0) {
-    const block = defense.blockNext;
-    defense.blockNext = 0;
-    damage = Math.max(0, damage - block);
-  }
-  return Math.max(0, damage - getTempCatalystDamageReduction(state));
+function previewReturnDamage(defense: DefenseSnapshot, raw: number): number {
+  return resolveDefenseDamage(defense, raw).damage;
 }
 
 function pierceDirection(from: Pos, to: Pos): Pos | null {
@@ -290,7 +366,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
         return null;
       }
       const chosenEnemy = findEnemyAt(state.enemies, to);
-      const defense = { blockNext: die.buffs.blockNext, wardNext: die.buffs.wardNext };
+      const defense = captureDefense(state, die);
       const targets = enemies.map((enemy): PierceTargetPreview => {
         const attackDamage = getDieAttackDamage(state, die, enemy, from);
         const enemyHpAfter = Math.max(0, enemy.hp - attackDamage);
@@ -303,7 +379,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
           enemyHpBefore: enemy.hp,
           enemyHpAfter,
           attackDamage,
-          returnDamage: previewReturnDamage(state, die, returnRaw, defense),
+          returnDamage: previewReturnDamage(defense, returnRaw),
           enemyRemoved: enemyHpAfter <= 0,
         };
       });

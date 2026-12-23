@@ -8,7 +8,7 @@ describe('catalyst strip model', () => {
     expect(items.map((item) => item.id)).toEqual(['placementGuard', 'rampage']);
     expect(items[0]).toMatchObject({
       name: 'Placement Guard',
-      iconKey: 'block',
+      iconKey: 'armor',
       categoryLabel: 'Catalyst',
     });
     expect(items[1]).toMatchObject({

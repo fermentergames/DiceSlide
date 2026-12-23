@@ -32,7 +32,7 @@ export const ABILITY_ICON_KEY: Record<AbilityId, BuffIconKey> = {
   jump: 'jump',
   diagonal: 'diagonal',
   pierce: 'pierce',
-  armor: 'armor',
+  resist: 'resist',
   stride: 'stride',
 };
 
@@ -40,7 +40,7 @@ export const ABILITY_GLYPH: Record<AbilityId, string> = {
   jump: '⤴',
   diagonal: '↗',
   pierce: '➤',
-  armor: '🛡',
+  resist: '⛨',
   stride: '⇥',
 };
 
@@ -79,8 +79,9 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   backstab: '#7C3AED',
   leech: '#DC2626',
   block: COLORS.skyDark,
-  ward: COLORS.mint,
-  stride: COLORS.skyDark,
+  armor: COLORS.sky,
+  deflect: COLORS.mint,
+  stride: COLORS.sky,
   heal: COLORS.mint,
   stagger: COLORS.inkSoft,
   damage: COLORS.coralDark,
@@ -93,7 +94,7 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   jump: COLORS.mint,
   diagonal: COLORS.lilacDark,
   pierce: COLORS.fire,
-  armor: COLORS.skyDark,
+  resist: COLORS.skyDark,
 };
 
 export function getTriggerEffectColor(kind: TacticTriggerEffectKind): string {
@@ -126,9 +127,11 @@ export function formatTriggerTargetLabel(
     case 'leech':
       return amount !== undefined ? `Leech +${amount}` : 'Leech';
     case 'block':
-      return amount !== undefined ? `Block ${amount}` : 'Block';
-    case 'ward':
-      return amount !== undefined ? `Ward ×${amount}` : 'Ward';
+      return amount !== undefined ? `Block ${amount} (next hit)` : 'Block (next hit)';
+    case 'armor':
+      return amount !== undefined ? `Armor ${amount}` : 'Armor';
+    case 'deflect':
+      return amount !== undefined ? `Deflect ×${amount}` : 'Deflect';
     case 'stride':
       return amount !== undefined ? `Stride ×${amount}` : 'Stride';
     case 'heal':
@@ -159,8 +162,8 @@ export function formatTriggerTargetLabel(
       return 'Diagonal';
     case 'pierce':
       return 'Pierce';
-    case 'armor':
-      return amount !== undefined ? `-${amount} dmg` : 'Armor';
+    case 'resist':
+      return amount !== undefined ? `Resist ${amount}` : 'Resist';
     default:
       return null;
   }

@@ -44,7 +44,7 @@ function makeState(overrides: Partial<GameState>): GameState {
   return {
     ...base,
     grid,
-    core: { pos: getCorePos(grid), hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+    core: { pos: getCorePos(grid), hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
     dice: [],
     enemies: [],
     projectiles: [],
@@ -119,7 +119,7 @@ describe('pathfinding', () => {
     expect(core).toEqual({ c: 1, r: 4 });
     const state = makeState({
       grid,
-      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       enemies: [makeEnemy(1, { c: 1, r: 0 }, 'grunt')],
     });
     expect(nextStep(state, { c: 1, r: 0 })).toEqual({ c: 1, r: 1 });
@@ -132,7 +132,7 @@ describe('pathfinding', () => {
     expect(core).toEqual({ c: 3, r: 7 });
     const state = makeState({
       grid,
-      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       enemies: [makeEnemy(1, { c: 3, r: 0 }, 'grunt')],
     });
     expect(nextStep(state, { c: 3, r: 0 })).toEqual({ c: 3, r: 1 });
@@ -181,7 +181,7 @@ describe('enemy plans', () => {
     const dasher = makeEnemy(1, { c: 0, r: 0 }, 'dasher');
     const state = makeState({
       grid,
-      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       enemies: [dasher],
     });
     const plan = planEnemyIntent(state, dasher);
@@ -285,7 +285,7 @@ describe('enemy plans', () => {
     const blocker = makeEnemy(3, { c: 3, r: 3 }, 'grunt');
     const state = makeState({
       grid,
-      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       enemies: [gunner, blocker],
     });
     expect(planEnemyIntent(state, gunner)).toEqual({
@@ -295,7 +295,7 @@ describe('enemy plans', () => {
 
     const launcherState = makeState({
       grid,
-      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       enemies: [launcher, blocker],
     });
     expect(planEnemyIntent(launcherState, launcher)).toEqual({
@@ -310,7 +310,7 @@ describe('enemy plans', () => {
     const gunner = makeEnemy(1, { c: 0, r: 0 }, 'gunner');
     const state = makeState({
       grid,
-      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       enemies: [gunner],
     });
     const plan = planEnemyIntent(state, gunner);

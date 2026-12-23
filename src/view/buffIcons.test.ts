@@ -16,9 +16,9 @@ describe('tactic buff icon metadata', () => {
     }
   });
 
-  it('tokenizes recognized terms inline without changing the text', () => {
+  it('tokenizes recognized keyword phrases inline without changing the text', () => {
     const text =
-      'All live dice gain Block 4 and 1 Stride charge; gain +6 power, diagonal-attack charge, and Pierce.';
+      'All live dice gain Block 4 and 1 Stride charge; gain +6 power, 1 diagonal-attack charge, and Pierce.';
     const segments = tokenizeTacticDescription(text);
 
     expect(segments.map((segment) => segment.text).join('')).toBe(text);
@@ -27,10 +27,10 @@ describe('tactic buff icon metadata', () => {
         .filter((segment) => segment.icon !== undefined)
         .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
     ).toEqual([
-      { word: 'block', icon: 'block' },
-      { word: 'stride', icon: 'stride' },
-      { word: 'power', icon: 'powerNext' },
-      { word: 'diagonal', icon: 'diagonal' },
+      { word: 'block 4', icon: 'block' },
+      { word: '1 stride charge', icon: 'stride' },
+      { word: '+6 power', icon: 'powerNext' },
+      { word: '1 diagonal-attack charge', icon: 'diagonal' },
       { word: 'pierce', icon: 'pierce' },
     ]);
   });
@@ -38,6 +38,21 @@ describe('tactic buff icon metadata', () => {
   it('does not match buff terms inside larger words', () => {
     expect(tokenizeTacticDescription('powerful Strides wardens')).toEqual([
       { text: 'powerful Strides wardens' },
+    ]);
+  });
+
+  it('tokenizes Armor, Deflect, and Resist game terms', () => {
+    const text = 'All live dice gain Armor 4, Deflect 1, and Resist 1.';
+    const segments = tokenizeTacticDescription(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
+    ).toEqual([
+      { word: 'armor 4', icon: 'armor' },
+      { word: 'deflect 1', icon: 'deflect' },
+      { word: 'resist 1', icon: 'resist' },
     ]);
   });
 
@@ -50,7 +65,7 @@ describe('tactic buff icon metadata', () => {
       segments
         .filter((segment) => segment.icon !== undefined)
         .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
-    ).toEqual([{ word: 'stride', icon: 'stride' }]);
+    ).toEqual([{ word: '1 stride charge', icon: 'stride' }]);
     expect(
       tokenizeTacticDescription('Block 4').some((segment) => segment.icon === 'block'),
     ).toBe(true);

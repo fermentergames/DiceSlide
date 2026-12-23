@@ -1,4 +1,4 @@
-import type { Enemy, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos } from '../game/types';
+import type { Enemy, EnemyDamageCause, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos } from '../game/types';
 import { TRIGGER_BEAT_MS, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
 export const COMBAT_LUNGE_MS = 150;
@@ -9,6 +9,22 @@ export const COMBAT_BEAT_GAP_MS = 60;
 export const COMBAT_STRIKE_MS = COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS + COMBAT_RETURN_MS;
 /** Let the strike slash lead the enemy's slide by a small beat. */
 export const ENEMY_STRIKE_LEAD_MS = 80;
+export const PLAYER_MOVE_ANIM_MS = 200;
+export const AREA_DAMAGE_LEAD_MS = 100;
+export const AREA_DAMAGE_STEP_MS = 70;
+export const DEATH_BLAST_DELAY_MS = 80;
+export const CHAIN_DAMAGE_GAP_MS = 80;
+export const ENEMY_HIT_FEEDBACK_MS = 360;
+
+const DAMAGE_TRIGGER_SOURCE_BY_CAUSE: Record<EnemyDamageCause, string> = {
+  leapfrogQuake: 'leapfrogLine',
+  strideBy: 'strideBy',
+  deathBlast: 'deathBlast',
+  coreRetribution: 'coreRetribution',
+  mergeLine: 'mergeLine',
+  siegeTower: 'siegeTower',
+  encircle: 'encircle',
+};
 
 export interface EnemyBattleEnemy {
   id: number;
@@ -59,9 +75,22 @@ export interface TacticTriggerTiming {
   endMs: number;
 }
 
+export interface EnemyDamageHitTiming {
+  enemyId: number;
+  impactMs: number;
+}
+
+export interface EnemyDamageTiming {
+  eventIndex: number;
+  startMs: number;
+  hits: EnemyDamageHitTiming[];
+  endMs: number;
+}
+
 export interface CombatPresentationTimeline {
   battleTimings: EnemyBattleEventTiming[];
   triggerTimings: TacticTriggerTiming[];
+  enemyDamageTimings: EnemyDamageTiming[];
   durationMs: number;
 }
 
@@ -98,16 +127,20 @@ function hasEnemyStrikeEvent(events: readonly GameEvent[]): boolean {
 }
 
 /**
- * Unified action timeline: enemy battle beats and tactic trigger beats both
- * advance the same cursor, so a trigger pause never overlaps the next beat.
+ * Unified action timeline: enemy battle beats, tactic trigger beats, and
+ * enemy-damage impact timing all advance the same cursor.
  */
 export function buildCombatPresentationTimeline(
   events: readonly GameEvent[],
 ): CombatPresentationTimeline {
   const battleTimings: EnemyBattleEventTiming[] = [];
   const triggerTimings: TacticTriggerTiming[] = [];
+  const enemyDamageTimings: EnemyDamageTiming[] = [];
+  const triggerStartBySource = new Map<string, number>();
   let cursor = 0;
   let lastTriggerEnd = 0;
+  let damageEndMs = 0;
+  let lastAreaImpactMs = 0;
 
   for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
     const event = events[eventIndex];
@@ -115,14 +148,61 @@ export function buildCombatPresentationTimeline(
       continue;
     }
     if (event.type === 'tacticTriggered') {
-      if (event.quiet) {
+      if (event.quiet || event.presentation === 'action') {
         continue;
       }
       const startMs = Math.max(cursor, TRIGGER_FIRST_DELAY_MS);
       const endMs = startMs + TRIGGER_BEAT_MS;
       triggerTimings.push({ eventIndex, startMs, endMs });
+      triggerStartBySource.set(event.source.id, startMs);
       cursor = endMs;
       lastTriggerEnd = endMs;
+      continue;
+    }
+    if (event.type === 'enemyDamaged') {
+      const sourceId = DAMAGE_TRIGGER_SOURCE_BY_CAUSE[event.cause];
+      const triggerStart = triggerStartBySource.get(sourceId);
+      const base =
+        event.cause === 'strideBy' ? 0 : triggerStart ?? cursor;
+      const hitTimings: EnemyDamageHitTiming[] = [];
+      let latestImpact = 0;
+      for (const hit of event.hits) {
+        let impactMs: number;
+        if (event.cause === 'leapfrogQuake' || event.cause === 'mergeLine') {
+          const distance = event.origin
+            ? Math.abs(hit.enemyPos.c - event.origin.c) +
+              Math.abs(hit.enemyPos.r - event.origin.r)
+            : 0;
+          impactMs =
+            base + AREA_DAMAGE_LEAD_MS + distance * AREA_DAMAGE_STEP_MS;
+        } else if (event.cause === 'strideBy') {
+          const distance = event.origin
+            ? Math.abs(hit.enemyPos.c - event.origin.c) +
+              Math.abs(hit.enemyPos.r - event.origin.r)
+            : 1;
+          const travel = Math.max(1, event.travelDistance ?? distance);
+          impactMs = Math.round(
+            (PLAYER_MOVE_ANIM_MS * Math.min(distance, travel)) / travel,
+          );
+        } else {
+          const delay = event.cause === 'deathBlast' ? DEATH_BLAST_DELAY_MS : 60;
+          const serialized =
+            event.cause === 'deathBlast'
+              ? lastAreaImpactMs + CHAIN_DAMAGE_GAP_MS
+              : 0;
+          impactMs = Math.max(base + delay, serialized);
+        }
+        hitTimings.push({ enemyId: hit.enemyId, impactMs });
+        latestImpact = Math.max(latestImpact, impactMs);
+      }
+      if (hitTimings.length === 0) {
+        continue;
+      }
+      const endMs = latestImpact + ENEMY_HIT_FEEDBACK_MS;
+      enemyDamageTimings.push({ eventIndex, startMs: base, hits: hitTimings, endMs });
+      lastAreaImpactMs = Math.max(lastAreaImpactMs, latestImpact);
+      damageEndMs = Math.max(damageEndMs, endMs);
+      cursor = Math.max(cursor, latestImpact + CHAIN_DAMAGE_GAP_MS);
       continue;
     }
     if (!isStagedBattle(event)) {
@@ -150,8 +230,13 @@ export function buildCombatPresentationTimeline(
     battleEndMs,
     hasEnemyStrikeEvent(events) ? COMBAT_STRIKE_MS : 0,
     lastTriggerEnd,
+    damageEndMs,
   );
-  return { battleTimings, triggerTimings, durationMs };
+  return { battleTimings, triggerTimings, enemyDamageTimings, durationMs };
+}
+
+export function getEnemyDamageTimings(events: readonly GameEvent[]): EnemyDamageTiming[] {
+  return buildCombatPresentationTimeline(events).enemyDamageTimings;
 }
 
 export function getEnemyBattleEventTimings(

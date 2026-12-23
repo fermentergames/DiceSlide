@@ -610,7 +610,7 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'leapfrogVitality',
   'mergePulse',
   'mergeBlast',
-  'mergeWard',
+  'mergeDeflect',
   'combatExperience',
   'supplyDrop',
   'waveMending',
@@ -629,7 +629,7 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'plunge',
   'opportunist',
   'sidestepGuard',
-  'coreWard',
+  'coreDeflect',
   'fieldRepair',
   'bulwark',
   'holdTheLine',
@@ -713,7 +713,7 @@ function activeTacticScore(state: GameState, id: TacticId): number {
   switch (id) {
     case 'sidestepGuard':
       return 58 + diceCount * 4;
-    case 'mergeWard':
+    case 'mergeDeflect':
       return 60 + diceCount * 2;
     case 'cornerPocket':
       return cornerDice > 0 ? 56 + cornerDice * 8 : 12;
@@ -765,7 +765,7 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 120 + missingCore * 12;
     case 'fieldRepair':
       return 60 + missingCore * 14;
-    case 'coreWard':
+    case 'coreDeflect':
       return 46 + missingCore * 9;
     case 'placementGuard':
       return 54 + diceCount * 4;
@@ -855,6 +855,17 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return enemyCount > 1 ? 58 + enemyCount * 3 : 22;
     case 'formation':
       return diceCount > 1 ? 58 + diceCount * 4 : 18;
+    case 'siegeTower':
+      return diceCount >= 3 ? 46 + diceCount * 2 : 16;
+    case 'shieldWall':
+      return diceCount >= 3 ? 42 + diceCount * 2 : 16;
+    case 'battleSquare':
+      return diceCount >= 4 ? 50 + diceCount * 2 : 14;
+    case 'encircle':
+      return enemyCount > 0 && diceCount >= 4 ? 44 + enemyCount * 2 : 12;
+    case 'cornerBastion':
+    case 'cornerMight':
+      return diceCount >= 4 ? 48 + diceCount * 2 : 10;
     case 'strideBy':
       return 24 + diceCount * 2;
     case 'salvage':

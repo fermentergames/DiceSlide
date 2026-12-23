@@ -192,7 +192,7 @@ describe('puzzle rules', () => {
     };
     const state = createPuzzleState(def);
     expect(state.grid).toEqual({ cols: 3, rows: 3 });
-    expect(state.core).toEqual({ pos: { c: 0, r: 0 }, hp: 1, maxHp: 1, wardNext: 0 });
+    expect(state.core).toEqual({ pos: { c: 0, r: 0 }, hp: 1, maxHp: 1, deflectCharges: 0 });
     expect(state.puzzleDiceLost).toBe(0);
   });
 

@@ -15,6 +15,7 @@ export const COLORS = {
   damageRed: '#FF2D2D',
   sky: '#6FBCF0',
   skyDark: '#3E9BDC',
+  stride: '#0284C7',
   lilac: '#B59BF2',
   lilacDark: '#8A6CDD',
   dice: '#FFFDF8',

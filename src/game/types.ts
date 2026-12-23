@@ -126,10 +126,10 @@ export interface CoreState {
   hp: number;
   maxHp: number;
   /** Number of upcoming Core damaging hits that are fully negated. */
-  wardNext: number;
+  deflectCharges: number;
 }
 
-export type Phase = 'playing' | 'reward' | 'victory' | 'defeat';
+export type Phase = 'playing' | 'transition' | 'reward' | 'victory' | 'defeat';
 
 export interface RackSlot {
   /** Die value 1–3 when ready; null while empty/filling. */
@@ -244,7 +244,7 @@ export type AttackKind = 'melee' | 'diagonal' | 'pierce';
 
 export type EnemyStrikeKind = 'melee' | 'diagonal' | 'trident' | 'cross';
 
-export type AbilityId = 'jump' | 'diagonal' | 'pierce' | 'armor' | 'stride';
+export type AbilityId = 'jump' | 'diagonal' | 'pierce' | 'resist' | 'stride';
 
 export type TacticTriggerSource =
   | { kind: 'catalyst'; id: CatalystId }
@@ -258,7 +258,8 @@ export type TacticTriggerEffectKind =
   | 'backstab'
   | 'leech'
   | 'block'
-  | 'ward'
+  | 'armor'
+  | 'deflect'
   | 'stride'
   | 'heal'
   | 'stagger'
@@ -272,7 +273,7 @@ export type TacticTriggerEffectKind =
   | 'jump'
   | 'diagonal'
   | 'pierce'
-  | 'armor';
+  | 'resist';
 
 export type TacticTriggerTargetKind = 'die' | 'enemy' | 'core' | 'tile' | 'rack' | 'action';
 
@@ -299,8 +300,10 @@ export interface TacticTriggeredEvent {
   source: TacticTriggerSource;
   actor?: { kind: 'die' | 'enemy' | 'core'; id?: number; pos: Pos };
   effects: TacticTriggerEffect[];
-  /** Passive per-hit bonus: only flash its catalyst chip, no beat or board callout. */
+  /** Chip-only trigger: flash its catalyst chip, with no beat or board callout. */
   quiet?: boolean;
+  /** Direct player movement/action feedback: render immediately without a callout bubble or beat. */
+  presentation?: 'action';
 }
 
 export interface EnemyMultiHitResult {
@@ -331,6 +334,31 @@ export interface MergeBlastHit {
   enemyHpBefore: number;
   enemyHpAfter: number;
   enemyRemoved: boolean;
+}
+
+export type EnemyDamageCause =
+  | 'leapfrogQuake'
+  | 'strideBy'
+  | 'deathBlast'
+  | 'coreRetribution'
+  | 'mergeLine'
+  | 'siegeTower'
+  | 'encircle';
+
+export type EnemyDamageHit = MergeBlastHit;
+
+export interface EnemyDamagedEvent {
+  type: 'enemyDamaged';
+  cause: EnemyDamageCause;
+  /** Origin used for knockback direction and wavefront timing. */
+  origin?: Pos;
+  /** Axis for row/column wavefront damage. */
+  axis?: 'row' | 'column';
+  /** Direction of travel for Stride-By timing and knockback. */
+  dir?: Pos;
+  /** Total stride distance for normalizing per-cell Stride-By timing. */
+  travelDistance?: number;
+  hits: EnemyDamageHit[];
 }
 
 export type GameEvent =
@@ -518,6 +546,7 @@ export type GameEvent =
   | { type: 'waveCleared'; waveIndex: number }
   | { type: 'tacticChosen'; tacticId: TacticId }
   | TacticTriggeredEvent
+  | EnemyDamagedEvent
   | { type: 'extraActionSpent'; remaining: number }
   | {
       type: 'enemyTeleported';

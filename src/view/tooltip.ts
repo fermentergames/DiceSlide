@@ -4,79 +4,85 @@ import {
   getDieAbilities,
   getDieBasePower,
   getDiePersistentPowerBonus,
-  getTempCatalystDamageReduction,
+  getFormationArmorCharge,
+  getFormationPowerCharge,
+  getTempCatalystResist,
   getTempCatalystLeechHeal,
+  getTimedResist,
+  getTimedResistTurnsLeft,
   TACTIC_TUNING,
 } from '../game/tactics';
 import { CLASSIC_UNLOCKS, TIER_UNLOCKS } from '../game/upgrades';
 import type { CoreState, Enemy, EnemyKind, GameState, PlayerDie } from '../game/types';
+import type { BuffIconKey } from './buffIcons';
+import { renderBuffKeyword } from './richText';
+import { ABILITY_ICON_KEY } from './triggerMeta';
+import { createUiIcon, type UiIconKey } from './uiIcons';
 
 export interface TooltipStat {
-  icon: string;
+  icon: UiIconKey;
   text: string;
   label: string;
 }
 
+export interface TooltipChip {
+  icon?: BuffIconKey;
+  text: string;
+}
+
 export interface TooltipNote {
-  icon: string;
   text: string;
 }
 
 export interface TooltipContent {
-  titleIcon: string;
+  titleIcon: UiIconKey;
   title: string;
   badge: string | null;
   stats: TooltipStat[];
   note: TooltipNote | null;
   chipsTitle: string | null;
-  chips: string[];
+  chips: TooltipChip[];
 }
 
 interface EnemyTooltipInfo {
-  icon: string;
-  gimmickIcon: string;
   gimmick: string;
 }
 
 const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
-  grunt: { icon: '👾', gimmickIcon: '🏹', gimmick: 'Hunts weaker dice' },
-  runner: { icon: '🏃', gimmickIcon: '🏁', gimmick: 'Rushes the Core' },
-  brute: { icon: '💪', gimmickIcon: '🏹', gimmick: 'Hunts; heavy hitter' },
-  dasher: { icon: '💨', gimmickIcon: '⏩', gimmick: 'Moves 2 cells straight' },
-  striker: { icon: '🗡️', gimmickIcon: '↗', gimmick: 'Moves & attacks diagonally' },
-  gunner: { icon: '🎯', gimmickIcon: '➡️', gimmick: 'Line shot' },
-  launcher: { icon: '💣', gimmickIcon: '🚀', gimmick: 'Block the projectile' },
-  torch: { icon: '🔥', gimmickIcon: '🔥', gimmick: 'Leaves fire' },
-  toxic: { icon: '☠️', gimmickIcon: '☠️', gimmick: 'Poison cloud on death' },
-  bombDropper: { icon: '🧨', gimmickIcon: '💥', gimmick: 'Drops a timed bomb on death' },
-  flameThrower: { icon: '🔥', gimmickIcon: '🔥', gimmick: 'Lights its whole lane on fire' },
-  trident: { icon: '🔱', gimmickIcon: '🔱', gimmick: 'Hits 3 cells ahead' },
-  cross: { icon: '✚', gimmickIcon: '✚', gimmick: 'Hits all 4 adjacent cells' },
-  mother: { icon: '🐣', gimmickIcon: '🥚', gimmick: 'Spawns Runners on death' },
-  teleporter: { icon: '🌀', gimmickIcon: '📡', gimmick: 'Teleports above when hit' },
-  rhino: { icon: '🦏', gimmickIcon: '🧱', gimmick: 'Charges nearest die/Core; stuns on impact' },
+  grunt: { gimmick: 'Hunts weaker dice' },
+  runner: { gimmick: 'Rushes the Core' },
+  brute: { gimmick: 'Hunts; heavy hitter' },
+  dasher: { gimmick: 'Moves 2 cells straight' },
+  striker: { gimmick: 'Moves & attacks diagonally' },
+  gunner: { gimmick: 'Line shot' },
+  launcher: { gimmick: 'Block the projectile' },
+  torch: { gimmick: 'Leaves fire' },
+  toxic: { gimmick: 'Poison cloud on death' },
+  bombDropper: { gimmick: 'Drops a timed bomb on death' },
+  flameThrower: { gimmick: 'Lights its whole lane on fire' },
+  trident: { gimmick: 'Hits 3 cells ahead' },
+  cross: { gimmick: 'Hits all 4 adjacent cells' },
+  mother: { gimmick: 'Spawns Runners on death' },
+  teleporter: { gimmick: 'Teleports above when hit' },
+  rhino: { gimmick: 'Charges nearest die/Core; stuns on impact' },
 };
-
-export function getEnemyIcon(kind: EnemyKind): string {
-  return ENEMY_TOOLTIP_INFO[kind].icon;
-}
 
 export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
   const info = ENEMY_TOOLTIP_INFO[enemy.kind];
   return {
-    titleIcon: info.icon,
+    titleIcon: 'enemy',
     title: ENEMY_STATS[enemy.kind].name,
-    badge: enemy.elite ? '👑 Boss' : null,
+    badge: enemy.elite ? 'Boss' : null,
     stats: [
-      { icon: '⚔', text: String(enemy.attack), label: `Attack ${enemy.attack}` },
+      { icon: 'attack', text: String(enemy.attack), label: `Attack ${enemy.attack}` },
       {
-        icon: '♥',
+        icon: 'hp',
         text: `${enemy.hp}/${enemy.maxHp}`,
         label: `HP ${enemy.hp} of ${enemy.maxHp}`,
       },
-      { icon: '⏱', text: String(enemy.speed), label: `Acts every ${enemy.speed} turns` },
+      { icon: 'speed', text: String(enemy.speed), label: `Acts every ${enemy.speed} turns` },
     ],
-    note: { icon: info.gimmickIcon, text: info.gimmick },
+    note: { text: info.gimmick },
     chipsTitle: null,
     chips: [],
   };
@@ -88,81 +94,118 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
   const persistentPower = getDiePersistentPowerBonus(state, die);
   const fixedTier = usesAutomaticAbilities(state);
   const classic = isClassicMode(state);
-  let chips: string[];
+  let chips: TooltipChip[];
   if (fixedTier) {
     const unlocks = classic ? CLASSIC_UNLOCKS : TIER_UNLOCKS;
     chips = unlocks
       .filter((unlock) => Boolean(abilities[unlock.id]))
-      .map((unlock) => `${unlock.icon} ${unlock.short}`);
+      .map((unlock) => ({ icon: ABILITY_ICON_KEY[unlock.id], text: unlock.short }));
   } else {
     const buffs = die.buffs;
-    const waveReduction = getTempCatalystDamageReduction(state);
+    const waveResist = getTempCatalystResist(state);
     const waveLeech = getTempCatalystLeechHeal(state);
+    const formationPower = getFormationPowerCharge(die);
+    const formationArmor = getFormationArmorCharge(die);
+    const timedResist = getTimedResist(die);
+    const timedResistTurns = getTimedResistTurnsLeft(die, state.actionsTaken);
     chips = [];
-    if (persistentPower > 0) chips.push(`⚔ Base power +${persistentPower}`);
-    if (waveReduction > 0) chips.push(`🛡 Wave guard -${waveReduction}`);
-    if (waveLeech > 0) chips.push(`🩸 Wave leech ${waveLeech}`);
-    if (buffs.powerNext > 0) chips.push(`⚔ Next attack +${buffs.powerNext}`);
-    if (buffs.rampageStreak > 0) chips.push(`💥 Rampage +${buffs.rampageStreak}`);
+    if (persistentPower > 0) {
+      chips.push({ icon: 'powerPersistent', text: `Base power +${persistentPower}` });
+    }
+    if (waveResist > 0) chips.push({ icon: 'resist', text: `Resist ${waveResist} (wave)` });
+    if (timedResist > 0) {
+      const turns = `${timedResistTurns} ${timedResistTurns === 1 ? 'turn' : 'turns'}`;
+      chips.push({ icon: 'resist', text: `Resist ${timedResist} (${turns})` });
+    }
+    if (waveLeech > 0) chips.push({ icon: 'leech', text: `Wave leech ${waveLeech}` });
+    if (buffs.powerNext > 0) {
+      chips.push({ icon: 'powerNext', text: `Next attack +${buffs.powerNext}` });
+    }
+    if (formationPower > 0) {
+      chips.push({ icon: 'powerNext', text: `Formation power +${formationPower}` });
+    }
+    if (buffs.rampageStreak > 0) {
+      chips.push({ icon: 'rampage', text: `Rampage +${buffs.rampageStreak}` });
+    }
     const nextTurn = buffs.powerNextTurn.reduce((sum, entry) => sum + entry.amount, 0);
-    if (nextTurn > 0) chips.push(`⏳ Next-turn attack +${nextTurn}`);
-    if (buffs.backstabNext > 0) chips.push(`🗡 Backstab +${buffs.backstabNext}`);
-    if (buffs.blockNext > 0) chips.push(`🛡 Block ${buffs.blockNext}`);
-    if (buffs.wardNext > 0) chips.push(`✨ Ward ×${buffs.wardNext}`);
-    if (buffs.staggerNext > 0) chips.push(`💫 Stagger +${buffs.staggerNext}`);
-    if (buffs.leechNext > 0) chips.push(`🩸 Leech ${buffs.leechNext}`);
+    if (nextTurn > 0) {
+      chips.push({ icon: 'powerNextTurn', text: `Next-turn attack +${nextTurn}` });
+    }
+    if (buffs.backstabNext > 0) {
+      chips.push({ icon: 'backstab', text: `Backstab +${buffs.backstabNext}` });
+    }
+    if (buffs.blockNext > 0) {
+      chips.push({ icon: 'block', text: `Block ${buffs.blockNext} (next hit)` });
+    }
+    if (buffs.armor > 0) chips.push({ icon: 'armor', text: `Armor ${buffs.armor}` });
+    if (formationArmor > 0) {
+      chips.push({ icon: 'armor', text: `Formation Armor ${formationArmor}` });
+    }
+    if (buffs.deflectCharges > 0) {
+      chips.push({ icon: 'deflect', text: `Deflect ×${buffs.deflectCharges}` });
+    }
+    if (buffs.staggerNext > 0) {
+      chips.push({ icon: 'stagger', text: `Stagger +${buffs.staggerNext}` });
+    }
+    if (buffs.leechNext > 0) chips.push({ icon: 'leech', text: `Leech ${buffs.leechNext}` });
     if (abilities.stride) {
-      chips.push(
-        buffs.strideCharges > 0
-          ? `👟 Stride ${abilities.strideDistance} ×${buffs.strideCharges}`
-          : `👟 Stride ${abilities.strideDistance}`,
-      );
+      chips.push({
+        icon: 'stride',
+        text:
+          buffs.strideCharges > 0
+            ? `Stride ${abilities.strideDistance} ×${buffs.strideCharges}`
+            : `Stride ${abilities.strideDistance}`,
+      });
     }
     if (buffs.diagonalCharges > 0) {
       const gate =
         die.level < TACTIC_TUNING.diagonalMinLevel
           ? ` (needs Lv${TACTIC_TUNING.diagonalMinLevel})`
           : '';
-      chips.push(`↗ Diagonal ×${buffs.diagonalCharges}${gate}`);
+      chips.push({ icon: 'diagonal', text: `Diagonal ×${buffs.diagonalCharges}${gate}` });
     }
     if (buffs.pierceCharges > 0) {
       const gate =
         die.level < TACTIC_TUNING.pierceMinLevel
           ? ` (needs Lv${TACTIC_TUNING.pierceMinLevel})`
           : '';
-      chips.push(`➤ Pierce ×${buffs.pierceCharges}${gate}`);
+      chips.push({ icon: 'pierce', text: `Pierce ×${buffs.pierceCharges}${gate}` });
     }
     if (buffs.wildMergeCharges > 0) {
-      chips.push(`🔀 Wild merge ×${buffs.wildMergeCharges}`);
+      chips.push({ icon: 'wildMerge', text: `Wild merge ×${buffs.wildMergeCharges}` });
     }
   }
   return {
-    titleIcon: '🎲',
+    titleIcon: 'die',
     title: 'Die',
     badge: `Lv ${die.level}`,
     stats: [
-      { icon: '⚔', text: String(attackPower), label: `Attack ${attackPower}` },
-      { icon: '♥', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
+      { icon: 'attack', text: String(attackPower), label: `Attack ${attackPower}` },
+      { icon: 'hp', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
     ],
     note: null,
     chipsTitle: fixedTier
-      ? '✨ Unlocks'
+      ? 'Unlocks'
       : persistentPower > 0
         ? '✦ Power & buffs'
         : '✦ Temporary buffs',
-    chips: chips.length > 0 ? chips : [fixedTier ? '🔒 None' : '— None'],
+    chips: chips.length > 0 ? chips : [{ text: fixedTier ? 'None' : '— None' }],
   };
 }
 
 export function buildCoreTooltip(core: CoreState): TooltipContent {
+  const chips: TooltipChip[] =
+    core.deflectCharges > 0
+      ? [{ icon: 'deflect', text: `Deflect ×${core.deflectCharges}` }]
+      : [];
   return {
-    titleIcon: '❤️',
+    titleIcon: 'core',
     title: 'Core',
     badge: null,
-    stats: [{ icon: '♥', text: `${core.hp}/${core.maxHp}`, label: `HP ${core.hp} of ${core.maxHp}` }],
-    note: { icon: '🛡️', text: 'Protect me!' },
-    chipsTitle: null,
-    chips: [],
+    stats: [{ icon: 'hp', text: `${core.hp}/${core.maxHp}`, label: `HP ${core.hp} of ${core.maxHp}` }],
+    note: { text: 'Protect me!' },
+    chipsTitle: chips.length > 0 ? 'Defenses' : null,
+    chips,
   };
 }
 
@@ -204,7 +247,7 @@ export class Tooltip {
     title.className = 'tt-title';
     const titleIcon = document.createElement('span');
     titleIcon.className = 'tt-title-icon';
-    titleIcon.textContent = content.titleIcon;
+    titleIcon.append(createUiIcon(content.titleIcon));
     const titleText = document.createElement('span');
     titleText.className = 'tt-title-text';
     titleText.textContent = content.title;
@@ -225,7 +268,7 @@ export class Tooltip {
       item.setAttribute('aria-label', stat.label);
       const icon = document.createElement('span');
       icon.className = 'tt-icon';
-      icon.textContent = stat.icon;
+      icon.append(createUiIcon(stat.icon));
       const value = document.createElement('span');
       value.textContent = stat.text;
       item.append(icon, value);
@@ -236,12 +279,7 @@ export class Tooltip {
     if (content.note) {
       const note = document.createElement('div');
       note.className = 'tt-note';
-      const icon = document.createElement('span');
-      icon.className = 'tt-icon';
-      icon.textContent = content.note.icon;
-      const text = document.createElement('span');
-      text.textContent = content.note.text;
-      note.append(icon, text);
+      note.textContent = content.note.text;
       element.append(note);
     }
 
@@ -259,7 +297,12 @@ export class Tooltip {
       for (const chip of content.chips) {
         const chipEl = document.createElement('span');
         chipEl.className = 'tt-chip';
-        chipEl.textContent = chip;
+        if (chip.icon) {
+          chipEl.dataset.key = chip.icon;
+          chipEl.append(renderBuffKeyword(chip.text, chip.icon));
+        } else {
+          chipEl.textContent = chip.text;
+        }
         chips.append(chipEl);
       }
       unlocks.append(chips);

@@ -101,7 +101,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     rngState: 0,
     nextId,
     grid,
-    core: { pos: corePos, hp: coreHp, maxHp: coreHp, wardNext: 0 },
+    core: { pos: corePos, hp: coreHp, maxHp: coreHp, deflectCharges: 0 },
     dice,
     enemies,
     projectiles: [],

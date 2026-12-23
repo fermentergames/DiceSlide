@@ -16,7 +16,7 @@ export function pushTacticTrigger(
   source: TacticTriggerSource,
   effects: readonly TacticTriggerEffect[],
   actor?: TriggerActor,
-  options?: { quiet?: boolean },
+  options?: { quiet?: boolean; presentation?: 'action' },
 ): void {
   const activeEffects = effects.filter((effect) => effect.targets.length > 0);
   if (activeEffects.length === 0) {
@@ -27,6 +27,7 @@ export function pushTacticTrigger(
     source,
     ...(actor ? { actor: { ...actor, pos: { ...actor.pos } } } : {}),
     ...(options?.quiet ? { quiet: true } : {}),
+    ...(options?.presentation ? { presentation: options.presentation } : {}),
     effects: activeEffects.map((effect) => ({
       ...effect,
       targets: effect.targets.map((target) => ({

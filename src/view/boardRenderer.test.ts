@@ -5,7 +5,7 @@ import { planEnemyIntent } from '../game/pathing';
 import { createInitialState } from '../game/rules';
 import { getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import type { Enemy, EnemyKind, GameState, Pos } from '../game/types';
-import { resolveIntentArrow } from './boardRenderer';
+import { getCornerStrideCueCells, resolveIntentArrow, triggerHighlightFrame } from './boardRenderer';
 
 function makeEnemy(
   kind: EnemyKind,
@@ -35,7 +35,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
   return {
     ...base,
     grid,
-    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
     dice: [],
     enemies: [],
     projectiles: [],
@@ -46,6 +46,35 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
     ...overrides,
   };
 }
+
+describe('getCornerStrideCueCells', () => {
+  it('returns all usable corners when Corner Stride is owned in endless', () => {
+    const state = makeState({ mode: 'endless', catalysts: ['cornerStride'], terrain: [] });
+    const { rows, cols } = state.grid;
+    expect(getCornerStrideCueCells(state)).toEqual([
+      { c: 0, r: 0 },
+      { c: cols - 1, r: 0 },
+      { c: 0, r: rows - 1 },
+      { c: cols - 1, r: rows - 1 },
+    ]);
+  });
+
+  it('skips terrain-blocked corners and ignores missing catalysts or other modes', () => {
+    const blocked = makeState({
+      mode: 'endless',
+      catalysts: ['cornerStride'],
+      terrain: [{ pos: { c: 0, r: 0 }, kind: 'wall' }],
+    });
+    const cells = getCornerStrideCueCells(blocked);
+    expect(cells).not.toContainEqual({ c: 0, r: 0 });
+    expect(cells).toHaveLength(3);
+
+    expect(getCornerStrideCueCells(makeState({ mode: 'endless', catalysts: [] }))).toEqual([]);
+    expect(
+      getCornerStrideCueCells(makeState({ mode: 'classic', catalysts: ['cornerStride'] })),
+    ).toEqual([]);
+  });
+});
 
 describe('resolveIntentArrow', () => {
   it('keeps a blocked move intent arrow pointed at the blocked tile', () => {
@@ -107,5 +136,29 @@ describe('resolveIntentArrow', () => {
       preview: { kind: 'wait' },
     };
     expect(resolveIntentArrow(state, { c: 2, r: 3 }, intent).target).toBeNull();
+  });
+});
+
+describe('triggerHighlightFrame', () => {
+  it('fades all trigger highlight layers to zero without an alpha floor', () => {
+    const start = triggerHighlightFrame(0);
+    const mid = triggerHighlightFrame(0.5);
+    const end = triggerHighlightFrame(1);
+    expect(start.tileFillAlpha).toBeGreaterThan(0);
+    expect(start.tileStrokeAlpha).toBeGreaterThan(0);
+    expect(mid.tileFillAlpha).toBeLessThan(start.tileFillAlpha);
+    expect(mid.tileStrokeAlpha).toBeLessThan(start.tileStrokeAlpha);
+    expect(end.tileFillAlpha).toBe(0);
+    expect(end.tileStrokeAlpha).toBe(0);
+    expect(end.ringAlpha).toBe(0);
+    expect(end.ringRadiusFactor).toBeGreaterThan(start.ringRadiusFactor);
+  });
+
+  it('does not keep a visible floor near the end even at the pulse peak', () => {
+    const nearEnd = triggerHighlightFrame(0.99, 1);
+    expect(nearEnd.tileStrokeAlpha).toBeGreaterThan(0);
+    expect(nearEnd.tileStrokeAlpha).toBeLessThan(0.02);
+    expect(nearEnd.tileFillAlpha).toBeLessThan(0.01);
+    expect(triggerHighlightFrame(1, 1).tileStrokeAlpha).toBe(0);
   });
 });

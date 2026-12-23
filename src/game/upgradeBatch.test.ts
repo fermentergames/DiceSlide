@@ -53,7 +53,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
   return {
     ...base,
     grid,
-    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+    core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
     dice: [],
     enemies: [],
     projectiles: [],
@@ -247,7 +247,7 @@ describe('new catalyst batch', () => {
     const corePos = getCorePos(grid);
     const horizontal = makeState({
       grid: { ...grid },
-      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       catalysts: ['leapfrogLine'],
       dice: [
         makeDie(1, { c: 1, r: 3 }),
@@ -271,10 +271,20 @@ describe('new catalyst batch', () => {
     expect(rowResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(2);
     expect(rowResult.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(3);
     expect(rowResult.state.enemies.find((enemy) => enemy.id === 4)?.hp).toBe(3);
+    const rowDamage = rowResult.events.find(
+      (event): event is Extract<GameEvent, { type: 'enemyDamaged' }> =>
+        event.type === 'enemyDamaged' && event.cause === 'leapfrogQuake',
+    );
+    expect(rowDamage).toMatchObject({
+      origin: { c: 3, r: 3 },
+      axis: 'row',
+    });
+    expect(rowDamage?.hits.map((hit) => hit.enemyId)).toEqual([1, 2]);
+    expect(rowDamage?.hits.every((hit) => hit.enemyHpAfter === 2)).toBe(true);
 
     const vertical = makeState({
       grid: { ...grid },
-      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       catalysts: ['leapfrogLine'],
       dice: [
         makeDie(1, { c: 3, r: 1 }),
@@ -298,6 +308,15 @@ describe('new catalyst batch', () => {
     expect(colResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(2);
     expect(colResult.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(3);
     expect(colResult.state.enemies.find((enemy) => enemy.id === 4)?.hp).toBe(3);
+    const colDamage = colResult.events.find(
+      (event): event is Extract<GameEvent, { type: 'enemyDamaged' }> =>
+        event.type === 'enemyDamaged' && event.cause === 'leapfrogQuake',
+    );
+    expect(colDamage).toMatchObject({
+      origin: { c: 3, r: 3 },
+      axis: 'column',
+    });
+    expect(colDamage?.hits.map((hit) => hit.enemyId)).toEqual([1, 2]);
   });
 
   it('hits enemies along the merge axis and stops at walls', () => {
@@ -305,7 +324,7 @@ describe('new catalyst batch', () => {
     const corePos = getCorePos(grid);
     const horizontal = makeState({
       grid: { ...grid },
-      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       catalysts: ['mergeLine'],
       dice: [
         makeDie(1, { c: 2, r: 3 }, 2, 2),
@@ -332,7 +351,7 @@ describe('new catalyst batch', () => {
 
     const vertical = makeState({
       grid: { ...grid },
-      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, wardNext: 0 },
+      core: { pos: corePos, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
       catalysts: ['mergeLine'],
       dice: [
         makeDie(1, { c: 3, r: 2 }, 2, 2),
@@ -447,6 +466,31 @@ describe('new catalyst batch', () => {
     );
     expect(result.state.dice[0]?.hp).toBe(1);
     expect(result.state.dice[0]?.pos).toEqual({ c: 2, r: 2 });
+    const strideTrigger = result.events.find(
+      (event) =>
+        event.type === 'tacticTriggered' &&
+        event.source.kind === 'ability' &&
+        event.source.id === 'stride',
+    );
+    expect(strideTrigger).toMatchObject({ presentation: 'action' });
+    const strideDamage = result.events.find(
+      (event): event is Extract<GameEvent, { type: 'enemyDamaged' }> =>
+        event.type === 'enemyDamaged' && event.cause === 'strideBy',
+    );
+    expect(strideDamage).toMatchObject({
+      origin: { c: 0, r: 2 },
+      dir: { c: 1, r: 0 },
+      travelDistance: 2,
+    });
+    expect(strideDamage?.hits).toEqual([
+      {
+        enemyId: 1,
+        enemyPos: { c: 1, r: 2 },
+        enemyHpBefore: 3,
+        enemyHpAfter: 1,
+        enemyRemoved: false,
+      },
+    ]);
   });
 
   it('advances the rack by one fill step when a friendly die dies with Rack Salvage', () => {
@@ -515,7 +559,7 @@ describe('new catalyst batch', () => {
   it('damages adjacent enemies when the Core takes damage with Core Retribution', () => {
     const state = makeState({
       catalysts: ['coreRetribution'],
-      core: { pos: { c: 2, r: 5 }, hp: 10, maxHp: 10, wardNext: 0 },
+      core: { pos: { c: 2, r: 5 }, hp: 10, maxHp: 10, deflectCharges: 0 },
       enemies: [
         makeEnemy(
           'runner',
