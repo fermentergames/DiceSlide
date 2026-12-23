@@ -52,7 +52,14 @@ import {
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
 import { DieBuffOverlay } from './buffOverlay';
 import { TacticFxOverlay } from './tacticFxOverlay';
-import { TRIGGER_FX_MS } from './triggerPresentation';
+import {
+  CORE_LINK_BEAT_MS,
+  CORE_LINK_TRAIL_MS,
+  CORE_LINK_TRAVEL_MS,
+  getCoreBuffTriggerTargets,
+  getCoreLinkLeadMs,
+  TRIGGER_FX_MS,
+} from './triggerPresentation';
 import {
   formatTriggerTargetLabel,
   getTriggerEffectColor,
@@ -368,6 +375,14 @@ interface TriggerHighlight {
 
 interface TriggerTrail {
   cells: Pos[];
+  start: number;
+  duration: number;
+  color: string;
+}
+
+interface CoreLink {
+  from: Pos;
+  to: Pos;
   start: number;
   duration: number;
   color: string;
@@ -706,6 +721,34 @@ export function triggerHighlightFrame(progress: number, pulseWave = 0): TriggerH
   };
 }
 
+export interface CoreLinkFrame {
+  /** Eased travel progress of the trail head along the beam, 0..1. */
+  travel: number;
+  /** Opacity multiplier for the connecting line. */
+  alpha: number;
+  /** Opacity multiplier for the bright trail head. */
+  headAlpha: number;
+  /** Subtle pulse applied to the glow while connected. */
+  pulse: number;
+}
+
+export function coreLinkFrame(ageMs: number): CoreLinkFrame | null {
+  if (ageMs < 0 || ageMs >= CORE_LINK_TRAIL_MS) {
+    return null;
+  }
+  const travel = easeOutCubic(clamp01(ageMs / CORE_LINK_TRAVEL_MS));
+  const fade =
+    ageMs <= CORE_LINK_BEAT_MS
+      ? 1
+      : 1 -
+        easeOutCubic(
+          clamp01((ageMs - CORE_LINK_BEAT_MS) / (CORE_LINK_TRAIL_MS - CORE_LINK_BEAT_MS)),
+        );
+  const headAlpha = ageMs <= CORE_LINK_TRAVEL_MS ? 1 : fade;
+  const pulse = 0.85 + 0.15 * Math.sin(ageMs / 55);
+  return { travel, alpha: fade, headAlpha, pulse };
+}
+
 export class BoardRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -749,6 +792,7 @@ export class BoardRenderer {
   private readonly tacticFxOverlay: TacticFxOverlay | null;
   private triggerHighlights: TriggerHighlight[] = [];
   private triggerTrails: TriggerTrail[] = [];
+  private coreLinks: CoreLink[] = [];
   private overlayShakeX = 0;
   private overlayShakeY = 0;
 
@@ -808,6 +852,7 @@ export class BoardRenderer {
     this.scheduledEffects = [];
     this.triggerHighlights = [];
     this.triggerTrails = [];
+    this.coreLinks = [];
     this.holdState = null;
     this.holdUntil = 0;
     this.particles = [];
@@ -892,6 +937,7 @@ export class BoardRenderer {
     this.scheduledEffects = [];
     this.triggerHighlights = [];
     this.triggerTrails = [];
+    this.coreLinks = [];
     this.tacticFxOverlay?.clear();
     this.holdState = null;
     this.holdUntil = 0;
@@ -1101,8 +1147,20 @@ export class BoardRenderer {
           }
           const timing = triggerTimingByEventIndex.get(eventIndex);
           const at = now + (this.reducedMotion ? 0 : timing?.startMs ?? 0);
+          const leadMs = !this.reducedMotion && timing ? getCoreLinkLeadMs(event) : 0;
+          if (leadMs > 0) {
+            for (const target of getCoreBuffTriggerTargets(event)) {
+              this.coreLinks.push({
+                from: { ...next.core.pos },
+                to: { ...target.pos },
+                start: at,
+                duration: CORE_LINK_TRAIL_MS,
+                color: target.color,
+              });
+            }
+          }
           this.scheduledEffects.push({
-            at,
+            at: at + leadMs,
             kind: 'trigger',
             event,
             stackIndex: event.presentation === 'action' ? 0 : triggerStackIndex,
@@ -2461,6 +2519,7 @@ export class BoardRenderer {
     this.drawPlacementDie(ctx, layout, now);
     this.drawShots(ctx, now);
     this.drawTriggerTrails(ctx, layout, now);
+    this.drawCoreLinks(ctx, layout, now);
     this.drawTriggerHighlights(ctx, layout, now);
     this.drawParticles(ctx, now);
     this.drawFloaters(ctx, now);
@@ -2561,6 +2620,95 @@ export class BoardRenderer {
       const head = cellCenter(trail.cells[headIndex]!, layout);
       ctx.beginPath();
       ctx.arc(head.x, head.y, layout.slot * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private coreLinkGlow(now: number): number {
+    if (this.reducedMotion) {
+      return 0;
+    }
+    let glow = 0;
+    for (const link of this.coreLinks) {
+      const elapsed = now - link.start;
+      if (elapsed < 0 || elapsed > CORE_LINK_BEAT_MS) {
+        continue;
+      }
+      glow = Math.max(glow, Math.sin((elapsed / CORE_LINK_BEAT_MS) * Math.PI));
+    }
+    return glow;
+  }
+
+  private drawCoreLinks(ctx: CanvasRenderingContext2D, layout: Layout, now: number): void {
+    if (this.coreLinks.length === 0) {
+      return;
+    }
+    this.coreLinks = this.coreLinks.filter((link) => now < link.start + link.duration);
+    for (const link of this.coreLinks) {
+      const frame = coreLinkFrame(now - link.start);
+      if (!frame || frame.alpha <= 0) {
+        continue;
+      }
+      const from = cellCenter(link.from, layout);
+      const to = cellCenter(link.to, layout);
+      const dx = to.x - from.x;
+      const dy = to.y - from.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const arc = Math.min(dist * 0.16, layout.slot * 0.45);
+      const cx = (from.x + to.x) / 2 + (-dy / dist) * arc;
+      const cy = (from.y + to.y) / 2 + (dx / dist) * arc;
+      const pointAt = (t: number): { x: number; y: number } => {
+        const inv = 1 - t;
+        return {
+          x: inv * inv * from.x + 2 * inv * t * cx + t * t * to.x,
+          y: inv * inv * from.y + 2 * inv * t * cy + t * t * to.y,
+        };
+      };
+      const head = pointAt(frame.travel);
+      const trace = (): void => {
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        if (frame.travel >= 1) {
+          ctx.quadraticCurveTo(cx, cy, to.x, to.y);
+          return;
+        }
+        const segments = 18;
+        for (let index = 1; index <= segments; index += 1) {
+          const point = pointAt((index / segments) * frame.travel);
+          ctx.lineTo(point.x, point.y);
+        }
+      };
+      const baseWidth = Math.max(2, layout.slot * 0.085);
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      trace();
+      ctx.strokeStyle = link.color;
+      ctx.globalAlpha = frame.alpha * frame.pulse * 0.22;
+      ctx.lineWidth = baseWidth * 3.4;
+      ctx.stroke();
+      trace();
+      ctx.globalAlpha = frame.alpha * frame.pulse * 0.6;
+      ctx.lineWidth = baseWidth * 1.7;
+      ctx.stroke();
+      trace();
+      ctx.strokeStyle = COLORS.white;
+      ctx.globalAlpha = frame.alpha * frame.pulse * 0.95;
+      ctx.lineWidth = baseWidth * 0.62;
+      ctx.stroke();
+
+      const headRadius = Math.max(2, layout.slot * 0.075);
+      ctx.fillStyle = link.color;
+      ctx.globalAlpha = frame.headAlpha * frame.pulse * 0.35;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, headRadius * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = COLORS.white;
+      ctx.globalAlpha = frame.headAlpha * frame.pulse;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, headRadius, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -3437,6 +3585,10 @@ export class BoardRenderer {
         scale += 0.13 * Math.sin(t * Math.PI);
       }
     }
+    const linkGlow = this.coreLinkGlow(now);
+    if (linkGlow > 0) {
+      scale += 0.08 * linkGlow;
+    }
     const size = tokenLayout.slot * 0.68 * scale;
     const stroke = Math.max(2.2, tokenLayout.slot * 0.052);
     const idle = idleSquish(
@@ -3448,6 +3600,16 @@ export class BoardRenderer {
     );
     const bottomY = center.y + size * 0.46;
     const liftPx = idle.lift * IDLE_ANIM.core.lift * size;
+
+    if (linkGlow > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.28 * linkGlow;
+      ctx.fillStyle = COLORS.mint;
+      ctx.beginPath();
+      ctx.arc(center.x, center.y - liftPx, size * (0.8 + 0.24 * linkGlow), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(center.x, bottomY - liftPx);

@@ -1,5 +1,5 @@
 import type { Enemy, EnemyDamageCause, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos } from '../game/types';
-import { TRIGGER_BEAT_MS, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
+import { getTriggerBeatMs, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
 export const COMBAT_LUNGE_MS = 150;
 export const COMBAT_IMPACT_HOLD_MS = 130;
@@ -153,7 +153,7 @@ export function buildCombatPresentationTimeline(
         continue;
       }
       const startMs = Math.max(cursor, TRIGGER_FIRST_DELAY_MS);
-      const endMs = startMs + TRIGGER_BEAT_MS;
+      const endMs = startMs + getTriggerBeatMs(event);
       triggerTimings.push({ eventIndex, startMs, endMs });
       triggerStartBySource.set(event.source.id, startMs);
       cursor = endMs;

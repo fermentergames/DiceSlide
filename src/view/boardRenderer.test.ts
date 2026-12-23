@@ -5,7 +5,12 @@ import { planEnemyIntent } from '../game/pathing';
 import { createInitialState } from '../game/rules';
 import { getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import type { Enemy, EnemyKind, GameState, Pos } from '../game/types';
-import { getCornerStrideCueCells, resolveIntentArrow, triggerHighlightFrame } from './boardRenderer';
+import { coreLinkFrame, getCornerStrideCueCells, resolveIntentArrow, triggerHighlightFrame } from './boardRenderer';
+import {
+  CORE_LINK_BEAT_MS,
+  CORE_LINK_TRAIL_MS,
+  CORE_LINK_TRAVEL_MS,
+} from './triggerPresentation';
 
 function makeEnemy(
   kind: EnemyKind,
@@ -160,5 +165,23 @@ describe('triggerHighlightFrame', () => {
     expect(nearEnd.tileStrokeAlpha).toBeLessThan(0.02);
     expect(nearEnd.tileFillAlpha).toBeLessThan(0.01);
     expect(triggerHighlightFrame(1, 1).tileStrokeAlpha).toBe(0);
+  });
+});
+
+describe('coreLinkFrame', () => {
+  it('reaches the die before the buff beat and fades out after it', () => {
+    expect(coreLinkFrame(-1)).toBeNull();
+    expect(coreLinkFrame(0)).toMatchObject({ travel: 0, alpha: 1, headAlpha: 1 });
+    expect(coreLinkFrame(CORE_LINK_TRAVEL_MS)?.travel).toBe(1);
+    const linked = coreLinkFrame(CORE_LINK_BEAT_MS);
+    expect(linked?.travel).toBe(1);
+    expect(linked?.alpha).toBe(1);
+    expect(linked?.headAlpha).toBe(1);
+
+    const fading = coreLinkFrame(CORE_LINK_BEAT_MS + 150);
+    expect(fading?.alpha).toBeLessThan(1);
+    expect(fading?.headAlpha).toBeLessThan(1);
+    expect(coreLinkFrame(CORE_LINK_TRAIL_MS - 1)?.alpha).toBeLessThan(0.05);
+    expect(coreLinkFrame(CORE_LINK_TRAIL_MS)).toBeNull();
   });
 });

@@ -17,7 +17,7 @@ import {
   getEnemyDamageTimings,
   PLAYER_MOVE_ANIM_MS,
 } from './combatPresentation';
-import { TRIGGER_BEAT_MS, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
+import { CORE_LINK_BEAT_MS, TRIGGER_BEAT_MS, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
 type BattleEvent = Extract<GameEvent, { type: 'battle' }>;
 
@@ -343,6 +343,28 @@ describe('enemy battle presentation timeline', () => {
     ]);
     expect(timeline.durationMs).toBe(TRIGGER_FIRST_DELAY_MS + TRIGGER_BEAT_MS);
     expect(combatPresentationDurationMs(events)).toBe(TRIGGER_FIRST_DELAY_MS + TRIGGER_BEAT_MS);
+  });
+
+  it('adds the core link beat for command die buffs and advances the shared cursor', () => {
+    const battleCry: GameEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'tactic', id: 'battleCry' },
+      effects: [
+        {
+          kind: 'power',
+          targets: [{ kind: 'die', id: 10, pos: { c: 2, r: 3 }, amount: 2 }],
+        },
+      ],
+    };
+    const timeline = buildCombatPresentationTimeline([battleCry, makeEnemyBattle()]);
+    const trigger = timeline.triggerTimings[0]!;
+    expect(trigger).toEqual({
+      eventIndex: 0,
+      startMs: TRIGGER_FIRST_DELAY_MS,
+      endMs: TRIGGER_FIRST_DELAY_MS + TRIGGER_BEAT_MS + CORE_LINK_BEAT_MS,
+    });
+    expect(timeline.battleTimings[0]?.startMs).toBe(trigger.endMs);
+    expect(timeline.durationMs).toBe(timeline.battleTimings[0]!.endMs);
   });
 
   it('does not allocate a beat for quiet passive triggers', () => {

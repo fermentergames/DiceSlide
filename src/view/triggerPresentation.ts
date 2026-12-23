@@ -1,4 +1,11 @@
-import type { GameEvent, TacticTriggeredEvent } from '../game/types';
+import { getTacticDef } from '../game/tactics';
+import type {
+  GameEvent,
+  Pos,
+  TacticTriggerEffectKind,
+  TacticTriggeredEvent,
+} from '../game/types';
+import { getTriggerEffectColor } from './triggerMeta';
 
 /** Deliberate pause allocated to each catalyst/ability trigger beat. */
 export const TRIGGER_BEAT_MS = 380;
@@ -8,6 +15,95 @@ export const TRIGGER_FIRST_DELAY_MS = 160;
 export const TRIGGER_FX_MS = 1200;
 /** How long the trigger status caption remains readable in the HUD. */
 export const TRIGGER_STATUS_MS = 1700;
+/** Hold on the core-to-die connection before the buff VFX land. */
+export const CORE_LINK_BEAT_MS = 220;
+/** How quickly the glowing trail head travels from the Core to a die. */
+export const CORE_LINK_TRAVEL_MS = 140;
+/** Total lifetime of a core link trail, including its fade-out. */
+export const CORE_LINK_TRAIL_MS = 620;
+
+const CORE_BUFF_EFFECT_KINDS: ReadonlySet<TacticTriggerEffectKind> = new Set([
+  'power',
+  'nextTurnPower',
+  'backstab',
+  'leech',
+  'block',
+  'armor',
+  'deflect',
+  'stride',
+  'stun',
+  'promote',
+  'wildMerge',
+  'diagonal',
+  'pierce',
+  'resist',
+]);
+
+export interface CoreBuffTarget {
+  pos: Pos;
+  color: string;
+  dieId?: number;
+}
+
+export function isCoreBuffTrigger(event: TacticTriggeredEvent): boolean {
+  if (event.quiet || event.presentation === 'action') {
+    return false;
+  }
+  const fromCore =
+    (event.source.kind === 'tactic' &&
+      getTacticDef(event.source.id).category === 'command') ||
+    (event.source.kind === 'catalyst' && event.actor?.kind === 'core');
+  if (!fromCore) {
+    return false;
+  }
+  return event.effects.some(
+    (effect) =>
+      CORE_BUFF_EFFECT_KINDS.has(effect.kind) &&
+      effect.targets.some((target) => target.kind === 'die' && target.pos !== undefined),
+  );
+}
+
+export function getCoreBuffTriggerTargets(event: TacticTriggeredEvent): CoreBuffTarget[] {
+  if (!isCoreBuffTrigger(event)) {
+    return [];
+  }
+  const targets: CoreBuffTarget[] = [];
+  const seen = new Set<string>();
+  for (const effect of event.effects) {
+    if (!CORE_BUFF_EFFECT_KINDS.has(effect.kind)) {
+      continue;
+    }
+    const color = getTriggerEffectColor(effect.kind);
+    for (const target of effect.targets) {
+      if (target.kind !== 'die' || !target.pos) {
+        continue;
+      }
+      const key =
+        target.id !== undefined
+          ? `id:${target.id}`
+          : `pos:${target.pos.c},${target.pos.r}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      targets.push({
+        pos: { ...target.pos },
+        color,
+        ...(target.id !== undefined ? { dieId: target.id } : {}),
+      });
+    }
+  }
+  return targets;
+}
+
+/** Extra lead-in before buff VFX land so the core connection trail can reach the dice. */
+export function getCoreLinkLeadMs(event: TacticTriggeredEvent): number {
+  return isCoreBuffTrigger(event) ? CORE_LINK_BEAT_MS : 0;
+}
+
+export function getTriggerBeatMs(event: TacticTriggeredEvent): number {
+  return TRIGGER_BEAT_MS + getCoreLinkLeadMs(event);
+}
 
 export interface TriggerBeat {
   eventIndex: number;
@@ -39,9 +135,9 @@ export function buildTriggerTimeline(
 ): TriggerBeat[] {
   const beats: TriggerBeat[] = [];
   let cursor = firstDelayMs;
-  for (const { eventIndex } of getTacticTriggerEntries(events)) {
+  for (const { eventIndex, event } of getTacticTriggerEntries(events)) {
     const startMs = Math.max(cursor, firstDelayMs);
-    const endMs = startMs + TRIGGER_BEAT_MS;
+    const endMs = startMs + getTriggerBeatMs(event);
     beats.push({ eventIndex, startMs, endMs });
     cursor = endMs;
   }

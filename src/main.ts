@@ -32,7 +32,7 @@ import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
 import { RackUi } from './view/rackUi';
 import { Tooltip, buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
-import { TRIGGER_FX_MS } from './view/triggerPresentation';
+import { getCoreLinkLeadMs, TRIGGER_FX_MS } from './view/triggerPresentation';
 
 function getEl<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -150,7 +150,10 @@ function triggerFxDurationMs(events: readonly GameEvent[]): number {
   const fxDuration = reducedMotion ? 550 : TRIGGER_FX_MS;
   let end = 0;
   for (const timing of getTacticTriggerTimings(events)) {
-    end = Math.max(end, (reducedMotion ? 0 : timing.startMs) + fxDuration);
+    const event = events[timing.eventIndex];
+    const leadMs =
+      !reducedMotion && event?.type === 'tacticTriggered' ? getCoreLinkLeadMs(event) : 0;
+    end = Math.max(end, (reducedMotion ? 0 : timing.startMs) + leadMs + fxDuration);
   }
   return end;
 }

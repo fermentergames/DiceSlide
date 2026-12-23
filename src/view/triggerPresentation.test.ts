@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { GameEvent } from '../game/types';
+import type { GameEvent, TacticTriggeredEvent } from '../game/types';
+import { getTriggerEffectColor } from './triggerMeta';
 import {
   buildTriggerTimeline,
+  CORE_LINK_BEAT_MS,
+  getCoreBuffTriggerTargets,
   getTacticTriggerEntries,
+  getTriggerBeatMs,
+  isCoreBuffTrigger,
   triggerPresentationDurationMs,
   TRIGGER_BEAT_MS,
   TRIGGER_FIRST_DELAY_MS,
@@ -68,5 +73,128 @@ describe('trigger presentation timeline', () => {
     expect(getTacticTriggerEntries([action])).toEqual([]);
     expect(buildTriggerTimeline([action])).toEqual([]);
     expect(triggerPresentationDurationMs([action])).toBe(0);
+  });
+});
+
+function makeBattleCry(): TacticTriggeredEvent {
+  return {
+    type: 'tacticTriggered',
+    source: { kind: 'tactic', id: 'battleCry' },
+    effects: [
+      {
+        kind: 'power',
+        targets: [
+          { kind: 'die', id: 1, pos: { c: 1, r: 2 }, amount: 2 },
+          { kind: 'die', id: 2, pos: { c: 2, r: 2 }, amount: 2 },
+        ],
+      },
+    ],
+  };
+}
+
+describe('core buff trigger presentation', () => {
+  it('detects command die buffs and extracts unique targets with colors', () => {
+    const event = makeBattleCry();
+    expect(isCoreBuffTrigger(event)).toBe(true);
+    expect(getTriggerBeatMs(event)).toBe(TRIGGER_BEAT_MS + CORE_LINK_BEAT_MS);
+    expect(getCoreBuffTriggerTargets(event)).toEqual([
+      { pos: { c: 1, r: 2 }, color: getTriggerEffectColor('power'), dieId: 1 },
+      { pos: { c: 2, r: 2 }, color: getTriggerEffectColor('power'), dieId: 2 },
+    ]);
+
+    const holdTheLine: TacticTriggeredEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'tactic', id: 'holdTheLine' },
+      effects: [
+        {
+          kind: 'armor',
+          targets: [{ kind: 'die', id: 5, pos: { c: 2, r: 3 }, amount: 1 }],
+        },
+        {
+          kind: 'deflect',
+          targets: [{ kind: 'die', id: 5, pos: { c: 2, r: 3 }, amount: 1 }],
+        },
+      ],
+    };
+    expect(getCoreBuffTriggerTargets(holdTheLine)).toEqual([
+      { pos: { c: 2, r: 3 }, color: getTriggerEffectColor('armor'), dieId: 5 },
+    ]);
+  });
+
+  it('detects wave-start core catalysts that buff dice', () => {
+    const waveRunner: TacticTriggeredEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'waveRunner' },
+      actor: { kind: 'core', pos: { c: 2, r: 4 } },
+      effects: [
+        {
+          kind: 'stride',
+          targets: [{ kind: 'die', id: 3, pos: { c: 1, r: 1 }, amount: 1 }],
+        },
+      ],
+    };
+    expect(isCoreBuffTrigger(waveRunner)).toBe(true);
+    expect(getCoreBuffTriggerTargets(waveRunner)).toEqual([
+      { pos: { c: 1, r: 1 }, color: getTriggerEffectColor('stride'), dieId: 3 },
+    ]);
+    expect(getTriggerBeatMs(waveRunner)).toBe(TRIGGER_BEAT_MS + CORE_LINK_BEAT_MS);
+  });
+
+  it('excludes non-core, non-buff, quiet, and action triggers', () => {
+    const dieCatalyst: TacticTriggeredEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'leapfrogMomentum' },
+      actor: { kind: 'die', id: 1, pos: { c: 1, r: 1 } },
+      effects: [
+        { kind: 'power', targets: [{ kind: 'die', id: 1, pos: { c: 1, r: 1 }, amount: 1 }] },
+      ],
+    };
+    const waveHeal: TacticTriggeredEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'waveMending' },
+      actor: { kind: 'core', pos: { c: 2, r: 4 } },
+      effects: [
+        { kind: 'heal', targets: [{ kind: 'die', id: 1, pos: { c: 1, r: 1 }, amount: 1 }] },
+      ],
+    };
+    const commandHeal: TacticTriggeredEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'tactic', id: 'fieldMending' },
+      effects: [
+        { kind: 'heal', targets: [{ kind: 'die', id: 1, pos: { c: 1, r: 1 }, amount: 1 }] },
+      ],
+    };
+    const fieldCard: TacticTriggeredEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'tactic', id: 'rackSurge' },
+      effects: [
+        { kind: 'rackFill', targets: [{ kind: 'rack', slot: 0, amount: 2 }] },
+      ],
+    };
+    const quiet = { ...makeBattleCry(), quiet: true };
+    const action = { ...makeBattleCry(), presentation: 'action' as const };
+
+    for (const event of [dieCatalyst, waveHeal, commandHeal, fieldCard, quiet, action]) {
+      expect(isCoreBuffTrigger(event)).toBe(false);
+      expect(getCoreBuffTriggerTargets(event)).toEqual([]);
+      expect(getTriggerBeatMs(event)).toBe(TRIGGER_BEAT_MS);
+    }
+  });
+
+  it('extends the trigger beat and following beat cursor for core buff triggers', () => {
+    const events: GameEvent[] = [makeBattleCry(), makeTrigger('stride')];
+    const beats = buildTriggerTimeline(events, 100);
+    expect(beats).toEqual([
+      {
+        eventIndex: 0,
+        startMs: 100,
+        endMs: 100 + TRIGGER_BEAT_MS + CORE_LINK_BEAT_MS,
+      },
+      {
+        eventIndex: 1,
+        startMs: 100 + TRIGGER_BEAT_MS + CORE_LINK_BEAT_MS,
+        endMs: 100 + CORE_LINK_BEAT_MS + TRIGGER_BEAT_MS * 2,
+      },
+    ]);
   });
 });
