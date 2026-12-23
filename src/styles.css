@@ -1517,6 +1517,10 @@ button:focus-visible {
   display: none;
 }
 
+.field-cap-pill {
+  background: var(--mint-soft);
+}
+
 .upgrade-choices {
   display: flex;
   flex-direction: column;

@@ -102,6 +102,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     nextId,
     grid,
     core: { pos: corePos, hp: coreHp, maxHp: coreHp, deflectCharges: 0 },
+    maxFieldDice: BALANCE.startingFieldDiceLimit,
     dice,
     enemies,
     projectiles: [],

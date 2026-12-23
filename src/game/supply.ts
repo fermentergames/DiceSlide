@@ -6,9 +6,10 @@ import {
   isSamePos,
   isTerrainBlocked,
 } from './grid';
+import { isEndlessMode } from './modes';
 import type { GameState, Pos } from './types';
 
-export type RackAvailabilityReason = 'notPlaying' | 'noDice' | 'zoneFull';
+export type RackAvailabilityReason = 'notPlaying' | 'noDice' | 'fieldFull' | 'zoneFull';
 
 export interface RackAvailability {
   ok: boolean;
@@ -31,6 +32,23 @@ export function getEmptyDeployCells(state: GameState): Pos[] {
   );
 }
 
+/** Deploy-zone cells free for a reinforcement die, excluding care packages. */
+export function getReinforcementDeployCells(state: GameState): Pos[] {
+  return getEmptyDeployCells(state).filter(
+    (pos) => !state.carePackages.some((pkg) => isSamePos(pkg.pos, pos)),
+  );
+}
+
+/** Whether Endless still has room under the live-dice limit; other modes are uncapped. */
+export function hasFieldDiceCapacity(state: GameState): boolean {
+  return !isEndlessMode(state) || state.dice.length < state.maxFieldDice;
+}
+
+/** Empty deploy cells when a rack placement is allowed; no cells while the field is capped. */
+export function getPlacementCells(state: GameState): Pos[] {
+  return hasFieldDiceCapacity(state) ? getEmptyDeployCells(state) : [];
+}
+
 export function getReadyRackIndices(state: GameState): number[] {
   const indices: number[] = [];
   state.rack.forEach((slot, index) => {
@@ -47,6 +65,9 @@ export function getRackAvailability(state: GameState): RackAvailability {
   }
   if (getReadyRackIndices(state).length === 0) {
     return { ok: false, reason: 'noDice' };
+  }
+  if (!hasFieldDiceCapacity(state)) {
+    return { ok: false, reason: 'fieldFull' };
   }
   if (getEmptyDeployCells(state).length === 0) {
     return { ok: false, reason: 'zoneFull' };

@@ -195,6 +195,8 @@ export interface GameState {
   nextId: number;
   grid: GridSize;
   core: CoreState;
+  /** Maximum number of live dice allowed on the field in Endless. */
+  maxFieldDice: number;
   dice: PlayerDie[];
   enemies: Enemy[];
   projectiles: Projectile[];
@@ -270,6 +272,7 @@ export type TacticTriggerEffectKind =
   | 'rackFill'
   | 'carePackage'
   | 'wildMerge'
+  | 'reinforce'
   | 'jump'
   | 'diagonal'
   | 'pierce'
@@ -343,7 +346,8 @@ export type EnemyDamageCause =
   | 'coreRetribution'
   | 'mergeLine'
   | 'siegeTower'
-  | 'encircle';
+  | 'encircle'
+  | 'sixShooter';
 
 export type EnemyDamageHit = MergeBlastHit;
 
@@ -510,6 +514,16 @@ export type GameEvent =
       dieHpAfter: number | null;
       damage: number;
       coreHp: number | null;
+    }
+  | {
+      type: 'dieShot';
+      dieId: number;
+      from: Pos;
+      dir: Pos;
+      cells: Pos[];
+      targetEnemyId: number | null;
+      targetPos: Pos | null;
+      damage: number;
     }
   | {
       type: 'hazardCreated';

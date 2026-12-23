@@ -267,8 +267,8 @@ describe('new catalyst batch', () => {
       to: { c: 3, r: 3 },
     });
     expect(rowResult.changed).toBe(true);
-    expect(rowResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(2);
-    expect(rowResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(2);
+    expect(rowResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(1);
+    expect(rowResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(1);
     expect(rowResult.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(3);
     expect(rowResult.state.enemies.find((enemy) => enemy.id === 4)?.hp).toBe(3);
     const rowDamage = rowResult.events.find(
@@ -280,7 +280,7 @@ describe('new catalyst batch', () => {
       axis: 'row',
     });
     expect(rowDamage?.hits.map((hit) => hit.enemyId)).toEqual([1, 2]);
-    expect(rowDamage?.hits.every((hit) => hit.enemyHpAfter === 2)).toBe(true);
+    expect(rowDamage?.hits.every((hit) => hit.enemyHpAfter === 1)).toBe(true);
 
     const vertical = makeState({
       grid: { ...grid },
@@ -304,8 +304,8 @@ describe('new catalyst batch', () => {
       to: { c: 3, r: 3 },
     });
     expect(colResult.changed).toBe(true);
-    expect(colResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(2);
-    expect(colResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(2);
+    expect(colResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(1);
+    expect(colResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(1);
     expect(colResult.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(3);
     expect(colResult.state.enemies.find((enemy) => enemy.id === 4)?.hp).toBe(3);
     const colDamage = colResult.events.find(
@@ -344,8 +344,8 @@ describe('new catalyst batch', () => {
       to: { c: 3, r: 3 },
     });
     expect(rowResult.changed).toBe(true);
-    expect(rowResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(2);
-    expect(rowResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(2);
+    expect(rowResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(1);
+    expect(rowResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(1);
     expect(rowResult.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(3);
     expect(rowResult.state.enemies.find((enemy) => enemy.id === 4)?.hp).toBe(3);
 
@@ -371,8 +371,8 @@ describe('new catalyst batch', () => {
       to: { c: 3, r: 3 },
     });
     expect(colResult.changed).toBe(true);
-    expect(colResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(2);
-    expect(colResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(2);
+    expect(colResult.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(1);
+    expect(colResult.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(1);
     expect(colResult.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(3);
     expect(colResult.state.enemies.find((enemy) => enemy.id === 4)?.hp).toBe(3);
   });
@@ -399,8 +399,8 @@ describe('new catalyst batch', () => {
     expect(result.changed).toBe(true);
     expect(result.state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
     expect(result.state.enemies.some((enemy) => enemy.id === 2)).toBe(false);
-    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(2);
-    expect(result.state.enemies.find((enemy) => enemy.id === 4)?.hp).toBe(1);
+    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(1);
+    expect(result.state.enemies.some((enemy) => enemy.id === 4)).toBe(false);
     expect(result.state.dice.find((die) => die.id === 2)?.hp).toBe(3);
   });
 
@@ -453,7 +453,7 @@ describe('new catalyst batch', () => {
     const state = makeState({
       catalysts: ['strideBy'],
       dice: [makeDie(1, { c: 0, r: 2 }, 1, 1, { strideCharges: 1 })],
-      enemies: [makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 3, maxHp: 3, attack: 2 })],
+      enemies: [makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 5, maxHp: 5, attack: 2 })],
     });
     const result = dispatchPlayerAction(state, {
       type: 'moveDie',
@@ -461,9 +461,7 @@ describe('new catalyst batch', () => {
       to: { c: 2, r: 2 },
     });
     expect(result.changed).toBe(true);
-    expect(result.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(
-      3 - TACTIC_TUNING.strideByDamage,
-    );
+    expect(result.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(2);
     expect(result.state.dice[0]?.hp).toBe(1);
     expect(result.state.dice[0]?.pos).toEqual({ c: 2, r: 2 });
     const strideTrigger = result.events.find(
@@ -486,14 +484,14 @@ describe('new catalyst batch', () => {
       {
         enemyId: 1,
         enemyPos: { c: 1, r: 2 },
-        enemyHpBefore: 3,
-        enemyHpAfter: 1,
+        enemyHpBefore: 5,
+        enemyHpAfter: 2,
         enemyRemoved: false,
       },
     ]);
   });
 
-  it('advances the rack by one fill step when a friendly die dies with Rack Salvage', () => {
+  it('fills a rack slot when a friendly die dies with Rack Salvage', () => {
     const state = makeState({
       catalysts: ['salvage'],
       dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
@@ -521,7 +519,9 @@ describe('new catalyst batch', () => {
     const events: GameEvent[] = [];
     runEnemyPhase(state, events);
     expect(state.dice).toHaveLength(0);
-    expect(state.rack[0]?.fillTurns).toBe(TACTIC_TUNING.salvageRackSteps);
+    expect(state.rack[0]?.die).not.toBeNull();
+    expect(state.rack[0]?.fillTurns).toBe(0);
+    expect(events.filter((event) => event.type === 'rackSlotFilled')).toHaveLength(1);
     expect(
       events.some(
         (event) =>
@@ -626,7 +626,7 @@ describe('new catalyst batch', () => {
       .filter((die) => die.pos.r === 5)
       .map((die) => die.buffs.powerNext)
       .sort();
-    expect(bottomBonus).toEqual([0, TACTIC_TUNING.patientEdgePower]);
+    expect(bottomBonus).toEqual([0, 2]);
     const topStride = result.state.dice
       .filter((die) => die.pos.r === 0)
       .map((die) => die.buffs.strideCharges)

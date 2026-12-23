@@ -457,4 +457,50 @@ describe('enemy battle presentation timeline', () => {
       Math.round((PLAYER_MOVE_ANIM_MS * 2) / 3),
     );
   });
+
+  it('times Six-Shooter damage along the projectile path from the catalyst beat', () => {
+    const trigger: GameEvent = {
+      type: 'tacticTriggered',
+      source: { kind: 'catalyst', id: 'sixShooter' },
+      effects: [
+        {
+          kind: 'damage',
+          targets: [{ kind: 'enemy', id: 1, pos: { c: 4, r: 2 }, amount: 2 }],
+        },
+      ],
+    };
+    const shot: GameEvent = {
+      type: 'dieShot',
+      dieId: 10,
+      from: { c: 2, r: 2 },
+      dir: { c: 1, r: 0 },
+      cells: [
+        { c: 3, r: 2 },
+        { c: 4, r: 2 },
+      ],
+      targetEnemyId: 1,
+      targetPos: { c: 4, r: 2 },
+      damage: 2,
+    };
+    const damage: GameEvent = {
+      type: 'enemyDamaged',
+      cause: 'sixShooter',
+      origin: { c: 2, r: 2 },
+      dir: { c: 1, r: 0 },
+      hits: [
+        {
+          enemyId: 1,
+          enemyPos: { c: 4, r: 2 },
+          enemyHpBefore: 5,
+          enemyHpAfter: 3,
+          enemyRemoved: false,
+        },
+      ],
+    };
+    const timeline = buildCombatPresentationTimeline([trigger, shot, damage]);
+    expect(timeline.triggerTimings[0]?.startMs).toBe(TRIGGER_FIRST_DELAY_MS);
+    expect(timeline.enemyDamageTimings[0]?.hits[0]?.impactMs).toBe(
+      TRIGGER_FIRST_DELAY_MS + AREA_DAMAGE_LEAD_MS + AREA_DAMAGE_STEP_MS * 2,
+    );
+  });
 });

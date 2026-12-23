@@ -2,9 +2,9 @@ import { findCarePackageAt } from './carePackageBoard';
 import { createLocalRng } from './rng';
 import {
   applyTactic,
+  getTacticOfferWeight,
   isTacticAvailable,
   TACTIC_DEFS,
-  TACTIC_RARITY_WEIGHTS,
   TACTIC_TUNING,
   type CommandId,
   type TacticDef,
@@ -37,7 +37,7 @@ export function getCarePackageCommandOffers(
   const offers: CommandId[] = [];
   while (offers.length < target && remaining.length > 0) {
     const totalWeight = remaining.reduce(
-      (total, def) => total + TACTIC_RARITY_WEIGHTS[def.rarity],
+      (total, def) => total + getTacticOfferWeight(def),
       0,
     );
     let roll = next() * totalWeight;
@@ -47,7 +47,7 @@ export function getCarePackageCommandOffers(
       if (!def) {
         continue;
       }
-      roll -= TACTIC_RARITY_WEIGHTS[def.rarity];
+      roll -= getTacticOfferWeight(def);
       if (roll < 0) {
         pickedIndex = index;
         break;

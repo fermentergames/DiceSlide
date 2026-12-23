@@ -24,8 +24,9 @@ import {
   runEnemyPhase,
 } from './rules';
 import { getEnemyIntents } from './selectors';
-import { isValidPlacementCell } from './supply';
+import { getRackAvailability, isValidPlacementCell } from './supply';
 import {
+  applyTactic,
   emptyDieBuffs,
   getDieAbilities,
   getDieBasePower,
@@ -291,6 +292,97 @@ describe('setup and rolls', () => {
         false,
       );
     }
+  });
+});
+
+describe('Endless field dice limit', () => {
+  it('starts at three and rejects a fourth rack placement until room opens', () => {
+    expect(createInitialState(2).maxFieldDice).toBe(BALANCE.startingFieldDiceLimit);
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 4 }, 2, 2),
+        makeDie(2, { c: 2, r: 3 }, 2, 2),
+        makeDie(3, { c: 0, r: 4 }, 1, 1),
+      ],
+      rack: [
+        { die: 1, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    expect(getRackAvailability(state)).toEqual({ ok: false, reason: 'fieldFull' });
+    expect(
+      dispatchPlayerAction(state, { type: 'placeRackDie', slot: 0, pos: { c: 1, r: 4 } }).changed,
+    ).toBe(false);
+
+    const merged = dispatchPlayerAction(state, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+    });
+    expect(merged.changed).toBe(true);
+    expect(merged.state.dice).toHaveLength(2);
+    expect(getRackAvailability(merged.state).ok).toBe(true);
+    const placed = dispatchPlayerAction(merged.state, {
+      type: 'placeRackDie',
+      slot: 0,
+      pos: { c: 1, r: 4 },
+    });
+    expect(placed.changed).toBe(true);
+    expect(placed.state.dice).toHaveLength(3);
+  });
+
+  it('raises the cap with repeatable Field Expansion and allows a fourth die', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 4 }, 2, 2),
+        makeDie(2, { c: 2, r: 3 }, 2, 2),
+        makeDie(3, { c: 0, r: 4 }, 1, 1),
+      ],
+      rack: [
+        { die: 1, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    const events: GameEvent[] = [];
+    applyTactic(state, 'fieldExpansion', events);
+    applyTactic(state, 'fieldExpansion', events);
+    expect(state.maxFieldDice).toBe(BALANCE.startingFieldDiceLimit + 2);
+
+    const placed = dispatchPlayerAction(state, {
+      type: 'placeRackDie',
+      slot: 0,
+      pos: { c: 1, r: 4 },
+    });
+    expect(placed.changed).toBe(true);
+    expect(placed.state.dice).toHaveLength(4);
+    expect(placed.state.maxFieldDice).toBe(BALANCE.startingFieldDiceLimit + 2);
+  });
+
+  it('leaves non-Endless modes uncapped', () => {
+    const state = makeState({
+      mode: 'classic',
+      maxFieldDice: 1,
+      dice: [
+        makeDie(1, { c: 0, r: 4 }),
+        makeDie(2, { c: 0, r: 5 }),
+        makeDie(3, { c: 1, r: 4 }),
+      ],
+      rack: [
+        { die: 1, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    expect(getRackAvailability(state).reason).toBeNull();
+    const placed = dispatchPlayerAction(state, {
+      type: 'placeRackDie',
+      slot: 0,
+      pos: { c: 3, r: 4 },
+    });
+    expect(placed.changed).toBe(true);
+    expect(placed.state.dice).toHaveLength(4);
   });
 });
 

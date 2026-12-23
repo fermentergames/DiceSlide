@@ -65,7 +65,7 @@ import {
   planEnemyIntent,
 } from './pathing';
 import { createLocalRng, nextRandom, rollDie } from './rng';
-import { isValidPlacementCell } from './supply';
+import { getReinforcementDeployCells, hasFieldDiceCapacity, isValidPlacementCell } from './supply';
 import type {
   BattleOutcome,
   Enemy,
@@ -104,12 +104,14 @@ import {
   getDieBasePower,
   getTacticOffers,
   getTempCatalystLeechHeal,
+  getCatalystAmount,
   hasCatalyst,
   hasFormationAlly,
   hasTempCatalyst,
   isAdjacentToCore,
   isCornerPos,
   isEndless,
+  isScatteredStepsActive,
   QUIET_TRIGGER_CATALYSTS,
   TACTIC_DEFS,
   TACTIC_TUNING,
@@ -232,12 +234,13 @@ function killDie(
   }
   const actor = { kind: 'die' as const, id: dying.id, pos: { ...pos } };
   if (hasCatalyst(state, 'deathThroes')) {
+    const amount = getCatalystAmount(state, 'deathThroes', TACTIC_TUNING.deathThroesPower);
     const adjacent = getAdjacent8Cells(state.grid, pos);
     const targets: TacticTriggerTarget[] = [];
     for (const die of state.dice) {
       if (adjacent.some((cell) => isSamePos(cell, die.pos))) {
-        die.buffs.powerNext += TACTIC_TUNING.deathThroesPower;
-        targets.push(dieTriggerTarget(die, TACTIC_TUNING.deathThroesPower));
+        die.buffs.powerNext += amount;
+        targets.push(dieTriggerTarget(die, amount));
       }
     }
     pushTacticTrigger(
@@ -248,10 +251,11 @@ function killDie(
     );
   }
   if (hasCatalyst(state, 'vengeance')) {
+    const amount = getCatalystAmount(state, 'vengeance', TACTIC_TUNING.vengeancePower);
     const targets: TacticTriggerTarget[] = [];
     for (const die of state.dice) {
-      die.buffs.powerNext += TACTIC_TUNING.vengeancePower;
-      targets.push(dieTriggerTarget(die, TACTIC_TUNING.vengeancePower));
+      die.buffs.powerNext += amount;
+      targets.push(dieTriggerTarget(die, amount));
     }
     pushTacticTrigger(
       triggerEvents,
@@ -366,12 +370,13 @@ function handleEnemyDeathEffects(
   triggerEvents: GameEvent[] = events,
 ): void {
   if (hasCatalyst(state, 'soulHarvest')) {
+    const amount = getCatalystAmount(state, 'soulHarvest', TACTIC_TUNING.soulHarvestPower);
     const adjacent = getAdjacent8Cells(state.grid, enemy.pos);
     const targets: TacticTriggerTarget[] = [];
     for (const die of state.dice) {
       if (adjacent.some((cell) => isSamePos(cell, die.pos))) {
-        die.buffs.powerNext += TACTIC_TUNING.soulHarvestPower;
-        targets.push(dieTriggerTarget(die, TACTIC_TUNING.soulHarvestPower));
+        die.buffs.powerNext += amount;
+        targets.push(dieTriggerTarget(die, amount));
       }
     }
     pushTacticTrigger(
@@ -448,6 +453,11 @@ function applyIntimidatingKill(
   if (!hasCatalyst(state, 'intimidatingKill') || killedEnemies.length === 0) {
     return;
   }
+  const stagger = getCatalystAmount(
+    state,
+    'intimidatingKill',
+    TACTIC_TUNING.intimidatingKillStagger,
+  );
   const staggered = new Map<number, { enemy: Enemy; amount: number }>();
   for (const killed of killedEnemies) {
     const adjacent = getAdjacent8Cells(state.grid, killed.pos);
@@ -456,14 +466,14 @@ function applyIntimidatingKill(
         continue;
       }
       if (adjacent.some((cell) => isSamePos(cell, enemy.pos))) {
-        enemy.countdown += TACTIC_TUNING.intimidatingKillStagger;
+        enemy.countdown += stagger;
         const entry = staggered.get(enemy.id);
         if (entry) {
-          entry.amount += TACTIC_TUNING.intimidatingKillStagger;
+          entry.amount += stagger;
         } else {
           staggered.set(enemy.id, {
             enemy,
-            amount: TACTIC_TUNING.intimidatingKillStagger,
+            amount: stagger,
           });
         }
       }
@@ -498,7 +508,7 @@ function applyDeathBlast(
   applyEnemyAreaDamage(
     state,
     cells,
-    TACTIC_TUNING.deathBlastDamage,
+    getCatalystAmount(state, 'deathBlast', TACTIC_TUNING.deathBlastDamage),
     { kind: 'catalyst', id: 'deathBlast' },
     events,
     triggerEvents,
@@ -599,7 +609,9 @@ function applyEnemyAreaDamage(
       handleEnemyDeathEffects(state, enemy, events, triggerEvents);
     }
     if (isEndless(state) && hasCatalyst(state, 'killChain') && killed.length > 0) {
-      const gained = TACTIC_TUNING.killChainExtraActions * killed.length;
+      const gained =
+        getCatalystAmount(state, 'killChain', TACTIC_TUNING.killChainExtraActions) *
+        killed.length;
       state.extraActions += gained;
       pushTacticTrigger(
         triggerEvents,
@@ -700,6 +712,7 @@ function reconcileFormationCharges(
     if (!owned && !ownedBefore) {
       continue;
     }
+    const amount = getCatalystAmount(nextState, source.id, source.amount);
     const activeBefore = ownedBefore
       ? getFormationChargeMembers(previousState, source)
       : new Set<number>();
@@ -711,7 +724,7 @@ function reconcileFormationCharges(
       if (!owned || !activeAfter.has(die.id)) {
         die.buffs[source.field] = 0;
       } else if (!ownedBefore || !activeBefore.has(die.id)) {
-        die.buffs[source.field] = source.amount;
+        die.buffs[source.field] = amount;
         newlyGranted.push(die);
       }
     }
@@ -723,7 +736,7 @@ function reconcileFormationCharges(
         [
           {
             kind: source.effectKind,
-            targets: newlyGranted.map((die) => dieTriggerTarget(die, source.amount)),
+            targets: newlyGranted.map((die) => dieTriggerTarget(die, amount)),
           },
         ],
         { kind: 'die', id: first.id, pos: { ...first.pos } },
@@ -739,8 +752,9 @@ function refreshFormationCharges(state: GameState): void {
   for (const source of FORMATION_CHARGE_SOURCES) {
     const owned = hasCatalyst(state, source.id);
     const active = owned ? getFormationChargeMembers(state, source) : new Set<number>();
+    const amount = getCatalystAmount(state, source.id, source.amount);
     for (const die of state.dice) {
-      die.buffs[source.field] = owned && active.has(die.id) ? source.amount : 0;
+      die.buffs[source.field] = owned && active.has(die.id) ? amount : 0;
     }
   }
 }
@@ -778,7 +792,7 @@ function applyEncircleCrush(
   applyEnemyAreaDamage(
     state,
     targets.map((enemy) => ({ ...enemy.pos })),
-    TACTIC_TUNING.encircleDamage,
+    getCatalystAmount(state, 'encircle', TACTIC_TUNING.encircleDamage),
     { kind: 'catalyst', id: 'encircle' },
     events,
     events,
@@ -812,7 +826,7 @@ function applyFormationTurnEffects(state: GameState, events: GameEvent[]): void 
       applyEnemyAreaDamage(
         state,
         adjacentTiles,
-        TACTIC_TUNING.siegeTowerDamage,
+        getCatalystAmount(state, 'siegeTower', TACTIC_TUNING.siegeTowerDamage),
         { kind: 'catalyst', id: 'siegeTower' },
         events,
         events,
@@ -841,9 +855,10 @@ function applyMergeBlast(state: GameState, die: PlayerDie, events: GameEvent[]):
   }
   const hits: MergeBlastHit[] = [];
   const killed: Enemy[] = [];
+  const damage = getCatalystAmount(state, 'mergeBlast', TACTIC_TUNING.mergeBlastDamage);
   for (const enemy of targets) {
     const enemyHpBefore = enemy.hp;
-    const enemyHpAfter = Math.max(0, enemyHpBefore - TACTIC_TUNING.mergeBlastDamage);
+    const enemyHpAfter = Math.max(0, enemyHpBefore - damage);
     enemy.hp = enemyHpAfter;
     const enemyRemoved = enemyHpAfter <= 0;
     hits.push({
@@ -864,7 +879,7 @@ function applyMergeBlast(state: GameState, die: PlayerDie, events: GameEvent[]):
     type: 'mergeBlast',
     dieId: die.id,
     pos: { ...die.pos },
-    damage: TACTIC_TUNING.mergeBlastDamage,
+    damage,
     hits,
   });
   pushTacticTrigger(
@@ -889,7 +904,9 @@ function applyMergeBlast(state: GameState, die: PlayerDie, events: GameEvent[]):
     handleEnemyDeathEffects(state, enemy, events);
   }
   if (isEndless(state) && hasCatalyst(state, 'killChain') && killed.length > 0) {
-    const gained = TACTIC_TUNING.killChainExtraActions * killed.length;
+    const gained =
+      getCatalystAmount(state, 'killChain', TACTIC_TUNING.killChainExtraActions) *
+      killed.length;
     state.extraActions += gained;
     pushTacticTrigger(
       events,
@@ -903,12 +920,22 @@ function applyMergeBlast(state: GameState, die: PlayerDie, events: GameEvent[]):
 function applyPostAttackCatalystRewards(
   state: GameState,
   die: PlayerDie,
+  anyAbove: boolean,
   anyOutside: boolean,
   anyInside: boolean,
   kills: number,
   triggerEvents: GameEvent[],
 ): void {
   const actor = { kind: 'die' as const, id: die.id, pos: { ...die.pos } };
+  if (hasCatalyst(state, 'highGuard') && anyAbove) {
+    die.buffs.armor += TACTIC_TUNING.highGuardArmor;
+    pushTacticTrigger(
+      triggerEvents,
+      { kind: 'catalyst', id: 'highGuard' },
+      [{ kind: 'armor', targets: [dieTriggerTarget(die, TACTIC_TUNING.highGuardArmor)] }],
+      actor,
+    );
+  }
   if (hasCatalyst(state, 'sidestepGuard') && anyOutside) {
     die.buffs.armor += TACTIC_TUNING.sidestepGuardArmor;
     pushTacticTrigger(
@@ -969,14 +996,19 @@ function applyPostAttackCatalystRewards(
     }
   }
   if (kills > 0 && hasCatalyst(state, 'killersStride')) {
-    die.buffs.strideCharges += TACTIC_TUNING.killersStrideCharges;
+    const amount = getCatalystAmount(
+      state,
+      'killersStride',
+      TACTIC_TUNING.killersStrideCharges,
+    );
+    die.buffs.strideCharges += amount;
     pushTacticTrigger(
       triggerEvents,
       { kind: 'catalyst', id: 'killersStride' },
       [
         {
           kind: 'stride',
-          targets: [dieTriggerTarget(die, TACTIC_TUNING.killersStrideCharges)],
+          targets: [dieTriggerTarget(die, amount)],
         },
       ],
       actor,
@@ -1340,6 +1372,46 @@ function teleportEnemyAfterHit(state: GameState, enemy: Enemy, events: GameEvent
   });
 }
 
+function placeReinforcementDie(state: GameState, events: GameEvent[]): PlayerDie | null {
+  if (!hasFieldDiceCapacity(state)) {
+    return null;
+  }
+  const cells = getReinforcementDeployCells(state);
+  if (cells.length === 0) {
+    return null;
+  }
+  const rng = createLocalRng(
+    state.seed,
+    state.waveIndex,
+    state.actionsTaken,
+    state.nextId,
+    0x7265696e,
+  );
+  const index = Math.min(cells.length - 1, Math.floor(rng() * cells.length));
+  const pos = cells[index];
+  if (!pos) {
+    return null;
+  }
+  const level = TACTIC_TUNING.reinforcementsLevel;
+  const die: PlayerDie = {
+    id: state.nextId,
+    pos: { ...pos },
+    level,
+    hp: level,
+    buffs: emptyDieBuffs(),
+  };
+  state.nextId += 1;
+  state.dice.push(die);
+  events.push({
+    type: 'diePlaced',
+    dieId: die.id,
+    pos: { ...die.pos },
+    level: die.level,
+    hp: die.hp,
+  });
+  return die;
+}
+
 function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   events.push({
     type: 'waveSpawned',
@@ -1388,6 +1460,22 @@ function spawnWave(state: GameState, wave: WaveDef, events: GameEvent[]): void {
   }
   if (isEndless(state)) {
     const coreActor = { kind: 'core' as const, pos: { ...state.core.pos } };
+    if (hasCatalyst(state, 'reinforcements')) {
+      const reinforced = placeReinforcementDie(state, events);
+      if (reinforced) {
+        pushTacticTrigger(
+          events,
+          { kind: 'catalyst', id: 'reinforcements' },
+          [
+            {
+              kind: 'reinforce',
+              targets: [positionTriggerTarget('tile', reinforced.pos, reinforced.level)],
+            },
+          ],
+          coreActor,
+        );
+      }
+    }
     if (hasCatalyst(state, 'coreSentinel')) {
       const targets: TacticTriggerTarget[] = [];
       for (const die of state.dice) {
@@ -1478,6 +1566,7 @@ function createStateForWave(
     nextId: 1,
     grid,
     core: { pos: corePos, hp: coreHp, maxHp: coreHp, deflectCharges: 0 },
+    maxFieldDice: BALANCE.startingFieldDiceLimit,
     dice: [],
     enemies: [],
     projectiles: [],
@@ -1631,7 +1720,10 @@ function applyPlayerAttack(
     }
     if (hasCatalyst(state, 'formation') && hasFormationAlly(state, die)) {
       pushAttackCatalyst('formation', [
-        { kind: 'damage', targets: makeTargets(TACTIC_TUNING.formationPower) },
+        {
+          kind: 'damage',
+          targets: makeTargets(getCatalystAmount(state, 'formation', TACTIC_TUNING.formationPower)),
+        },
       ]);
     }
     if (hasCatalyst(state, 'battleSquare') && die.buffs.battleSquarePower > 0) {
@@ -1677,7 +1769,9 @@ function applyPlayerAttack(
 
   if (endless) {
     if (preview.kind === 'diagonal') {
-      die.buffs.diagonalCharges = Math.max(0, die.buffs.diagonalCharges - 1);
+      if (!isScatteredStepsActive(state)) {
+        die.buffs.diagonalCharges = Math.max(0, die.buffs.diagonalCharges - 1);
+      }
     } else if (preview.kind === 'pierce') {
       die.buffs.pierceCharges = Math.max(0, die.buffs.pierceCharges - 1);
     }
@@ -1784,7 +1878,9 @@ function applyPlayerAttack(
       handleEnemyDeathEffects(state, killed, events, triggerEvents);
     }
     if (isEndless(state) && hasCatalyst(state, 'killChain') && killedEnemies.length > 0) {
-      const gained = TACTIC_TUNING.killChainExtraActions * killedEnemies.length;
+      const gained =
+        getCatalystAmount(state, 'killChain', TACTIC_TUNING.killChainExtraActions) *
+        killedEnemies.length;
       state.extraActions += gained;
       pushExtraActionsCatalyst('killChain', gained);
     }
@@ -1800,19 +1896,16 @@ function applyPlayerAttack(
     }
     if (die.hp > 0) {
       if (hasCatalyst(state, 'executionersChain') && killedEnemies.length > 0) {
-        const amount = TACTIC_TUNING.executionersChainPower * killedEnemies.length;
+        const amount =
+          getCatalystAmount(
+            state,
+            'executionersChain',
+            TACTIC_TUNING.executionersChainPower,
+          ) * killedEnemies.length;
         die.buffs.powerNext += amount;
         pushAttackCatalyst('executionersChain', [
           { kind: 'power', targets: [dieTriggerTarget(die, amount)] },
         ]);
-      }
-      if (hasCatalyst(state, 'plunge') && anyAbove) {
-        const healed = healDie(state, die, TACTIC_TUNING.plungeHeal, events);
-        if (healed > 0) {
-          pushAttackCatalyst('plunge', [
-            { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
-          ]);
-        }
       }
       if (leechAmount > 0 && anyDamage) {
         healDie(state, die, leechAmount, events);
@@ -1846,6 +1939,7 @@ function applyPlayerAttack(
       applyPostAttackCatalystRewards(
         state,
         die,
+        anyAbove,
         anyOutside,
         anyInside,
         killedEnemies.length,
@@ -1929,7 +2023,9 @@ function applyPlayerAttack(
     handleEnemyDeathEffects(state, killed, events, triggerEvents);
   }
   if (isEndless(state) && hasCatalyst(state, 'killChain') && killedEnemies.length > 0) {
-    const gained = TACTIC_TUNING.killChainExtraActions * killedEnemies.length;
+    const gained =
+      getCatalystAmount(state, 'killChain', TACTIC_TUNING.killChainExtraActions) *
+      killedEnemies.length;
     state.extraActions += gained;
     pushExtraActionsCatalyst('killChain', gained);
   }
@@ -1941,19 +2037,16 @@ function applyPlayerAttack(
   }
   if (die.hp > 0) {
     if (hasCatalyst(state, 'executionersChain') && killedEnemies.length > 0) {
-      const amount = TACTIC_TUNING.executionersChainPower * killedEnemies.length;
+      const amount =
+        getCatalystAmount(
+          state,
+          'executionersChain',
+          TACTIC_TUNING.executionersChainPower,
+        ) * killedEnemies.length;
       die.buffs.powerNext += amount;
       pushAttackCatalyst('executionersChain', [
         { kind: 'power', targets: [dieTriggerTarget(die, amount)] },
       ]);
-    }
-    if (hasCatalyst(state, 'plunge') && anyAbove) {
-      const healed = healDie(state, die, TACTIC_TUNING.plungeHeal, events);
-      if (healed > 0) {
-        pushAttackCatalyst('plunge', [
-          { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
-        ]);
-      }
     }
     if (leechAmount > 0 && anyDamage) {
       healDie(state, die, leechAmount, events);
@@ -1987,6 +2080,7 @@ function applyPlayerAttack(
     applyPostAttackCatalystRewards(
       state,
       die,
+      anyAbove,
       anyOutside,
       anyInside,
       killedEnemies.length,
@@ -3055,15 +3149,33 @@ export function chooseTacticStages(state: GameState, tacticId: TacticId): Reduce
     return [];
   }
 
+  return advanceRewardStages(state, tacticId);
+}
+
+/** Simulation-only: advance past a cleared-wave reward without selecting a tactic. */
+export function skipTacticReward(state: GameState): ReducerResult {
+  if (state.phase !== 'reward') {
+    return unchanged(state);
+  }
+  return composeStages(advanceRewardStages(state, null));
+}
+
+function advanceRewardStages(
+  state: GameState,
+  tacticId: TacticId | null,
+): ReducerResult[] {
   const clearedIndex = state.waveIndex;
   const clearedWave = getWaveForRun(state.seed, clearedIndex);
   const nextIndex = clearedIndex + 1;
   const nextWave = getWaveForRun(state.seed, nextIndex);
 
   const upgraded = structuredClone(state);
-  const upgradeEvents: GameEvent[] = [{ type: 'tacticChosen', tacticId }];
+  const upgradeEvents: GameEvent[] = [];
   upgraded.extraActions = 0;
-  applyTactic(upgraded, tacticId, upgradeEvents);
+  if (tacticId !== null) {
+    upgradeEvents.push({ type: 'tacticChosen', tacticId });
+    applyTactic(upgraded, tacticId, upgradeEvents);
+  }
   upgraded.pendingTacticOffers = null;
   upgraded.phase = 'transition';
   const stages: ReducerResult[] = [{ state: upgraded, events: upgradeEvents, changed: true }];
@@ -3391,7 +3503,12 @@ function handlePlaceRackDie(state: GameState, slotIndex: number, pos: Pos): Redu
     return unchanged(state);
   }
   const slot = state.rack[slotIndex];
-  if (!slot || slot.die === null || !isValidPlacementCell(state, pos)) {
+  if (
+    !slot ||
+    slot.die === null ||
+    !hasFieldDiceCapacity(state) ||
+    !isValidPlacementCell(state, pos)
+  ) {
     return unchanged(state);
   }
   const level = slot.die;
@@ -3464,8 +3581,23 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
   target.level = mergedLevel;
   target.hp = mergedLevel;
   target.buffs.rampageStreak = 0;
+  const mergeDeflectAmount = getCatalystAmount(
+    next,
+    'mergeDeflect',
+    TACTIC_TUNING.mergeDeflectCharges,
+  );
+  const mergePulseAmount = getCatalystAmount(
+    next,
+    'mergePulse',
+    TACTIC_TUNING.mergePulsePower,
+  );
+  const mergeLineDamage = getCatalystAmount(
+    next,
+    'mergeLine',
+    TACTIC_TUNING.mergeLineDamage,
+  );
   if (hasCatalyst(next, 'mergeDeflect')) {
-    target.buffs.deflectCharges += TACTIC_TUNING.mergeDeflectCharges;
+    target.buffs.deflectCharges += mergeDeflectAmount;
   }
 
   const events: GameEvent[] = [
@@ -3482,7 +3614,7 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
   finishPlayerAction(next, events);
   resetRampageStreaks(next);
   if (hasCatalyst(next, 'mergePulse')) {
-    addNextTurnPower(target, TACTIC_TUNING.mergePulsePower, next.actionsTaken + 1);
+    addNextTurnPower(target, mergePulseAmount, next.actionsTaken + 1);
   }
   applyMergeBlast(next, target, events);
   const mergeActor = { kind: 'die' as const, id: target.id, pos: { ...target.pos } };
@@ -3491,7 +3623,7 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
     applyEnemyAreaDamage(
       next,
       getAxisCellsUntilWall(next.grid, next.terrain, target.pos, axis),
-      TACTIC_TUNING.mergeLineDamage,
+      mergeLineDamage,
       { kind: 'catalyst', id: 'mergeLine' },
       events,
       events,
@@ -3510,7 +3642,7 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
       [
         {
           kind: 'deflect',
-          targets: [dieTriggerTarget(target, TACTIC_TUNING.mergeDeflectCharges)],
+          targets: [dieTriggerTarget(target, mergeDeflectAmount)],
         },
       ],
       mergeActor,
@@ -3523,13 +3655,64 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
       [
         {
           kind: 'nextTurnPower',
-          targets: [dieTriggerTarget(target, TACTIC_TUNING.mergePulsePower)],
+          targets: [dieTriggerTarget(target, mergePulseAmount)],
         },
       ],
       mergeActor,
     );
   }
   return { state: next, events, changed: true };
+}
+
+function applySixShooter(
+  state: GameState,
+  die: PlayerDie,
+  from: Pos,
+  dir: Pos,
+  events: GameEvent[],
+): void {
+  const cells: Pos[] = [];
+  let target: Enemy | null = null;
+  for (let step = 1; step <= TACTIC_TUNING.sixShooterRange; step += 1) {
+    const cell = { c: from.c + dir.c * step, r: from.r + dir.r * step };
+    if (!isInBounds(state.grid, cell) || isWallAt(state.terrain, cell)) {
+      break;
+    }
+    cells.push(cell);
+    const enemy = findEnemyAt(state.enemies, cell);
+    if (enemy) {
+      target = enemy;
+      break;
+    }
+  }
+  events.push({
+    type: 'dieShot',
+    dieId: die.id,
+    from: { ...from },
+    dir: { ...dir },
+    cells: cells.map((cell) => ({ ...cell })),
+    targetEnemyId: target?.id ?? null,
+    targetPos: target ? { ...target.pos } : null,
+    damage: TACTIC_TUNING.sixShooterDamage,
+  });
+  if (!target) {
+    return;
+  }
+  applyEnemyAreaDamage(
+    state,
+    [{ ...target.pos }],
+    TACTIC_TUNING.sixShooterDamage,
+    { kind: 'catalyst', id: 'sixShooter' },
+    events,
+    events,
+    {
+      actor: { kind: 'die', id: die.id, pos: { ...from } },
+      damageCause: 'sixShooter',
+      damageOrigin: { ...from },
+      damageDir: { ...dir },
+      travelDistance: cells.length,
+    },
+  );
 }
 
 function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
@@ -3719,24 +3902,34 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
     }
     if (isLeapfrog) {
       if (hasCatalyst(next, 'leapfrogMomentum')) {
-        die.buffs.powerNext += TACTIC_TUNING.leapfrogMomentumPower;
+        const amount = getCatalystAmount(
+          next,
+          'leapfrogMomentum',
+          TACTIC_TUNING.leapfrogMomentumPower,
+        );
+        die.buffs.powerNext += amount;
         pushTacticTrigger(
           events,
           { kind: 'catalyst', id: 'leapfrogMomentum' },
           [
             {
               kind: 'power',
-              targets: [dieTriggerTarget(die, TACTIC_TUNING.leapfrogMomentumPower)],
+              targets: [dieTriggerTarget(die, amount)],
             },
           ],
           moveActor,
         );
       }
       if (hoppedDice.length > 0 && hasCatalyst(next, 'leapfrogShockwave')) {
+        const amount = getCatalystAmount(
+          next,
+          'leapfrogShockwave',
+          TACTIC_TUNING.leapfrogShockwavePower,
+        );
         const targets: TacticTriggerTarget[] = [];
         for (const hopped of hoppedDice) {
-          hopped.buffs.powerNext += TACTIC_TUNING.leapfrogShockwavePower;
-          targets.push(dieTriggerTarget(hopped, TACTIC_TUNING.leapfrogShockwavePower));
+          hopped.buffs.powerNext += amount;
+          targets.push(dieTriggerTarget(hopped, amount));
         }
         pushTacticTrigger(
           events,
@@ -3746,13 +3939,18 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
         );
       }
       if (hasCatalyst(next, 'leapfrogVitality')) {
+        const amount = getCatalystAmount(
+          next,
+          'leapfrogVitality',
+          TACTIC_TUNING.leapfrogVitalityHeal,
+        );
         const targets: TacticTriggerTarget[] = [];
-        const healedJumper = healDie(next, die, TACTIC_TUNING.leapfrogVitalityHeal, events);
+        const healedJumper = healDie(next, die, amount, events);
         if (healedJumper > 0) {
           targets.push(dieTriggerTarget(die, healedJumper));
         }
         for (const hopped of hoppedDice) {
-          const healed = healDie(next, hopped, TACTIC_TUNING.leapfrogVitalityHeal, events);
+          const healed = healDie(next, hopped, amount, events);
           if (healed > 0) {
             targets.push(dieTriggerTarget(hopped, healed));
           }
@@ -3765,24 +3963,34 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
         );
       }
       if (hasCatalyst(next, 'leapfrogStep')) {
-        die.buffs.strideCharges += TACTIC_TUNING.leapfrogStrideCharges;
+        const amount = getCatalystAmount(
+          next,
+          'leapfrogStep',
+          TACTIC_TUNING.leapfrogStrideCharges,
+        );
+        die.buffs.strideCharges += amount;
         pushTacticTrigger(
           events,
           { kind: 'catalyst', id: 'leapfrogStep' },
           [
             {
               kind: 'stride',
-              targets: [dieTriggerTarget(die, TACTIC_TUNING.leapfrogStrideCharges)],
+              targets: [dieTriggerTarget(die, amount)],
             },
           ],
           moveActor,
         );
       }
       if (hoppedDice.length > 0 && hasCatalyst(next, 'leapfrogRelay')) {
+        const amount = getCatalystAmount(
+          next,
+          'leapfrogRelay',
+          TACTIC_TUNING.leapfrogStrideCharges,
+        );
         const targets: TacticTriggerTarget[] = [];
         for (const hopped of hoppedDice) {
-          hopped.buffs.strideCharges += TACTIC_TUNING.leapfrogStrideCharges;
-          targets.push(dieTriggerTarget(hopped, TACTIC_TUNING.leapfrogStrideCharges));
+          hopped.buffs.strideCharges += amount;
+          targets.push(dieTriggerTarget(hopped, amount));
         }
         pushTacticTrigger(
           events,
@@ -3796,7 +4004,7 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
         applyEnemyAreaDamage(
           next,
           getAxisCellsUntilWall(next.grid, next.terrain, to, axis),
-          TACTIC_TUNING.leapfrogLineDamage,
+          getCatalystAmount(next, 'leapfrogLine', TACTIC_TUNING.leapfrogLineDamage),
           { kind: 'catalyst', id: 'leapfrogLine' },
           events,
           events,
@@ -3825,6 +4033,12 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
           travelDistance: distance,
         },
       );
+    }
+    if (
+      hasCatalyst(next, 'sixShooter') &&
+      die.level >= TACTIC_TUNING.sixShooterMinLevel
+    ) {
+      applySixShooter(next, die, to, { c: stepC, r: stepR }, events);
     }
   }
   applyFireOnEnter(next, die, events);

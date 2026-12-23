@@ -91,6 +91,7 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   rackFill: COLORS.mint,
   carePackage: COLORS.sunny,
   wildMerge: COLORS.lilacDark,
+  reinforce: COLORS.mint,
   jump: COLORS.mint,
   diagonal: COLORS.lilacDark,
   pierce: COLORS.fire,
@@ -156,6 +157,8 @@ export function formatTriggerTargetLabel(
       return 'Care package';
     case 'wildMerge':
       return amount !== undefined ? `Wild merge ×${amount}` : 'Wild merge';
+    case 'reinforce':
+      return effect.label ?? 'Reinforcements';
     case 'jump':
       return 'Jump';
     case 'diagonal':

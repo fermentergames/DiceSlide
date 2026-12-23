@@ -18,7 +18,7 @@ import {
   dispatchPlayerAction,
   resolveEnemyPhaseStages,
 } from './game/rules';
-import { isValidPlacementCell } from './game/supply';
+import { hasFieldDiceCapacity, isValidPlacementCell } from './game/supply';
 import { getTacticDef, type CommandId, type TacticId } from './game/tactics';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
@@ -84,7 +84,8 @@ function baseAnimationLockMs(events: GameEvent[]): number {
       (event) =>
         event.type === 'projectileHit' ||
         event.type === 'hazardTriggered' ||
-        event.type === 'projectileLaunched',
+        event.type === 'projectileLaunched' ||
+        event.type === 'dieShot',
     )
   ) {
     return 380;
@@ -542,6 +543,9 @@ function handleEvents(events: GameEvent[]): void {
       case 'projectileLaunched':
         sfx.play('launch');
         break;
+      case 'dieShot':
+        sfx.play('launch');
+        break;
       case 'projectileHit':
         if (!playedBlock) {
           sfx.play('block');
@@ -856,7 +860,7 @@ function handleTarget(from: Pos, to: Pos): void {
 }
 
 function toggleRackSelection(slot: number): void {
-  if (busy || state.phase !== 'playing') {
+  if (busy || state.phase !== 'playing' || !hasFieldDiceCapacity(state)) {
     return;
   }
   const next = selectedRackSlot === slot ? null : slot;
@@ -1007,6 +1011,7 @@ rackUi = new RackUi({
     if (
       !busy &&
       state.phase === 'playing' &&
+      hasFieldDiceCapacity(state) &&
       pos &&
       isValidPlacementCell(state, pos) &&
       state.rack[slot]?.die != null

@@ -21,7 +21,8 @@ export type BuffIconKey =
   | 'extraAction'
   | 'heal'
   | 'carePackage'
-  | 'levelUp';
+  | 'levelUp'
+  | 'fieldLimit';
 
 /** Stroke-only 24x24 SVG path sets shared by the buff overlay and pick modal. */
 export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
@@ -68,6 +69,12 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
   ],
   carePackage: ['M4 8l8-4 8 4v10l-8 4-8-4V8Z', 'M4 8l8 4 8-4', 'M12 12v10'],
   levelUp: ['M12 19V5', 'M6 11l6-6 6 6'],
+  fieldLimit: [
+    'M4 4h6v6H4Z',
+    'M4 14h6v6H4Z',
+    'M14 14h6v6h-6Z',
+    'M17 4v6M14 7h6',
+  ],
 };
 
 /** Card header icons for tactics whose primary effect is a recognizable buff type. */
@@ -76,7 +83,17 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   leapfrogShockwave: 'powerNext',
   leapfrogVitality: 'heal',
   highGround: 'powerNext',
-  plunge: 'heal',
+  highGuard: 'armor',
+  formationDoctrine: 'powerPersistent',
+  leapfrogMastery: 'stride',
+  mergeMastery: 'powerNext',
+  reaperDoctrine: 'powerNext',
+  inspiringOrders: 'powerNext',
+  reinforcements: 'levelUp',
+  sixShooter: 'pierce',
+  loneWolves: 'powerPersistent',
+  packTactics: 'powerPersistent',
+  scatteredSteps: 'diagonal',
   executionersChain: 'powerNext',
   bloodiedFury: 'powerNext',
   mergePulse: 'powerNextTurn',
@@ -155,12 +172,15 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   cleanSlate: 'levelUp',
   airDrop: 'carePackage',
   wildMerge: 'wildMerge',
+  corneredFury: 'powerNext',
+  phalanx: 'armor',
   rackSurge: 'extraAction',
   loadedDice: 'levelUp',
   coreDeflect: 'deflect',
   fieldRepair: 'heal',
   tacticalReserve: 'extraAction',
   rackTune: 'levelUp',
+  fieldExpansion: 'fieldLimit',
 };
 
 export function createBuffIcon(key: BuffIconKey, className?: string): SVGSVGElement {

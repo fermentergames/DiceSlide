@@ -24,6 +24,7 @@ const DAMAGE_TRIGGER_SOURCE_BY_CAUSE: Record<EnemyDamageCause, string> = {
   mergeLine: 'mergeLine',
   siegeTower: 'siegeTower',
   encircle: 'encircle',
+  sixShooter: 'sixShooter',
 };
 
 export interface EnemyBattleEnemy {
@@ -184,6 +185,16 @@ export function buildCombatPresentationTimeline(
           impactMs = Math.round(
             (PLAYER_MOVE_ANIM_MS * Math.min(distance, travel)) / travel,
           );
+        } else if (event.cause === 'sixShooter') {
+          const distance = event.origin
+            ? Math.max(
+                1,
+                Math.abs(hit.enemyPos.c - event.origin.c) +
+                  Math.abs(hit.enemyPos.r - event.origin.r),
+              )
+            : 1;
+          impactMs =
+            base + AREA_DAMAGE_LEAD_MS + distance * AREA_DAMAGE_STEP_MS;
         } else {
           const delay = event.cause === 'deathBlast' ? DEATH_BLAST_DELAY_MS : 60;
           const serialized =

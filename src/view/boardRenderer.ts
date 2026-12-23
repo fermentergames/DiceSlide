@@ -19,7 +19,7 @@ import { isEnemyStunned } from '../game/combat';
 import { isEndlessMode } from '../game/modes';
 import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { canDebugPlaceDie } from '../game/rules';
-import { getEmptyDeployCells } from '../game/supply';
+import { getPlacementCells } from '../game/supply';
 import { getDiePersistentPowerBonus, hasCatalyst } from '../game/tactics';
 import type {
   EnemyIntentPlan,
@@ -1067,6 +1067,18 @@ export class BoardRenderer {
       getTacticTriggerTimings(events).map((timing) => [timing.eventIndex, timing]),
     );
     let triggerStackIndex = 0;
+    let sixShooterTriggerStartMs = 0;
+    for (const timing of triggerTimingByEventIndex.values()) {
+      const triggerEvent = events[timing.eventIndex];
+      if (
+        triggerEvent?.type === 'tacticTriggered' &&
+        triggerEvent.source.kind === 'catalyst' &&
+        triggerEvent.source.id === 'sixShooter'
+      ) {
+        sixShooterTriggerStartMs = timing.startMs;
+        break;
+      }
+    }
     const addFloater = (
       pos: Pos,
       text: string,
@@ -1267,6 +1279,31 @@ export class BoardRenderer {
           if (event.dieHpBefore > event.dieHpAfter) {
             addFloater(event.diePos, `-${event.dieHpBefore - event.dieHpAfter}`, COLORS.inkSoft, 0.28, 0.04);
           }
+          break;
+        }
+        case 'dieShot': {
+          const startMs = this.reducedMotion ? 0 : sixShooterTriggerStartMs;
+          const distance = Math.max(1, event.cells.length);
+          const duration = AREA_DAMAGE_LEAD_MS + distance * AREA_DAMAGE_STEP_MS;
+          const from = cellCenter(event.from, layout);
+          const targetCell = event.targetPos ?? event.cells[event.cells.length - 1] ?? event.from;
+          const to = cellCenter(targetCell, layout);
+          if (!this.reducedMotion) {
+            this.shots.push({
+              from,
+              to,
+              start: now + startMs,
+              duration,
+              width: Math.max(8, layout.slot * 0.22),
+            });
+          }
+          this.spawnParticles(
+            from,
+            layout.slot,
+            4,
+            [COLORS.sunny, COLORS.card, COLORS.coral],
+            now + startMs,
+          );
           break;
         }
         case 'enemyShot': {
@@ -2726,7 +2763,7 @@ export class BoardRenderer {
 
   private drawCells(ctx: CanvasRenderingContext2D, state: GameState, layout: Layout, now: number): void {
     const emptyCells = this.deployPreview
-      ? new Set(getEmptyDeployCells(state).map((pos) => keyOf(pos)))
+      ? new Set(getPlacementCells(state).map((pos) => keyOf(pos)))
       : null;
     const pulse = 0.72 + 0.28 * Math.sin(now / 190);
 

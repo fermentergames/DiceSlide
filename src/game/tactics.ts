@@ -1,5 +1,6 @@
 import { BALANCE } from './balance';
 import { dropCarePackage } from './carePackageBoard';
+import { getDeployCells } from './grid';
 import { isClassicMode, isEndlessMode } from './modes';
 import { nextRandom, rollDie } from './rng';
 import {
@@ -102,7 +103,17 @@ export type CatalystId =
   | 'leapfrogStep'
   | 'leapfrogRelay'
   | 'highGround'
-  | 'plunge'
+  | 'highGuard'
+  | 'formationDoctrine'
+  | 'leapfrogMastery'
+  | 'mergeMastery'
+  | 'reaperDoctrine'
+  | 'inspiringOrders'
+  | 'reinforcements'
+  | 'sixShooter'
+  | 'loneWolves'
+  | 'packTactics'
+  | 'scatteredSteps'
   | 'executionersChain'
   | 'bloodiedFury'
   | 'mergePulse'
@@ -177,7 +188,9 @@ export type CommandId =
   | 'lastPush'
   | 'cleanSlate'
   | 'airDrop'
-  | 'wildMerge';
+  | 'wildMerge'
+  | 'corneredFury'
+  | 'phalanx';
 
 export type FieldId =
   | 'rackSurge'
@@ -185,7 +198,8 @@ export type FieldId =
   | 'coreDeflect'
   | 'fieldRepair'
   | 'tacticalReserve'
-  | 'rackTune';
+  | 'rackTune'
+  | 'fieldExpansion';
 
 export type TempCatalystId = 'warpath' | 'ironhide' | 'sanguineRite';
 
@@ -223,7 +237,7 @@ export const TACTIC_TUNING = {
   recoveryStrideCharges: 1,
   headStartExtraActions: 2,
   killChainExtraActions: 1,
-  coreSurgeExtraActions: 1,
+  coreSurgeExtraActions: 2,
   heavyPipsMinLevel: 3,
   heavyPipsPower: 1,
   reinforcedPipsMinLevel: 4,
@@ -232,12 +246,25 @@ export const TACTIC_TUNING = {
   titanPipsPower: 1,
   lastStandMaxHp: 1,
   lastStandPower: 2,
-  highGroundBonus: 2,
-  plungeHeal: 2,
+  highGroundBonus: 3,
+  highGuardArmor: 2,
+  familyMasteryMultiplier: 2,
+  smallSquadMaxDice: 3,
+  largeSquadMinDice: 6,
+  inspiringOrdersBonus: 1,
+  reinforcementsLevel: 1,
+  sixShooterMinLevel: 6,
+  sixShooterDamage: 2,
+  sixShooterRange: 4,
+  loneWolvesPower: 1,
+  packTacticsPower: 1,
+  corneredFuryPower: 1,
+  corneredFuryDeflect: 1,
+  phalanxArmor: 2,
   executionersChainPower: 2,
   bloodiedFuryPower: 2,
   mergePulsePower: 3,
-  mergeBlastDamage: 2,
+  mergeBlastDamage: 3,
   rampagePower: 1,
   counterweightPower: 2,
   soulHarvestPower: 2,
@@ -258,6 +285,7 @@ export const TACTIC_TUNING = {
   corePlatingHeal: 3,
   corePlatingMaxHp: 1,
   fieldRepairHeal: 4,
+  fieldExpansionIncrease: 1,
   coreDeflect: 1,
   sidestepGuardArmor: 1,
   mergeDeflectCharges: 1,
@@ -279,25 +307,25 @@ export const TACTIC_TUNING = {
   cleanSlateRackValue: 3,
   carePackageOfferCount: 3,
   waveMendingHeal: 1,
-  leapfrogLineDamage: 1,
-  mergeLineDamage: 1,
+  leapfrogLineDamage: 2,
+  mergeLineDamage: 2,
   deathBlastMaxHp: 3,
-  deathBlastDamage: 1,
+  deathBlastDamage: 2,
   formationPower: 2,
-  strideByDamage: 2,
-  salvageRackSteps: 2,
+  strideByDamage: 3,
+  salvageRackSteps: 3,
   giantSlayerPower: 2,
   giantSlayerMaxDieLevel: 2,
   giantSlayerMinEnemyMaxHp: 3,
   coreRetributionDamage: 2,
-  patientEdgePower: 1,
+  patientEdgePower: 2,
   skyDiveStrideCharges: 1,
-  siegeTowerDamage: 1,
-  shieldWallArmor: 2,
-  battleSquarePower: 2,
-  encircleDamage: 2,
-  cornerBastionArmor: 2,
-  cornerMightPower: 2,
+  siegeTowerDamage: 2,
+  shieldWallArmor: 3,
+  battleSquarePower: 3,
+  encircleDamage: 4,
+  cornerBastionArmor: 4,
+  cornerMightPower: 4,
   combatExperienceTargetLevel: 1,
   wildMergeCharges: 1,
   expansionOfferChance: 0.15,
@@ -324,6 +352,16 @@ export const TACTIC_RARITY_WEIGHTS: Record<TacticRarity, number> = {
   rare: 30,
   epic: 10,
 };
+
+const TACTIC_OFFER_WEIGHT_MULTIPLIER: Partial<Record<TacticId, number>> = {
+  fieldExpansion: 3,
+};
+
+export function getTacticOfferWeight(def: TacticDef): number {
+  return (
+    TACTIC_RARITY_WEIGHTS[def.rarity] * (TACTIC_OFFER_WEIGHT_MULTIPLIER[def.id] ?? 1)
+  );
+}
 
 const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
   {
@@ -355,11 +393,81 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `Attacks from above: +${TACTIC_TUNING.highGroundBonus} damage per target.`,
   },
   {
-    id: 'plunge',
-    name: 'Plunge',
-    icon: '🗡️',
+    id: 'highGuard',
+    name: 'High Guard',
+    icon: '🛡️',
     category: 'catalyst',
-    description: `On attack from above: heal ${TACTIC_TUNING.plungeHeal} HP.`,
+    description: `On attack from above: gain Armor ${TACTIC_TUNING.highGuardArmor}.`,
+  },
+  {
+    id: 'formationDoctrine',
+    name: 'Formation Doctrine',
+    icon: '🏛️',
+    category: 'catalyst',
+    description: 'Formation catalysts are twice as effective.',
+  },
+  {
+    id: 'leapfrogMastery',
+    name: 'Leapfrog Mastery',
+    icon: '🦘',
+    category: 'catalyst',
+    description: 'Leapfrog catalysts are twice as effective.',
+  },
+  {
+    id: 'mergeMastery',
+    name: 'Merge Mastery',
+    icon: '🧬',
+    category: 'catalyst',
+    description: 'Merge catalysts are twice as effective.',
+  },
+  {
+    id: 'reaperDoctrine',
+    name: "Reaper's Doctrine",
+    icon: '⚰️',
+    category: 'catalyst',
+    description: 'Kill and death catalysts are twice as effective.',
+  },
+  {
+    id: 'inspiringOrders',
+    name: 'Inspiring Orders',
+    icon: '📜',
+    category: 'catalyst',
+    description: `Commands grant +${TACTIC_TUNING.inspiringOrdersBonus} to each combat buff and ability charge they give.`,
+  },
+  {
+    id: 'reinforcements',
+    name: 'Reinforcements',
+    icon: '🪖',
+    category: 'catalyst',
+    description: `Wave start: if below the field-dice cap, place a level ${TACTIC_TUNING.reinforcementsLevel} die on a random free deploy tile.`,
+  },
+  {
+    id: 'sixShooter',
+    name: 'Six-Shooter',
+    icon: '💥',
+    category: 'catalyst',
+    description: `Level ${TACTIC_TUNING.sixShooterMinLevel}+ dice: after moving, fire a ${TACTIC_TUNING.sixShooterDamage}-damage projectile ${TACTIC_TUNING.sixShooterRange} cells in the movement direction; it stops at the first enemy or wall.`,
+  },
+  {
+    id: 'loneWolves',
+    name: 'Lone Wolves',
+    icon: '🐺',
+    category: 'catalyst',
+    description: `While ${TACTIC_TUNING.smallSquadMaxDice} or fewer dice are on the field: every die gets +${TACTIC_TUNING.loneWolvesPower} power.`,
+  },
+  {
+    id: 'packTactics',
+    name: 'Pack Tactics',
+    icon: '🐾',
+    category: 'catalyst',
+    description: `While ${TACTIC_TUNING.largeSquadMinDice} or more dice are on the field: every die gets +${TACTIC_TUNING.packTacticsPower} power.`,
+  },
+  {
+    id: 'scatteredSteps',
+    name: 'Scattered Steps',
+    icon: '↗',
+    category: 'catalyst',
+    description: `While ${TACTIC_TUNING.smallSquadMaxDice} or fewer dice are on the field: every die can move and attack diagonally.`,
   },
   {
     id: 'executionersChain',
@@ -908,6 +1016,20 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `The lowest-level live die gains one Wild Merge: its next merge can combine any two levels and raises the higher level by 1.`,
   },
   {
+    id: 'corneredFury',
+    name: 'Cornered Fury',
+    icon: '🔥',
+    category: 'command',
+    description: `Only offered while ${TACTIC_TUNING.smallSquadMaxDice} or fewer dice are on the field. All live dice gain +${TACTIC_TUNING.corneredFuryPower} power on their next attack and Deflect ${TACTIC_TUNING.corneredFuryDeflect}.`,
+  },
+  {
+    id: 'phalanx',
+    name: 'Phalanx',
+    icon: '🛡️',
+    category: 'command',
+    description: `Only offered while ${TACTIC_TUNING.largeSquadMinDice} or more dice are on the field. All live dice gain Armor ${TACTIC_TUNING.phalanxArmor}.`,
+  },
+  {
     id: 'rackSurge',
     name: 'Rack Surge',
     icon: '⚡',
@@ -949,6 +1071,13 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     category: 'field',
     description: `Upgrade the first ready rack die below ${TACTIC_TUNING.rackTuneValue} to ${TACTIC_TUNING.rackTuneValue}.`,
   },
+  {
+    id: 'fieldExpansion',
+    name: 'Field Expansion',
+    icon: 'âž•',
+    category: 'field',
+    description: `Raise the max dice on the field by ${TACTIC_TUNING.fieldExpansionIncrease}. Repeatable.`,
+  },
 ];
 
 export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
@@ -958,7 +1087,17 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   leapfrogStep: 'common',
   leapfrogRelay: 'common',
   highGround: 'common',
-  plunge: 'common',
+  highGuard: 'common',
+  formationDoctrine: 'rare',
+  leapfrogMastery: 'rare',
+  mergeMastery: 'rare',
+  reaperDoctrine: 'rare',
+  inspiringOrders: 'rare',
+  reinforcements: 'rare',
+  sixShooter: 'rare',
+  loneWolves: 'rare',
+  packTactics: 'rare',
+  scatteredSteps: 'rare',
   executionersChain: 'rare',
   bloodiedFury: 'common',
   mergePulse: 'common',
@@ -1035,12 +1174,15 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   cleanSlate: 'rare',
   airDrop: 'rare',
   wildMerge: 'rare',
+  corneredFury: 'rare',
+  phalanx: 'common',
   rackSurge: 'common',
   loadedDice: 'common',
   coreDeflect: 'rare',
   fieldRepair: 'common',
   tacticalReserve: 'rare',
   rackTune: 'common',
+  fieldExpansion: 'common',
 };
 
 export const TACTIC_DEFS: readonly TacticDef[] = TACTIC_SEEDS.map((def) => ({
@@ -1058,6 +1200,89 @@ export function getTacticDef(id: TacticId): TacticDef {
 
 export function hasCatalyst(state: Pick<GameState, 'catalysts'>, id: CatalystId): boolean {
   return state.catalysts.includes(id);
+}
+
+export type CatalystFamily = 'formation' | 'leapfrog' | 'merge' | 'killDeath';
+
+export const CATALYST_FAMILY_BY_ID: Readonly<Partial<Record<CatalystId, CatalystFamily>>> = {
+  formation: 'formation',
+  siegeTower: 'formation',
+  shieldWall: 'formation',
+  battleSquare: 'formation',
+  encircle: 'formation',
+  cornerBastion: 'formation',
+  cornerMight: 'formation',
+  leapfrogMomentum: 'leapfrog',
+  leapfrogShockwave: 'leapfrog',
+  leapfrogVitality: 'leapfrog',
+  leapfrogStep: 'leapfrog',
+  leapfrogRelay: 'leapfrog',
+  leapfrogLine: 'leapfrog',
+  mergePulse: 'merge',
+  mergeBlast: 'merge',
+  mergeLine: 'merge',
+  mergeDeflect: 'merge',
+  executionersChain: 'killDeath',
+  soulHarvest: 'killDeath',
+  deathThroes: 'killDeath',
+  vengeance: 'killDeath',
+  killersStride: 'killDeath',
+  intimidatingKill: 'killDeath',
+  deathBlast: 'killDeath',
+  killChain: 'killDeath',
+};
+
+const CATALYST_MASTERY_BY_FAMILY: Record<CatalystFamily, CatalystId> = {
+  formation: 'formationDoctrine',
+  leapfrog: 'leapfrogMastery',
+  merge: 'mergeMastery',
+  killDeath: 'reaperDoctrine',
+};
+
+export function getCatalystFamilyMultiplier(
+  state: Pick<GameState, 'catalysts'>,
+  id: CatalystId,
+): number {
+  const family = CATALYST_FAMILY_BY_ID[id];
+  if (!family) {
+    return 1;
+  }
+  return hasCatalyst(state, CATALYST_MASTERY_BY_FAMILY[family])
+    ? TACTIC_TUNING.familyMasteryMultiplier
+    : 1;
+}
+
+export function getCatalystAmount(
+  state: Pick<GameState, 'catalysts'>,
+  id: CatalystId,
+  baseAmount: number,
+): number {
+  return baseAmount * getCatalystFamilyMultiplier(state, id);
+}
+
+export function getCommandBuffAmount(
+  state: Pick<GameState, 'catalysts'>,
+  baseAmount: number,
+): number {
+  return baseAmount + (hasCatalyst(state, 'inspiringOrders') ? TACTIC_TUNING.inspiringOrdersBonus : 0);
+}
+
+export function isSmallSquad(state: Pick<GameState, 'dice'>): boolean {
+  return state.dice.length <= TACTIC_TUNING.smallSquadMaxDice;
+}
+
+export function isLargeSquad(state: Pick<GameState, 'dice'>): boolean {
+  return state.dice.length >= TACTIC_TUNING.largeSquadMinDice;
+}
+
+export function isScatteredStepsActive(
+  state: Pick<GameState, 'mode' | 'dice' | 'catalysts'>,
+): boolean {
+  return (
+    isEndless(state) &&
+    hasCatalyst(state, 'scatteredSteps') &&
+    isSmallSquad(state)
+  );
 }
 
 export function hasTempCatalyst(
@@ -1095,6 +1320,11 @@ export function isTacticAvailable(state: GameState, def: TacticDef): boolean {
   switch (def.id) {
     case 'fieldRepair':
       return state.core.hp < state.core.maxHp;
+    case 'fieldExpansion':
+      return (
+        isEndlessMode(state) &&
+        state.maxFieldDice < getDeployCells(state.grid, state.core.pos).length
+      );
     case 'rackSurge':
     case 'loadedDice':
       return state.rack.some((slot) => slot.die === null);
@@ -1106,6 +1336,10 @@ export function isTacticAvailable(state: GameState, def: TacticDef): boolean {
       return state.dice.some((die) => die.hp < die.level);
     case 'wildMerge':
       return state.dice.length > 0;
+    case 'corneredFury':
+      return isEndlessMode(state) && isSmallSquad(state);
+    case 'phalanx':
+      return isEndlessMode(state) && isLargeSquad(state);
     default:
       return true;
   }
@@ -1140,6 +1374,18 @@ const EXPANSION_TACTIC_IDS: ReadonlySet<TacticId> = new Set<TacticId>([
   'warpath',
   'ironhide',
   'sanguineRite',
+  'formationDoctrine',
+  'leapfrogMastery',
+  'mergeMastery',
+  'reaperDoctrine',
+  'inspiringOrders',
+  'reinforcements',
+  'sixShooter',
+  'loneWolves',
+  'packTactics',
+  'scatteredSteps',
+  'corneredFury',
+  'phalanx',
 ]);
 
 export function getTacticOffers(state: GameState): TacticId[] {
@@ -1164,12 +1410,12 @@ export function getTacticOffers(state: GameState): TacticId[] {
       return null;
     }
     const totalWeight = candidates.reduce(
-      (total, def) => total + TACTIC_RARITY_WEIGHTS[def.rarity],
+      (total, def) => total + getTacticOfferWeight(def),
       0,
     );
     let roll = next() * totalWeight;
     for (const def of candidates) {
-      roll -= TACTIC_RARITY_WEIGHTS[def.rarity];
+      roll -= getTacticOfferWeight(def);
       if (roll < 0) {
         return def;
       }
@@ -1210,13 +1456,13 @@ export function getTacticOffers(state: GameState): TacticId[] {
     const expansionNext = getOfferRng((state.seed ^ 0x51f15e1d) >>> 0, state.waveIndex);
     if (expansionNext() < TACTIC_TUNING.expansionOfferChance) {
       const expansionTotalWeight = expansionAvailable.reduce(
-        (total, def) => total + TACTIC_RARITY_WEIGHTS[def.rarity],
+        (total, def) => total + getTacticOfferWeight(def),
         0,
       );
       let roll = expansionNext() * expansionTotalWeight;
       let expansionPick = expansionAvailable[expansionAvailable.length - 1];
       for (const def of expansionAvailable) {
-        roll -= TACTIC_RARITY_WEIGHTS[def.rarity];
+        roll -= getTacticOfferWeight(def);
         if (roll < 0) {
           expansionPick = def;
           break;
@@ -1284,18 +1530,24 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
 
   for (const die of state.dice) {
     switch (tacticId) {
-      case 'battleCry':
-        die.buffs.powerNext += TACTIC_TUNING.battleCryPower;
-        addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.battleCryPower));
+      case 'battleCry': {
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.battleCryPower);
+        die.buffs.powerNext += amount;
+        addTarget('power', dieTriggerTarget(die, amount));
         break;
-      case 'bulwark':
-        die.buffs.armor += TACTIC_TUNING.bulwarkArmor;
-        addTarget('armor', dieTriggerTarget(die, TACTIC_TUNING.bulwarkArmor));
+      }
+      case 'bulwark': {
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.bulwarkArmor);
+        die.buffs.armor += amount;
+        addTarget('armor', dieTriggerTarget(die, amount));
         break;
-      case 'aegis':
-        die.buffs.deflectCharges += TACTIC_TUNING.aegisDeflect;
-        addTarget('deflect', dieTriggerTarget(die, TACTIC_TUNING.aegisDeflect));
+      }
+      case 'aegis': {
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.aegisDeflect);
+        die.buffs.deflectCharges += amount;
+        addTarget('deflect', dieTriggerTarget(die, amount));
         break;
+      }
       case 'fieldMending': {
         const healed = die.level - die.hp;
         die.hp = die.level;
@@ -1304,36 +1556,48 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         }
         break;
       }
-      case 'staggeringBlow':
-        die.buffs.staggerNext += TACTIC_TUNING.staggeringDelay;
-        addTarget('stagger', dieTriggerTarget(die, TACTIC_TUNING.staggeringDelay));
+      case 'staggeringBlow': {
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.staggeringDelay);
+        die.buffs.staggerNext += amount;
+        addTarget('stagger', dieTriggerTarget(die, amount));
         break;
-      case 'leechingStrike':
-        die.buffs.leechNext += TACTIC_TUNING.leechingStrikeHeal;
-        addTarget('leech', dieTriggerTarget(die, TACTIC_TUNING.leechingStrikeHeal));
+      }
+      case 'leechingStrike': {
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.leechingStrikeHeal);
+        die.buffs.leechNext += amount;
+        addTarget('leech', dieTriggerTarget(die, amount));
         break;
-      case 'backstab':
-        die.buffs.backstabNext += TACTIC_TUNING.backstabPower;
-        addTarget('backstab', dieTriggerTarget(die, TACTIC_TUNING.backstabPower));
+      }
+      case 'backstab': {
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.backstabPower);
+        die.buffs.backstabNext += amount;
+        addTarget('backstab', dieTriggerTarget(die, amount));
         break;
-      case 'freshEdge':
+      }
+      case 'freshEdge': {
         if (die.hp === die.level) {
-          die.buffs.powerNext += TACTIC_TUNING.freshEdgePower;
-          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.freshEdgePower));
+          const amount = getCommandBuffAmount(state, TACTIC_TUNING.freshEdgePower);
+          die.buffs.powerNext += amount;
+          addTarget('power', dieTriggerTarget(die, amount));
         }
         break;
-      case 'sharpenedPips':
+      }
+      case 'sharpenedPips': {
         if (die.level >= TACTIC_TUNING.sharpenedPipsMinLevel) {
-          die.buffs.powerNext += TACTIC_TUNING.sharpenedPipsPower;
-          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.sharpenedPipsPower));
+          const amount = getCommandBuffAmount(state, TACTIC_TUNING.sharpenedPipsPower);
+          die.buffs.powerNext += amount;
+          addTarget('power', dieTriggerTarget(die, amount));
         }
         break;
-      case 'rally':
+      }
+      case 'rally': {
         if (die.level <= TACTIC_TUNING.rallyMaxLevel) {
-          die.buffs.powerNext += TACTIC_TUNING.rallyPower;
-          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.rallyPower));
+          const amount = getCommandBuffAmount(state, TACTIC_TUNING.rallyPower);
+          die.buffs.powerNext += amount;
+          addTarget('power', dieTriggerTarget(die, amount));
         }
         break;
+      }
       case 'fieldPromotion':
         if (die.level < TACTIC_TUNING.fieldPromotionMaxLevel) {
           die.level += 1;
@@ -1344,32 +1608,57 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         break;
       case 'holdTheLine':
         if (isAdjacentToCore(state, die.pos)) {
-          die.buffs.armor += TACTIC_TUNING.holdTheLineArmor;
-          die.buffs.deflectCharges += TACTIC_TUNING.holdTheLineDeflect;
-          addTarget('armor', dieTriggerTarget(die, TACTIC_TUNING.holdTheLineArmor));
-          addTarget('deflect', dieTriggerTarget(die, TACTIC_TUNING.holdTheLineDeflect));
+          const armor = getCommandBuffAmount(state, TACTIC_TUNING.holdTheLineArmor);
+          const deflect = getCommandBuffAmount(state, TACTIC_TUNING.holdTheLineDeflect);
+          die.buffs.armor += armor;
+          die.buffs.deflectCharges += deflect;
+          addTarget('armor', dieTriggerTarget(die, armor));
+          addTarget('deflect', dieTriggerTarget(die, deflect));
         }
         break;
       case 'lastPush':
         if (die.hp <= TACTIC_TUNING.lastPushMaxHp) {
-          die.buffs.powerNext += TACTIC_TUNING.lastPushPower;
-          die.buffs.armor += TACTIC_TUNING.lastPushArmor;
-          addTarget('power', dieTriggerTarget(die, TACTIC_TUNING.lastPushPower));
-          addTarget('armor', dieTriggerTarget(die, TACTIC_TUNING.lastPushArmor));
+          const power = getCommandBuffAmount(state, TACTIC_TUNING.lastPushPower);
+          const armor = getCommandBuffAmount(state, TACTIC_TUNING.lastPushArmor);
+          die.buffs.powerNext += power;
+          die.buffs.armor += armor;
+          addTarget('power', dieTriggerTarget(die, power));
+          addTarget('armor', dieTriggerTarget(die, armor));
         }
         break;
-      case 'windStep':
-        die.buffs.strideCharges += 1;
-        addTarget('stride', dieTriggerTarget(die, 1, 'Stride ×1'));
+      case 'windStep': {
+        const amount = getCommandBuffAmount(state, 1);
+        die.buffs.strideCharges += amount;
+        addTarget('stride', dieTriggerTarget(die, amount, `Stride ×${amount}`));
         break;
-      case 'longReach':
-        die.buffs.diagonalCharges += 1;
-        addTarget('diagonal', dieTriggerTarget(die, 1, 'Diagonal ×1'));
+      }
+      case 'longReach': {
+        const amount = getCommandBuffAmount(state, 1);
+        die.buffs.diagonalCharges += amount;
+        addTarget('diagonal', dieTriggerTarget(die, amount, `Diagonal ×${amount}`));
         break;
-      case 'piercingTips':
-        die.buffs.pierceCharges += 1;
-        addTarget('pierce', dieTriggerTarget(die, 1, 'Pierce ×1'));
+      }
+      case 'piercingTips': {
+        const amount = getCommandBuffAmount(state, 1);
+        die.buffs.pierceCharges += amount;
+        addTarget('pierce', dieTriggerTarget(die, amount, `Pierce ×${amount}`));
         break;
+      }
+      case 'corneredFury': {
+        const power = getCommandBuffAmount(state, TACTIC_TUNING.corneredFuryPower);
+        const deflect = getCommandBuffAmount(state, TACTIC_TUNING.corneredFuryDeflect);
+        die.buffs.powerNext += power;
+        die.buffs.deflectCharges += deflect;
+        addTarget('power', dieTriggerTarget(die, power));
+        addTarget('deflect', dieTriggerTarget(die, deflect));
+        break;
+      }
+      case 'phalanx': {
+        const armor = getCommandBuffAmount(state, TACTIC_TUNING.phalanxArmor);
+        die.buffs.armor += armor;
+        addTarget('armor', dieTriggerTarget(die, armor));
+        break;
+      }
       default:
         break;
     }
@@ -1408,6 +1697,9 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
     case 'coreDeflect':
       state.core.deflectCharges += TACTIC_TUNING.coreDeflect;
       addTarget('deflect', coreTriggerTarget(state.core.pos, TACTIC_TUNING.coreDeflect));
+      break;
+    case 'fieldExpansion':
+      state.maxFieldDice += TACTIC_TUNING.fieldExpansionIncrease;
       break;
     case 'fieldRepair': {
       const before = state.core.hp;
@@ -1626,6 +1918,13 @@ export function canCornerDiagonalMove(state: GameState, die: PlayerDie): boolean
   return isEndless(state) && hasCatalyst(state, 'cornerCut') && isCornerPos(state, die.pos);
 }
 
+export function canDiagonalStepMove(state: GameState, die: PlayerDie): boolean {
+  if (!isEndless(state)) {
+    return false;
+  }
+  return isScatteredStepsActive(state) || canCornerDiagonalMove(state, die);
+}
+
 /** Always-on base-power catalysts shown as a persistent +power badge on dice. */
 export const PERSISTENT_POWER_CATALYSTS: readonly CatalystId[] = [
   'heavyPips',
@@ -1634,6 +1933,8 @@ export const PERSISTENT_POWER_CATALYSTS: readonly CatalystId[] = [
   'lastStand',
   'cornerPocket',
   'formation',
+  'loneWolves',
+  'packTactics',
 ];
 
 /** Passive per-hit catalysts that only flash their catalyst-rack chip. */
@@ -1678,7 +1979,13 @@ export function getDieBasePower(state: GameState, die: PlayerDie): number {
     power += TACTIC_TUNING.cornerPocketPower;
   }
   if (hasCatalyst(state, 'formation') && hasFormationAlly(state, die)) {
-    power += TACTIC_TUNING.formationPower;
+    power += getCatalystAmount(state, 'formation', TACTIC_TUNING.formationPower);
+  }
+  if (hasCatalyst(state, 'loneWolves') && isSmallSquad(state)) {
+    power += TACTIC_TUNING.loneWolvesPower;
+  }
+  if (hasCatalyst(state, 'packTactics') && isLargeSquad(state)) {
+    power += TACTIC_TUNING.packTacticsPower;
   }
   if (hasTempCatalyst(state, 'warpath')) {
     power += TACTIC_TUNING.warpathPower;
@@ -1704,10 +2011,12 @@ export function getDieAbilities(state: GameState, die: PlayerDie): DieAbilities 
   const hasStrideCharge = die.buffs.strideCharges > 0;
   const positionalStride = getPositionalStrideDistance(state, die);
   const stride = hasStrideCharge || positionalStride > 0;
+  const scatteredDiagonal = isScatteredStepsActive(state);
   return {
     jump: true,
     diagonal:
-      die.buffs.diagonalCharges > 0 && die.level >= TACTIC_TUNING.diagonalMinLevel,
+      scatteredDiagonal ||
+      (die.buffs.diagonalCharges > 0 && die.level >= TACTIC_TUNING.diagonalMinLevel),
     pierce: die.buffs.pierceCharges > 0 && die.level >= TACTIC_TUNING.pierceMinLevel,
     resist: 0,
     stride,

@@ -13,8 +13,10 @@ import { getMaxDieLevel } from './modes';
 import { findMergePair, getMergeResultLevel, getValidMergeTargets } from './merging';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createClassicState, createInitialState, dispatch } from './rules';
-import { getEmptyDeployCells, getReadyRackIndices } from './supply';
+import { getPlacementCells, getReadyRackIndices } from './supply';
+import { chooseTacticianAction } from './tactician';
 import {
+  CATALYST_FAMILY_BY_ID,
   getTacticDef,
   isAdjacentToCore,
   isCornerPos,
@@ -22,9 +24,18 @@ import {
   type CommandId,
   type TacticId,
 } from './tactics';
-import type { Enemy, EnemyKind, GameAction, GameEvent, GameState, PlayerDie, Pos } from './types';
+import type {
+  Enemy,
+  EnemyKind,
+  GameAction,
+  GameEvent,
+  GameState,
+  PlayerDie,
+  Pos,
+  ReducerResult,
+} from './types';
 
-export type BotPolicy = 'bunker' | 'active';
+export type BotPolicy = 'bunker' | 'active' | 'tactician';
 
 export interface SimulationResult {
   won: boolean;
@@ -91,7 +102,7 @@ function isGuardCell(state: GameState, pos: Pos): boolean {
 }
 
 function hasEmptyGuardCell(state: GameState): boolean {
-  return getEmptyDeployCells(state).some((pos) => isGuardCell(state, pos));
+  return getPlacementCells(state).some((pos) => isGuardCell(state, pos));
 }
 
 function hasHazardAt(state: GameState, pos: Pos): boolean {
@@ -164,7 +175,7 @@ function collectCoreThreatLines(state: GameState): Pos[][] {
 }
 
 function choosePlacement(state: GameState, policy: BotPolicy, level: number): Pos | null {
-  const cells = getEmptyDeployCells(state);
+  const cells = getPlacementCells(state);
   if (cells.length === 0) {
     return null;
   }
@@ -511,6 +522,9 @@ function chooseRackPlacement(state: GameState, policy: BotPolicy): GameAction | 
 }
 
 export function chooseBotAction(state: GameState, policy: BotPolicy): GameAction {
+  if (policy === 'tactician') {
+    return chooseTacticianAction(state);
+  }
   const placement = chooseRackPlacement(state, policy);
   const merge = chooseBestMerge(state, policy);
 
@@ -555,7 +569,7 @@ export function chooseBotAction(state: GameState, policy: BotPolicy): GameAction
   return { type: 'wait' };
 }
 
-function countDiceLost(event: GameEvent): number {
+export function countDiceLost(event: GameEvent): number {
   switch (event.type) {
     case 'battle':
       return event.dieHpAfter <= 0 ? 1 : 0;
@@ -596,6 +610,17 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'counterweight',
   'toeToToe',
   'highGround',
+  'highGuard',
+  'formationDoctrine',
+  'leapfrogMastery',
+  'mergeMastery',
+  'reaperDoctrine',
+  'inspiringOrders',
+  'reinforcements',
+  'sixShooter',
+  'loneWolves',
+  'packTactics',
+  'scatteredSteps',
   'cornerPocket',
   'keenEdge',
   'soulHarvest',
@@ -626,7 +651,6 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'skyDive',
   'wildMerge',
   'airDrop',
-  'plunge',
   'opportunist',
   'sidestepGuard',
   'coreDeflect',
@@ -639,6 +663,7 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'fieldPromotion',
   'cleanSlate',
   'tacticalReserve',
+  'fieldExpansion',
   'battleCry',
   'intoTheBreach',
   'sharpenedPips',
@@ -654,6 +679,8 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'staggeringBlow',
   'backstab',
   'freshEdge',
+  'corneredFury',
+  'phalanx',
 ];
 
 function chooseBotTactic(state: GameState, policy: BotPolicy): TacticId {
@@ -661,7 +688,7 @@ function chooseBotTactic(state: GameState, policy: BotPolicy): TacticId {
   if (!offers || offers.length === 0) {
     throw new Error('No pending tactic offers');
   }
-  if (policy === 'active') {
+  if (policy === 'active' || policy === 'tactician') {
     let best = offers[0];
     let bestScore = Number.NEGATIVE_INFINITY;
     for (const id of offers) {
@@ -709,6 +736,7 @@ function activeTacticScore(state: GameState, id: TacticId): number {
   const readyLowRackDice = state.rack.some(
     (slot) => slot.die !== null && slot.die < TACTIC_TUNING.rackTuneValue,
   );
+  const readyRackDice = state.rack.filter((slot) => slot.die !== null).length;
   const enemyCount = state.enemies.length;
   switch (id) {
     case 'sidestepGuard':
@@ -739,6 +767,13 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 72 + diceCount * 2;
     case 'rackTune':
       return readyLowRackDice ? 48 + diceCount * 2 : 6;
+    case 'fieldExpansion': {
+      const headroom = state.maxFieldDice - state.dice.length;
+      if (headroom <= 1) {
+        return 180 + readyRackDice * 8;
+      }
+      return state.maxFieldDice < 8 ? 100 : 45;
+    }
     case 'aegis':
       return 64 + diceCount * 9 + missingCore * 4;
     case 'bulwark':
@@ -799,8 +834,44 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 57;
     case 'highGround':
       return 38;
-    case 'plunge':
+    case 'highGuard':
       return 36;
+    case 'formationDoctrine':
+      return state.catalysts.some((id) => CATALYST_FAMILY_BY_ID[id] === 'formation')
+        ? 85
+        : 8;
+    case 'leapfrogMastery':
+      return state.catalysts.some((id) => CATALYST_FAMILY_BY_ID[id] === 'leapfrog')
+        ? 85
+        : 8;
+    case 'mergeMastery':
+      return state.catalysts.some((id) => CATALYST_FAMILY_BY_ID[id] === 'merge')
+        ? 85
+        : 8;
+    case 'reaperDoctrine':
+      return state.catalysts.some((id) => CATALYST_FAMILY_BY_ID[id] === 'killDeath')
+        ? 85
+        : 8;
+    case 'inspiringOrders':
+      return 62;
+    case 'reinforcements':
+      return state.dice.length < state.maxFieldDice
+        ? 80 + (state.maxFieldDice - state.dice.length) * 10
+        : 10;
+    case 'sixShooter':
+      return state.dice.some((die) => die.level >= TACTIC_TUNING.sixShooterMinLevel)
+        ? 70
+        : 8;
+    case 'loneWolves':
+      return diceCount <= TACTIC_TUNING.smallSquadMaxDice ? 66 : 18;
+    case 'packTactics':
+      return diceCount >= TACTIC_TUNING.largeSquadMinDice ? 66 : 8;
+    case 'scatteredSteps':
+      return diceCount <= TACTIC_TUNING.smallSquadMaxDice ? 60 : 14;
+    case 'corneredFury':
+      return diceCount <= TACTIC_TUNING.smallSquadMaxDice ? 64 : 10;
+    case 'phalanx':
+      return diceCount >= TACTIC_TUNING.largeSquadMinDice ? 60 : 6;
     case 'leapfrogMomentum':
       return 44;
     case 'leapfrogShockwave':
@@ -914,84 +985,146 @@ function chooseBotCarePackageCommand(state: GameState, policy: BotPolicy): Comma
   return best;
 }
 
+export interface BotTrialOptions {
+  policy: BotPolicy;
+  /** Stop before starting a transition once this many outer-loop steps ran. */
+  maxSteps?: number;
+  /** Stop before the next player action when this many player actions completed. */
+  maxActions?: number;
+  /** Stop when state.waveIndex reaches this value. */
+  maxWave?: number;
+  /** Optional replacement for the normal bot draft choice. */
+  resolveReward?: (state: GameState) => ReducerResult;
+  onReward?: (state: GameState) => void;
+  onBeforeAction?: (state: GameState, action: GameAction) => void;
+  onEvents?: (events: readonly GameEvent[], state: GameState, actions: number) => void;
+  onState?: (state: GameState, actions: number) => void;
+}
+
+export interface BotTrialResult {
+  state: GameState;
+  actions: number;
+  steps: number;
+}
+
+export function runBotTrial(
+  initialState: GameState,
+  options: BotTrialOptions,
+): BotTrialResult {
+  let state = initialState;
+  let actions = 0;
+  let step = 0;
+  const maxActions = options.maxActions ?? Number.POSITIVE_INFINITY;
+  const maxSteps =
+    options.maxSteps ??
+    (options.maxActions !== undefined ? Math.max(256, options.maxActions * 4 + 64) : 1200);
+
+  while (
+    step < maxSteps &&
+    actions < maxActions &&
+    (options.maxWave === undefined || state.waveIndex < options.maxWave)
+  ) {
+    if (state.pendingCarePackage !== null) {
+      const chosen = chooseBotCarePackageCommand(state, options.policy);
+      const result = dispatch(state, { type: 'chooseCarePackageCommand', commandId: chosen });
+      if (!result.changed) {
+        throw new Error(`Bot care package command was rejected: ${chosen}`);
+      }
+      options.onEvents?.(result.events, result.state, actions);
+      state = result.state;
+      step += 1;
+      options.onState?.(state, actions);
+      continue;
+    }
+    if (state.phase === 'reward') {
+      options.onReward?.(state);
+      let result: ReducerResult;
+      if (options.resolveReward) {
+        result = options.resolveReward(state);
+        if (!result.changed) {
+          throw new Error('Bot reward transition was rejected');
+        }
+      } else {
+        const chosen = chooseBotTactic(state, options.policy);
+        result = dispatch(state, { type: 'chooseTactic', tacticId: chosen });
+        if (!result.changed) {
+          throw new Error(`Bot tactic was rejected: ${chosen}`);
+        }
+      }
+      options.onEvents?.(result.events, result.state, actions);
+      state = result.state;
+      options.onState?.(state, actions);
+      continue;
+    }
+    if (state.phase !== 'playing') {
+      break;
+    }
+    const action = chooseBotAction(state, options.policy);
+    options.onBeforeAction?.(state, action);
+    const result = dispatch(state, action);
+    if (!result.changed) {
+      throw new Error(`Bot action was rejected: ${JSON.stringify(action)}`);
+    }
+    state = result.state;
+    actions += 1;
+    step += 1;
+    options.onEvents?.(result.events, state, actions);
+    options.onState?.(state, actions);
+  }
+
+  return { state, actions, steps: step };
+}
+
 export function runSimulation(
   seed: number,
   policy: BotPolicy,
   maxActions = 1200,
   maxWave?: number,
 ): SimulationResult {
-  let state = createInitialState(seed);
-  let actions = 0;
   let attacks = 0;
   let killsByAttack = 0;
   let diceLost = 0;
   let wavesCleared = 0;
   let maxDieLevel = 0;
   const waveLimit = maxWave ?? Number.POSITIVE_INFINITY;
-  const recordEvents = (events: readonly GameEvent[]): void => {
-    for (const event of events) {
-      if (event.type === 'waveCleared') {
-        wavesCleared += 1;
-      } else if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
-        killsByAttack += 1;
-      } else if (event.type === 'pierce') {
-        for (const target of event.targets) {
-          if (target.enemyRemoved) {
-            killsByAttack += 1;
+  const run = runBotTrial(createInitialState(seed), {
+    policy,
+    maxSteps: maxActions,
+    maxWave: waveLimit,
+    onBeforeAction: (_state, action) => {
+      if (action.type === 'attackEnemy') {
+        attacks += 1;
+      }
+    },
+    onEvents: (events) => {
+      for (const event of events) {
+        if (event.type === 'waveCleared') {
+          wavesCleared += 1;
+        } else if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
+          killsByAttack += 1;
+        } else if (event.type === 'pierce') {
+          for (const target of event.targets) {
+            if (target.enemyRemoved) {
+              killsByAttack += 1;
+            }
           }
         }
+        diceLost += countDiceLost(event);
       }
-      diceLost += countDiceLost(event);
-    }
-  };
-
-  let step = 0;
-  while (step < maxActions && state.waveIndex < waveLimit) {
-    if (state.pendingCarePackage !== null) {
-      const chosen = chooseBotCarePackageCommand(state, policy);
-      const result = dispatch(state, { type: 'chooseCarePackageCommand', commandId: chosen });
-      if (!result.changed) {
-        throw new Error(`Bot care package command was rejected: ${chosen}`);
+    },
+    onState: (state) => {
+      for (const die of state.dice) {
+        maxDieLevel = Math.max(maxDieLevel, die.level);
       }
-      recordEvents(result.events);
-      state = result.state;
-      step += 1;
-      continue;
-    }
-    if (state.phase === 'reward') {
-      const chosen = chooseBotTactic(state, policy);
-      const result = dispatch(state, { type: 'chooseTactic', tacticId: chosen });
-      if (!result.changed) {
-        throw new Error(`Bot tactic was rejected: ${chosen}`);
-      }
-      state = result.state;
-      continue;
-    }
-    if (state.phase !== 'playing') {
-      break;
-    }
-    const action = chooseBotAction(state, policy);
-    const result = dispatch(state, action);
-    if (!result.changed) {
-      throw new Error(`Bot action was rejected: ${JSON.stringify(action)}`);
-    }
-    if (action.type === 'attackEnemy') {
-      attacks += 1;
-    }
-    recordEvents(result.events);
-    state = result.state;
-    actions += 1;
-    step += 1;
-    for (const die of state.dice) {
-      maxDieLevel = Math.max(maxDieLevel, die.level);
-    }
-  }
+    },
+  });
+  const state = run.state;
 
   return {
     won: state.phase === 'victory' || wavesCleared >= waveLimit,
     wave: state.waveIndex + 1,
     wavesCleared,
-    actions,
+    actions: run.actions,
     coreHp: state.core.hp,
     maxDieLevel,
     attacks,
@@ -1006,53 +1139,50 @@ export function runClassicSimulation(
   maxActions = 1200,
   targetSurge?: number,
 ): ClassicSimulationResult {
-  let state = createClassicState(seed);
-  let actions = 0;
   let attacks = 0;
   let killsByAttack = 0;
   let diceLost = 0;
   let maxDieLevel = 0;
-
-  let step = 0;
-  while (
-    step < maxActions &&
-    state.phase === 'playing' &&
-    (targetSurge === undefined || state.waveIndex + 1 < targetSurge)
-  ) {
-    const action = chooseBotAction(state, policy);
-    const result = dispatch(state, action);
-    if (!result.changed) {
-      throw new Error(`Bot action was rejected: ${JSON.stringify(action)}`);
-    }
-    if (action.type === 'attackEnemy') {
-      attacks += 1;
-    }
-    for (const event of result.events) {
-      if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
-        killsByAttack += 1;
-      } else if (event.type === 'pierce') {
-        for (const target of event.targets) {
-          if (target.enemyRemoved) {
-            killsByAttack += 1;
+  const options: BotTrialOptions = {
+    policy,
+    maxSteps: maxActions,
+    onBeforeAction: (_state, action) => {
+      if (action.type === 'attackEnemy') {
+        attacks += 1;
+      }
+    },
+    onEvents: (events) => {
+      for (const event of events) {
+        if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
+          killsByAttack += 1;
+        } else if (event.type === 'pierce') {
+          for (const target of event.targets) {
+            if (target.enemyRemoved) {
+              killsByAttack += 1;
+            }
           }
         }
+        diceLost += countDiceLost(event);
       }
-      diceLost += countDiceLost(event);
-    }
-    state = result.state;
-    actions += 1;
-    step += 1;
-    for (const die of state.dice) {
-      maxDieLevel = Math.max(maxDieLevel, die.level);
-    }
+    },
+    onState: (state) => {
+      for (const die of state.dice) {
+        maxDieLevel = Math.max(maxDieLevel, die.level);
+      }
+    },
+  };
+  if (targetSurge !== undefined) {
+    options.maxWave = targetSurge - 1;
   }
+  const run = runBotTrial(createClassicState(seed), options);
+  const state = run.state;
 
   return {
     reachedLimit:
       targetSurge !== undefined && state.phase === 'playing' && state.waveIndex + 1 >= targetSurge,
     defeated: state.phase === 'defeat',
     surgeReached: state.waveIndex + 1,
-    actions,
+    actions: run.actions,
     coreHp: state.core.hp,
     maxDieLevel,
     attacks,

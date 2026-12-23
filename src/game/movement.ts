@@ -12,7 +12,7 @@ import {
   keyOf,
 } from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
-import { canCornerDiagonalMove, getDieAbilities } from './tactics';
+import { canDiagonalStepMove, getDieAbilities } from './tactics';
 
 export function findMovableDie(state: GameState, from: Pos): PlayerDie | null {
   if (state.phase !== 'playing') {
@@ -55,7 +55,7 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   const dc = to.c - from.c;
   const dr = to.r - from.r;
   if (dc !== 0 && dr !== 0) {
-    if (Math.abs(dc) === 1 && Math.abs(dr) === 1 && canCornerDiagonalMove(state, die)) {
+    if (Math.abs(dc) === 1 && Math.abs(dr) === 1 && canDiagonalStepMove(state, die)) {
       return !isDiagonalStepBlockedByTerrain(state.terrain, from, to);
     }
     return false;
@@ -140,7 +140,7 @@ export function getValidMoveTargets(state: GameState, from: Pos): Pos[] {
       add({ c: from.c + dc * step, r: from.r + dr * step });
     }
   }
-  if (canCornerDiagonalMove(state, die)) {
+  if (canDiagonalStepMove(state, die)) {
     for (const dc of [-1, 1]) {
       for (const dr of [-1, 1]) {
         add({ c: from.c + dc, r: from.r + dr });

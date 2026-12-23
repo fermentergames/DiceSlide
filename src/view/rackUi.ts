@@ -1,4 +1,5 @@
 import { BALANCE } from '../game/balance';
+import { getRackAvailability } from '../game/supply';
 import type { GameState } from '../game/types';
 
 export interface RackUiCallbacks {
@@ -66,6 +67,7 @@ export class RackUi {
 
   update(state: GameState, busy: boolean): void {
     const playing = state.phase === 'playing';
+    const fieldFull = getRackAvailability(state).reason === 'fieldFull';
     const fillTurns = BALANCE.rackFillTurns;
     for (let index = 0; index < this.slots.length; index += 1) {
       const button = this.slots[index];
@@ -74,7 +76,7 @@ export class RackUi {
       }
       const slot = state.rack[index];
       const isEmpty = !slot || slot.die === null;
-      button.disabled = busy || !playing || isEmpty;
+      button.disabled = busy || !playing || isEmpty || fieldFull;
       button.classList.toggle('is-ready', !isEmpty);
       button.classList.toggle('is-empty', isEmpty);
       button.classList.toggle('is-selected', this.selected === index && !isEmpty);
@@ -105,8 +107,10 @@ export class RackUi {
         const value = slot.die as number;
         button.append(createDieFace(value));
         const label = `Rack die ${value} in slot ${index + 1}`;
-        button.setAttribute('aria-label', label);
-        button.title = `${label} — drag to a mint cell or tap to select`;
+        button.setAttribute('aria-label', fieldFull ? `${label} (field full)` : label);
+        button.title = fieldFull
+          ? `Field at its ${state.maxFieldDice}-die limit — merge or clear dice to place`
+          : `${label} — drag to a mint cell or tap to select`;
       }
     }
   }
@@ -124,6 +128,9 @@ export class RackUi {
     }
     const state = this.callbacks.getState();
     if (this.callbacks.isBusy() || state.phase !== 'playing') {
+      return;
+    }
+    if (getRackAvailability(state).reason === 'fieldFull') {
       return;
     }
     const slot = state.rack[slotIndex];
