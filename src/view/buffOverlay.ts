@@ -46,8 +46,8 @@ export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBa
   if (timedResist > 0) {
     badges.push({ key: 'resist', label: String(timedResist) });
   }
-  if (buffs.staggerNext > 0) {
-    badges.push({ key: 'stagger', label: `+${buffs.staggerNext}` });
+  if (buffs.stunNext > 0) {
+    badges.push({ key: 'stun', label: String(buffs.stunNext) });
   }
   if (buffs.leechNext > 0) {
     badges.push({ key: 'leech', label: `+${buffs.leechNext}` });

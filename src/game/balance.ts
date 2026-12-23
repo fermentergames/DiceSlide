@@ -82,7 +82,7 @@ export const BALANCE = {
   bombFuse: 3,
   bombDamage: 2,
   bombRadius: 2,
-  /** Enemy phases skipped after a contact or teleport stun. */
+  /** Enemy phases skipped by a stun (contact, teleport, or tactic effect). */
   enemyStunTurns: 2,
 } as const;
 

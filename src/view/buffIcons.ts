@@ -11,7 +11,7 @@ export type BuffIconKey =
   | 'armor'
   | 'deflect'
   | 'resist'
-  | 'stagger'
+  | 'stun'
   | 'leech'
   | 'stride'
   | 'diagonal'
@@ -47,7 +47,7 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
     'M8.5 12l2.4 2.4 4.6-5',
   ],
   resist: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z', 'M8.5 12h7'],
-  stagger: ['M7 4h10M7 20h10', 'M8 4c0 4 8 4 8 8s-8 4-8 8', 'M16 4c0 4-8 4-8 8s8 4 8 8'],
+  stun: ['M7 4h10M7 20h10', 'M8 4c0 4 8 4 8 8s-8 4-8 8', 'M16 4c0 4-8 4-8 8s8 4 8 8'],
   leech: [
     'M12 3c3.2 4.2 5.5 7.1 5.5 10.3A5.5 5.5 0 0 1 6.5 13.3C6.5 10.1 8.8 7.2 12 3Z',
     'M12 10v5M9.5 12.5h5',
@@ -125,7 +125,7 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   mergeDeflect: 'deflect',
   cornerPocket: 'powerNext',
   killersStride: 'stride',
-  intimidatingKill: 'stagger',
+  intimidatingKill: 'stun',
   coreSentinel: 'armor',
   brawler: 'powerNext',
   toeToToe: 'armor',
@@ -157,7 +157,7 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   bulwark: 'armor',
   aegis: 'deflect',
   fieldMending: 'heal',
-  staggeringBlow: 'stagger',
+  staggeringBlow: 'stun',
   leechingStrike: 'leech',
   backstab: 'backstab',
   freshEdge: 'powerNext',
@@ -206,7 +206,7 @@ const KEYWORD_RULES: readonly KeywordRule[] = [
   { icon: 'deflect', pattern: /\b(?:\d+\s+)?Deflect(?:\s+(?:×\s*)?\d+)?\b/gi },
   { icon: 'powerNext', pattern: /(?:[+-]\d+\s+)?\bpower\b(?:\s+[+-]\d+)?/gi },
   { icon: 'backstab', pattern: /(?:[+-]\d+\s+)?\bbackstab\b/gi },
-  { icon: 'stagger', pattern: /(?:[+-]\d+\s+)?\bstagger\b/gi },
+  { icon: 'stun', pattern: /\bStun(?:\s+\d+)?\b/gi },
   { icon: 'leech', pattern: /(?:[+-]\d+\s+)?\bleech\b/gi },
   { icon: 'resist', pattern: /\b(?:\d+\s+)?Resist(?:\s+\d+)?\b/gi },
   { icon: 'armor', pattern: /\b(?:\d+\s+)?Armor(?:\s+\d+)?\b/gi },

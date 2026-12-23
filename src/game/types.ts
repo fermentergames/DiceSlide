@@ -1,4 +1,11 @@
-import type { CatalystId, CommandId, DieBuffs, TacticId, TempCatalystId } from './tactics';
+import type {
+  CatalystId,
+  CommandId,
+  DieBuffs,
+  OneTimeTacticId,
+  TacticId,
+  TempCatalystId,
+} from './tactics';
 
 export interface Pos {
   c: number;
@@ -208,6 +215,8 @@ export interface GameState {
   catalysts: CatalystId[];
   /** Wave-scoped catalysts; cleared when the wave is cleared. */
   tempCatalysts: TempCatalystId[];
+  /** Chronological Field card and Command picks for this run. */
+  pickHistory: OneTimeTacticId[];
   pendingTacticOffers: TacticId[] | null;
   actionsTaken: number;
   /** Number of upcoming player actions that skip the enemy phase. */
@@ -264,7 +273,7 @@ export type TacticTriggerEffectKind =
   | 'deflect'
   | 'stride'
   | 'heal'
-  | 'stagger'
+  | 'stun'
   | 'damage'
   | 'extraAction'
   | 'coreMaxHp'

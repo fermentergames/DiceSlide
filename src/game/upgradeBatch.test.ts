@@ -167,6 +167,7 @@ describe('new catalyst batch', () => {
     });
     expect(afterChoice.changed).toBe(true);
     expect(afterChoice.state.pendingCarePackage).toBeNull();
+    expect(afterChoice.state.pickHistory).toEqual([chosen]);
     expect(
       afterChoice.events.some(
         (event) => event.type === 'carePackageOpened' && event.commandId === chosen,

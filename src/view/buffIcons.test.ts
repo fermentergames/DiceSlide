@@ -56,6 +56,17 @@ describe('tactic buff icon metadata', () => {
     ]);
   });
 
+  it('tokenizes Stun game terms', () => {
+    const text = "Each live die's next attack applies Stun 2 to enemies hit.";
+    const segments = tokenizeTacticDescription(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
+    ).toEqual([{ word: 'stun 2', icon: 'stun' }]);
+  });
+
   it('only icons the capitalized Block game term, not the verb', () => {
     const text =
       'All dice gain 1 Stride charge: move up to 3 cells in a line; only walls block.';

@@ -72,11 +72,15 @@ describe('trigger metadata', () => {
     expect(
       formatTriggerTargetLabel({ kind: 'resist', targets: [] }, { kind: 'die', amount: 1 }),
     ).toBe('Resist 1');
+    expect(
+      formatTriggerTargetLabel({ kind: 'stun', targets: [] }, { kind: 'enemy', amount: 2 }),
+    ).toBe('Stun 2');
     expect(getTriggerEffectColor('armor')).toBeTruthy();
     expect(getTriggerEffectColor('deflect')).toBeTruthy();
     expect(getTriggerEffectColor('resist')).toBeTruthy();
     expect(getTriggerEffectColor('power')).toBeTruthy();
     expect(getTriggerEffectColor('leech')).toBeTruthy();
+    expect(getTriggerEffectColor('stun')).toBeTruthy();
   });
 
   it('summarizes a trigger with source name and effect labels', () => {

@@ -144,8 +144,8 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     if (buffs.deflectCharges > 0) {
       chips.push({ icon: 'deflect', text: `Deflect ×${buffs.deflectCharges}` });
     }
-    if (buffs.staggerNext > 0) {
-      chips.push({ icon: 'stagger', text: `Stagger +${buffs.staggerNext}` });
+    if (buffs.stunNext > 0) {
+      chips.push({ icon: 'stun', text: `Stun ${buffs.stunNext} (next attack)` });
     }
     if (buffs.leechNext > 0) chips.push({ icon: 'leech', text: `Leech ${buffs.leechNext}` });
     if (abilities.stride) {

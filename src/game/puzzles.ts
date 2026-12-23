@@ -113,6 +113,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     rack,
     catalysts: [],
     tempCatalysts: [],
+    pickHistory: [],
     pendingTacticOffers: null,
     actionsTaken: 0,
     extraActions: 0,

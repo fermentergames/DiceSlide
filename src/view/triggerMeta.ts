@@ -83,7 +83,7 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   deflect: COLORS.mint,
   stride: COLORS.sky,
   heal: COLORS.mint,
-  stagger: COLORS.inkSoft,
+  stun: COLORS.inkSoft,
   damage: COLORS.coralDark,
   extraAction: '#D29A12',
   coreMaxHp: COLORS.coralDark,
@@ -141,8 +141,8 @@ export function formatTriggerTargetLabel(
           ? `+${amount} Core`
           : `+${amount} HP`
         : 'Heal';
-    case 'stagger':
-      return amount !== undefined ? `+${amount} wait` : 'Stagger';
+    case 'stun':
+      return amount !== undefined ? `Stun ${amount}` : 'Stun';
     case 'damage':
       return amount !== undefined ? `+${amount} dmg` : 'Damage';
     case 'extraAction':

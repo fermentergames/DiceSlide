@@ -163,6 +163,23 @@ describe('tactic offers', () => {
     expect(state.maxFieldDice).toBe(BALANCE.startingFieldDiceLimit + 2);
     expect(state.catalysts).toEqual([]);
     expect(state.tempCatalysts).toEqual([]);
+    expect(state.pickHistory).toEqual(['fieldExpansion', 'fieldExpansion']);
+  });
+
+  it('records one-time picks chronologically without adding catalysts to history', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 2, 2)],
+      rack: [
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+        { die: null, fillTurns: 0 },
+      ],
+    });
+    applyTactic(state, 'battleCry', []);
+    applyTactic(state, 'placementGuard', []);
+    applyTactic(state, 'warpath', []);
+    applyTactic(state, 'rackSurge', []);
+    expect(state.pickHistory).toEqual(['battleCry', 'rackSurge']);
   });
 
   it('offers Rack Tune only while a ready rack die below 3 exists', () => {
@@ -246,7 +263,7 @@ describe('commands and field cards', () => {
     applyTactic(state, 'aegis', []);
     expect(state.dice.every((die) => die.buffs.deflectCharges === TACTIC_TUNING.aegisDeflect)).toBe(true);
     applyTactic(state, 'staggeringBlow', []);
-    expect(state.dice.every((die) => die.buffs.staggerNext === TACTIC_TUNING.staggeringDelay)).toBe(true);
+    expect(state.dice.every((die) => die.buffs.stunNext === TACTIC_TUNING.staggeringBlowStunTurns)).toBe(true);
     applyTactic(state, 'leechingStrike', []);
     expect(state.dice.every((die) => die.buffs.leechNext === TACTIC_TUNING.leechingStrikeHeal)).toBe(true);
     applyTactic(state, 'backstab', []);
@@ -1324,7 +1341,7 @@ describe('rarity pool expansion', () => {
     expect(survived.state.dice[0]?.buffs.strideCharges).toBe(0);
   });
 
-  it('staggers enemies adjacent to a killed enemy with Intimidating Kill', () => {
+  it('stuns enemies adjacent to a killed enemy with Intimidating Kill', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 4, 4)],
       enemies: [
@@ -1341,10 +1358,121 @@ describe('rarity pool expansion', () => {
     });
     expect(result.changed).toBe(true);
     expect(result.state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
-    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.countdown).toBe(
-      3 + TACTIC_TUNING.intimidatingKillStagger,
-    );
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)).toMatchObject({
+      stunTurns: TACTIC_TUNING.intimidatingKillStunTurns,
+      countdown: 0,
+      intent: null,
+    });
     expect(result.state.enemies.find((enemy) => enemy.id === 3)?.countdown).toBe(3);
+    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.stunTurns ?? 0).toBe(0);
+  });
+
+  it('keeps the longer stun when Intimidating Kill hits an already-stunned enemy', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 4, 4)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1 }),
+        makeEnemy('grunt', 2, { c: 3, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          stunTurns: 5,
+          countdown: 0,
+          intent: null,
+        }),
+        makeEnemy('grunt', 3, { c: 1, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          stunTurns: 1,
+          countdown: 0,
+          intent: null,
+        }),
+      ],
+      catalysts: ['intimidatingKill'],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.stunTurns).toBe(5);
+    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.stunTurns).toBe(
+      TACTIC_TUNING.intimidatingKillStunTurns,
+    );
+    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.countdown).toBe(0);
+  });
+
+  it('stuns surviving enemies hit by a Staggering Blow attack and respects Inspiring Orders', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 4, 4)],
+      enemies: [
+        makeEnemy('grunt', 2, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 0,
+          countdown: 3,
+        }),
+      ],
+      catalysts: ['inspiringOrders'],
+    });
+    applyTactic(state, 'staggeringBlow', []);
+    const stunTurns = TACTIC_TUNING.staggeringBlowStunTurns + TACTIC_TUNING.inspiringOrdersBonus;
+    expect(state.dice[0]?.buffs.stunNext).toBe(stunTurns);
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)).toMatchObject({
+      stunTurns,
+      countdown: 0,
+      intent: null,
+    });
+    expect(result.state.dice[0]?.buffs.stunNext).toBe(0);
+  });
+
+  it('keeps the longer stun when a Staggering Blow hits an already-stunned enemy', () => {
+    const longStun = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 4, 4, { stunNext: TACTIC_TUNING.staggeringBlowStunTurns })],
+      enemies: [
+        makeEnemy('grunt', 2, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 0,
+          countdown: 0,
+          intent: null,
+          stunTurns: 5,
+        }),
+      ],
+    });
+    const longResult = dispatchPlayerAction(longStun, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(longResult.state.enemies.find((enemy) => enemy.id === 2)?.stunTurns).toBe(5);
+
+    const shortStun = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }, 4, 4, { stunNext: TACTIC_TUNING.staggeringBlowStunTurns })],
+      enemies: [
+        makeEnemy('grunt', 2, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 0,
+          countdown: 0,
+          intent: null,
+          stunTurns: 1,
+        }),
+      ],
+    });
+    const shortResult = dispatchPlayerAction(shortStun, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(shortResult.state.enemies.find((enemy) => enemy.id === 2)?.stunTurns).toBe(
+      TACTIC_TUNING.staggeringBlowStunTurns,
+    );
   });
 
   it('grants Core Sentinel Armor at wave start only to dice adjacent to the Core', () => {
@@ -2727,9 +2855,10 @@ describe('new catalyst batch', () => {
     expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(
       10 - TACTIC_TUNING.deathBlastDamage * 2,
     );
-    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.countdown).toBe(
-      3 + TACTIC_TUNING.intimidatingKillStagger * 2,
-    );
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)).toMatchObject({
+      stunTurns: TACTIC_TUNING.intimidatingKillStunTurns * 2,
+      countdown: 0,
+    });
     expect(result.state.extraActions).toBe(TACTIC_TUNING.killChainExtraActions * 2);
     expect(result.state.dice.find((die) => die.id === 1)?.buffs.powerNext).toBe(
       TACTIC_TUNING.executionersChainPower * 2,
@@ -2765,7 +2894,7 @@ describe('new catalyst batch', () => {
     const cases: Array<[CommandId, (die: PlayerDie) => number, number]> = [
       ['bulwark', (die) => die.buffs.armor, 5],
       ['aegis', (die) => die.buffs.deflectCharges, 2],
-      ['staggeringBlow', (die) => die.buffs.staggerNext, 3],
+      ['staggeringBlow', (die) => die.buffs.stunNext, 3],
       ['leechingStrike', (die) => die.buffs.leechNext, 5],
       ['backstab', (die) => die.buffs.backstabNext, 3],
       ['freshEdge', (die) => die.buffs.powerNext, 3],

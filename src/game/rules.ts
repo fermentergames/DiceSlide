@@ -453,40 +453,39 @@ function applyIntimidatingKill(
   if (!hasCatalyst(state, 'intimidatingKill') || killedEnemies.length === 0) {
     return;
   }
-  const stagger = getCatalystAmount(
+  const stunTurns = getCatalystAmount(
     state,
     'intimidatingKill',
-    TACTIC_TUNING.intimidatingKillStagger,
+    TACTIC_TUNING.intimidatingKillStunTurns,
   );
-  const staggered = new Map<number, { enemy: Enemy; amount: number }>();
+  const stunned = new Map<number, { enemy: Enemy; turns: number }>();
   for (const killed of killedEnemies) {
     const adjacent = getAdjacent8Cells(state.grid, killed.pos);
     for (const enemy of state.enemies) {
-      if (isEnemyStunned(enemy)) {
+      if (!adjacent.some((cell) => isSamePos(cell, enemy.pos))) {
         continue;
       }
-      if (adjacent.some((cell) => isSamePos(cell, enemy.pos))) {
-        enemy.countdown += stagger;
-        const entry = staggered.get(enemy.id);
+      const previousTurns = enemy.stunTurns ?? 0;
+      applyEnemyStun(enemy, stunTurns);
+      const resultingTurns = enemy.stunTurns ?? 0;
+      if (resultingTurns > previousTurns) {
+        const entry = stunned.get(enemy.id);
         if (entry) {
-          entry.amount += stagger;
+          entry.turns = resultingTurns;
         } else {
-          staggered.set(enemy.id, {
-            enemy,
-            amount: stagger,
-          });
+          stunned.set(enemy.id, { enemy, turns: resultingTurns });
         }
       }
     }
   }
-  const targets = [...staggered.values()].map(({ enemy, amount }) =>
-    enemyTriggerTarget(enemy, amount),
+  const targets = [...stunned.values()].map(({ enemy, turns }) =>
+    enemyTriggerTarget(enemy, turns),
   );
   const firstKill = killedEnemies[0];
   pushTacticTrigger(
     triggerEvents,
     { kind: 'catalyst', id: 'intimidatingKill' },
-    [{ kind: 'stagger', targets }],
+    [{ kind: 'stun', targets }],
     firstKill ? { kind: 'enemy', id: firstKill.id, pos: { ...firstKill.pos } } : undefined,
   );
 }
@@ -1335,7 +1334,7 @@ function randomFreeUpperCell(state: GameState, seedExtra: number): Pos | null {
 }
 
 function applyEnemyStun(enemy: Enemy, turns: number = BALANCE.enemyStunTurns): void {
-  enemy.stunTurns = turns;
+  enemy.stunTurns = Math.max(enemy.stunTurns ?? 0, turns);
   enemy.countdown = 0;
   enemy.intent = null;
 }
@@ -1577,6 +1576,7 @@ function createStateForWave(
     rack,
     catalysts: [],
     tempCatalysts: [],
+    pickHistory: [],
     pendingTacticOffers: null,
     actionsTaken: 0,
     extraActions: 0,
@@ -1632,7 +1632,7 @@ function applyPlayerAttack(
   const dieId = die.id;
   const dieLevel = die.level;
   const dieWasFull = die.hp === die.level;
-  const staggerAmount = die.buffs.staggerNext;
+  const stunAmount = die.buffs.stunNext;
   const leechAmount = die.buffs.leechNext;
   const tempCatalystLeech = getTempCatalystLeechHeal(state);
   const endless = isEndless(state);
@@ -1884,12 +1884,12 @@ function applyPlayerAttack(
       state.extraActions += gained;
       pushExtraActionsCatalyst('killChain', gained);
     }
-    if (staggerAmount > 0) {
+    if (stunAmount > 0) {
       for (const entry of targetEnemies) {
         if (entry.survived) {
           const survivor = state.enemies.find((candidate) => candidate.id === entry.enemy.id);
-          if (survivor && !isEnemyStunned(survivor)) {
-            survivor.countdown += staggerAmount;
+          if (survivor) {
+            applyEnemyStun(survivor, stunAmount);
           }
         }
       }
@@ -2029,10 +2029,10 @@ function applyPlayerAttack(
     state.extraActions += gained;
     pushExtraActionsCatalyst('killChain', gained);
   }
-  if (staggerAmount > 0 && !preview.enemyRemoved) {
+  if (stunAmount > 0 && !preview.enemyRemoved) {
     const survivor = state.enemies.find((candidate) => candidate.id === preview.enemyId);
-    if (survivor && !isEnemyStunned(survivor)) {
-      survivor.countdown += staggerAmount;
+    if (survivor) {
+      applyEnemyStun(survivor, stunAmount);
     }
   }
   if (die.hp > 0) {

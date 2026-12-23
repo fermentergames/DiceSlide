@@ -1,4 +1,11 @@
-import { getTacticDef, type CatalystId, type TempCatalystId } from '../game/tactics';
+import {
+  getTacticDef,
+  type CatalystId,
+  type OneTimeTacticId,
+  type TempCatalystId,
+  type TacticCategory,
+  type TacticId,
+} from '../game/tactics';
 import type { GameEvent } from '../game/types';
 import { createBuffIcon, type BuffIconKey } from './buffIcons';
 import { buildTacticDescription } from './richText';
@@ -6,8 +13,10 @@ import { getTriggerSourceMeta, getTriggerSummary } from './triggerMeta';
 
 export type ActiveCatalystId = CatalystId | TempCatalystId;
 
-export interface CatalystStripItem {
-  id: ActiveCatalystId;
+interface BaseStripItem {
+  key: string;
+  id: TacticId;
+  category: TacticCategory;
   name: string;
   description: string;
   rarity: string;
@@ -18,27 +27,68 @@ export interface CatalystStripItem {
   temporary: boolean;
 }
 
+export interface CatalystStripItem extends BaseStripItem {
+  kind: 'catalyst';
+  id: ActiveCatalystId;
+  category: 'catalyst' | 'tempCatalyst';
+  temporary: boolean;
+}
+
+export interface PickHistoryStripItem extends BaseStripItem {
+  kind: 'pick';
+  id: OneTimeTacticId;
+  category: 'command' | 'field';
+  temporary: false;
+}
+
+type StripItem = CatalystStripItem | PickHistoryStripItem;
+
+function createBaseItem(id: TacticId): BaseStripItem {
+  const def = getTacticDef(id);
+  const meta = getTriggerSourceMeta({ kind: 'tactic', id });
+  return {
+    key: '',
+    id,
+    category: def.category,
+    name: def.name,
+    description: def.description,
+    rarity: def.rarity,
+    rarityLabel: meta.rarityLabel ?? meta.rarity ?? '',
+    categoryLabel: meta.categoryLabel,
+    glyph: meta.glyph,
+    iconKey: meta.iconKey,
+    temporary: def.category === 'tempCatalyst',
+  };
+}
+
 export function getCatalystStripItems(
   catalysts: readonly ActiveCatalystId[],
 ): CatalystStripItem[] {
   return catalysts.map((id) => {
-    const def = getTacticDef(id);
-    const temporary = def.category === 'tempCatalyst';
-    const meta = getTriggerSourceMeta(
-      temporary
-        ? { kind: 'tempCatalyst', id: id as TempCatalystId }
-        : { kind: 'catalyst', id: id as CatalystId },
-    );
+    const base = createBaseItem(id);
     return {
+      ...base,
+      key: `catalyst:${id}`,
+      kind: 'catalyst',
       id,
-      name: def.name,
-      description: def.description,
-      rarity: def.rarity,
-      rarityLabel: meta.rarityLabel ?? meta.rarity ?? '',
-      categoryLabel: meta.categoryLabel,
-      glyph: meta.glyph,
-      iconKey: meta.iconKey,
-      temporary,
+      category: base.category === 'tempCatalyst' ? 'tempCatalyst' : 'catalyst',
+      temporary: base.category === 'tempCatalyst',
+    };
+  });
+}
+
+export function getPickHistoryStripItems(
+  picks: readonly OneTimeTacticId[],
+): PickHistoryStripItem[] {
+  return picks.map((id, index) => {
+    const base = createBaseItem(id);
+    return {
+      ...base,
+      key: `pick:${index}:${id}`,
+      kind: 'pick',
+      id,
+      category: base.category === 'field' ? 'field' : 'command',
+      temporary: false,
     };
   });
 }
@@ -74,7 +124,7 @@ export function getCatalystPulsePlan(
   return pulses;
 }
 
-function createGlyph(item: CatalystStripItem, className: string): HTMLElement {
+function createGlyph(item: StripItem, className: string): HTMLElement {
   const glyph = document.createElement('span');
   glyph.className = className;
   glyph.setAttribute('aria-hidden', 'true');
@@ -91,9 +141,9 @@ export class CatalystStrip {
   private readonly container: HTMLElement;
   private readonly detail: HTMLDivElement;
   private readonly status: HTMLElement | null;
-  private readonly chips = new Map<ActiveCatalystId, HTMLButtonElement>();
-  private items = new Map<ActiveCatalystId, CatalystStripItem>();
-  private pinnedId: ActiveCatalystId | null = null;
+  private readonly chips = new Map<string, HTMLButtonElement>();
+  private items = new Map<string, StripItem>();
+  private pinnedKey: string | null = null;
   private statusTimer: number | null = null;
 
   constructor(root: HTMLElement, statusElement: HTMLElement | null = null) {
@@ -123,39 +173,45 @@ export class CatalystStrip {
     });
   }
 
-  update(catalysts: readonly ActiveCatalystId[]): void {
-    const items = getCatalystStripItems(catalysts);
-    this.items = new Map(items.map((item) => [item.id, item]));
+  update(
+    catalysts: readonly ActiveCatalystId[],
+    pickHistory: readonly OneTimeTacticId[] = [],
+  ): void {
+    const items: StripItem[] = [
+      ...getCatalystStripItems(catalysts),
+      ...getPickHistoryStripItems(pickHistory),
+    ];
+    this.items = new Map(items.map((item) => [item.key, item]));
 
     if (items.length === 0) {
       this.chips.clear();
-      this.pinnedId = null;
+      this.pinnedKey = null;
       this.detail.hidden = true;
       this.root.replaceChildren();
       return;
     }
 
-    const activeIds = new Set(items.map((item) => item.id));
-    for (const [id, chip] of this.chips) {
-      if (!activeIds.has(id)) {
+    const itemKeys = new Set(items.map((item) => item.key));
+    for (const [key, chip] of this.chips) {
+      if (!itemKeys.has(key)) {
         chip.remove();
-        this.chips.delete(id);
+        this.chips.delete(key);
       }
     }
-    if (this.pinnedId && !activeIds.has(this.pinnedId)) {
+    if (this.pinnedKey && !itemKeys.has(this.pinnedKey)) {
       this.closeDetail();
     } else if (!this.detail.hidden) {
-      const detailId = this.detail.dataset.catalyst as ActiveCatalystId | undefined;
-      if (!detailId || !activeIds.has(detailId)) {
+      const detailKey = this.detail.dataset.entry;
+      if (!detailKey || !itemKeys.has(detailKey)) {
         this.closeDetail();
       }
     }
     const ordered: HTMLButtonElement[] = [];
     for (const item of items) {
-      let chip = this.chips.get(item.id);
+      let chip = this.chips.get(item.key);
       if (!chip) {
         chip = this.createChip(item);
-        this.chips.set(item.id, chip);
+        this.chips.set(item.key, chip);
       }
       ordered.push(chip);
     }
@@ -167,68 +223,82 @@ export class CatalystStrip {
     }
   }
 
-  private createChip(item: CatalystStripItem): HTMLButtonElement {
+  private createChip(item: StripItem): HTMLButtonElement {
     const chip = document.createElement('button');
     chip.type = 'button';
-    chip.className = `catalyst-chip rarity-${item.rarity}${item.temporary ? ' is-temporary' : ''}`;
-    chip.dataset.catalyst = item.id;
-    const kindLabel = item.categoryLabel.toLowerCase();
-    chip.setAttribute(
-      'aria-label',
-      `${item.name} (${item.rarityLabel} ${kindLabel}${item.temporary ? ' — expires at wave end' : ''}): ${item.description}`,
-    );
+    chip.dataset.entry = item.key;
+    if (item.kind === 'catalyst') {
+      chip.className = `catalyst-chip rarity-${item.rarity}${item.temporary ? ' is-temporary' : ''}`;
+      chip.dataset.catalyst = item.id;
+      const kindLabel = item.categoryLabel.toLowerCase();
+      chip.setAttribute(
+        'aria-label',
+        `${item.name} (${item.rarityLabel} ${kindLabel}${item.temporary ? ' — expires at wave end' : ''}): ${item.description}`,
+      );
+      chip.title = item.temporary ? `${item.name} — expires at wave end` : item.name;
+    } else {
+      chip.className = `pick-chip pick-${item.category}`;
+      chip.dataset.pick = item.id;
+      chip.setAttribute(
+        'aria-label',
+        `${item.name} (${item.rarityLabel} ${item.categoryLabel} pick): ${item.description}`,
+      );
+      chip.title = `${item.name} — ${item.categoryLabel} pick`;
+    }
     chip.setAttribute('aria-expanded', 'false');
-    chip.title = item.temporary ? `${item.name} — expires at wave end` : item.name;
 
-    const glyph = createGlyph(item, 'catalyst-chip-glyph');
+    const glyph = createGlyph(
+      item,
+      item.kind === 'pick' ? 'pick-chip-glyph' : 'catalyst-chip-glyph',
+    );
     chip.append(glyph);
 
     chip.addEventListener('pointerenter', () => {
-      if (!this.pinnedId) {
-        this.showDetail(item.id);
+      if (!this.pinnedKey) {
+        this.showDetail(item.key);
       }
     });
     chip.addEventListener('pointerleave', () => {
-      if (!this.pinnedId) {
+      if (!this.pinnedKey) {
         this.detail.hidden = true;
       }
     });
     chip.addEventListener('focus', () => {
-      if (!this.pinnedId) {
-        this.showDetail(item.id);
+      if (!this.pinnedKey) {
+        this.showDetail(item.key);
       }
     });
     chip.addEventListener('blur', () => {
-      if (!this.pinnedId) {
+      if (!this.pinnedKey) {
         this.detail.hidden = true;
       }
     });
     chip.addEventListener('click', () => {
-      if (this.pinnedId === item.id) {
+      if (this.pinnedKey === item.key) {
         this.closeDetail();
       } else {
-        this.pinnedId = item.id;
-        this.showDetail(item.id);
+        this.pinnedKey = item.key;
+        this.showDetail(item.key);
       }
     });
     return chip;
   }
 
-  private showDetail(id: ActiveCatalystId): void {
-    if (!this.items.has(id)) {
+  private showDetail(key: string): void {
+    if (!this.items.has(key)) {
       return;
     }
-    this.detail.dataset.catalyst = id;
+    this.detail.dataset.entry = key;
     this.renderDetail();
     this.detail.hidden = false;
-    for (const [chipId, chip] of this.chips) {
-      chip.setAttribute('aria-expanded', String(chipId === this.pinnedId));
+    for (const [chipKey, chip] of this.chips) {
+      chip.setAttribute('aria-expanded', String(chipKey === this.pinnedKey));
     }
   }
 
   private renderDetail(): void {
-    const id = this.detail.dataset.catalyst as ActiveCatalystId | undefined;
-    const item = id ? this.items.get(id) : undefined;
+    const key = this.detail.dataset.entry;
+    const item = key ? this.items.get(key) : undefined;
     if (!item) {
       this.detail.replaceChildren();
       return;
@@ -246,9 +316,13 @@ export class CatalystStrip {
     );
     const meta = document.createElement('span');
     meta.className = 'catalyst-detail-meta';
-    meta.textContent = `${item.rarityLabel} ${item.categoryLabel}${
-      item.temporary ? ' · expires at wave end' : ''
-    }`;
+    const note =
+      item.kind === 'pick'
+        ? ' · one-time'
+        : item.temporary
+          ? ' · expires at wave end'
+          : '';
+    meta.textContent = `${item.rarityLabel} ${item.categoryLabel}${note}`;
     const description = document.createElement('span');
     description.className = 'catalyst-detail-desc';
     description.append(buildTacticDescription(item.description));
@@ -256,7 +330,7 @@ export class CatalystStrip {
   }
 
   private closeDetail(): void {
-    this.pinnedId = null;
+    this.pinnedKey = null;
     this.detail.hidden = true;
     for (const chip of this.chips.values()) {
       chip.setAttribute('aria-expanded', 'false');
@@ -280,7 +354,7 @@ export class CatalystStrip {
       if (event.source.kind === 'catalyst' || event.source.kind === 'tempCatalyst') {
         const catalystId = event.source.id;
         window.setTimeout(() => {
-          const chip = this.chips.get(catalystId);
+          const chip = this.chips.get(`catalyst:${catalystId}`);
           if (chip) {
             this.pulseChip(chip);
           }

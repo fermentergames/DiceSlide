@@ -53,8 +53,8 @@ export interface DieBuffs {
   deflectCharges: number;
   /** Temporary per-hit damage reduction that expires on the player-action clock. */
   timedResist: TimedResist[];
-  /** Next attack adds this much countdown to every enemy hit. */
-  staggerNext: number;
+  /** Next attack stuns every enemy hit for this many turns. */
+  stunNext: number;
   /** Next attack heals the attacker for this much if damage is dealt. */
   leechNext: number;
   strideCharges: number;
@@ -79,7 +79,7 @@ export function emptyDieBuffs(): DieBuffs {
     armor: 0,
     deflectCharges: 0,
     timedResist: [],
-    staggerNext: 0,
+    stunNext: 0,
     leechNext: 0,
     strideCharges: 0,
     diagonalCharges: 0,
@@ -203,6 +203,8 @@ export type FieldId =
 
 export type TempCatalystId = 'warpath' | 'ironhide' | 'sanguineRite';
 
+export type OneTimeTacticId = CommandId | FieldId;
+
 export type TacticId = CatalystId | CommandId | FieldId | TempCatalystId;
 
 export interface TacticDef {
@@ -280,7 +282,7 @@ export const TACTIC_TUNING = {
   rallyPower: COMMAND_POWER_BY_RARITY.common,
   rallyMaxLevel: 2,
   fieldPromotionMaxLevel: 3,
-  staggeringDelay: 2,
+  staggeringBlowStunTurns: BALANCE.enemyStunTurns,
   leechingStrikeHeal: 4,
   corePlatingHeal: 3,
   corePlatingMaxHp: 1,
@@ -291,7 +293,7 @@ export const TACTIC_TUNING = {
   mergeDeflectCharges: 1,
   cornerPocketPower: 1,
   killersStrideCharges: 1,
-  intimidatingKillStagger: 2,
+  intimidatingKillStunTurns: BALANCE.enemyStunTurns,
   coreSentinelArmor: 2,
   brawlerPower: 2,
   toeToToeArmor: 2,
@@ -691,7 +693,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Intimidating Kill',
     icon: '💫',
     category: 'catalyst',
-    description: `On kill: enemies on the 8 adjacent cells gain +${TACTIC_TUNING.intimidatingKillStagger} countdown.`,
+    description: `On kill: enemies on the 8 adjacent cells gain Stun ${TACTIC_TUNING.intimidatingKillStunTurns}.`,
   },
   {
     id: 'coreSentinel',
@@ -915,7 +917,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Staggering Blow',
     icon: '💫',
     category: 'command',
-    description: `Each live die's next attack adds +${TACTIC_TUNING.staggeringDelay} countdown to enemies hit.`,
+    description: `Each live die's next attack applies Stun ${TACTIC_TUNING.staggeringBlowStunTurns} to enemies hit.`,
   },
   {
     id: 'leechingStrike',
@@ -1518,6 +1520,8 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
     return;
   }
 
+  state.pickHistory.push(tacticId as OneTimeTacticId);
+
   const grouped = new Map<TacticTriggerEffectKind, TacticTriggerTarget[]>();
   const addTarget = (kind: TacticTriggerEffectKind, target: TacticTriggerTarget): void => {
     const existing = grouped.get(kind);
@@ -1557,9 +1561,9 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         break;
       }
       case 'staggeringBlow': {
-        const amount = getCommandBuffAmount(state, TACTIC_TUNING.staggeringDelay);
-        die.buffs.staggerNext += amount;
-        addTarget('stagger', dieTriggerTarget(die, amount));
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.staggeringBlowStunTurns);
+        die.buffs.stunNext += amount;
+        addTarget('stun', dieTriggerTarget(die, amount));
         break;
       }
       case 'leechingStrike': {
@@ -1849,7 +1853,7 @@ export function combineDieBuffs(target: PlayerDie, source: PlayerDie): void {
   for (const entry of b.timedResist) {
     addTimedResist(target, entry.amount, entry.expiresOnTurn);
   }
-  a.staggerNext += b.staggerNext;
+  a.stunNext += b.stunNext;
   a.leechNext += b.leechNext;
   a.strideCharges += b.strideCharges;
   a.diagonalCharges += b.diagonalCharges;
@@ -1865,7 +1869,7 @@ export function consumeAttackBuffs(die: PlayerDie): void {
   die.buffs.powerNext = 0;
   die.buffs.powerNextTurn = [];
   die.buffs.backstabNext = 0;
-  die.buffs.staggerNext = 0;
+  die.buffs.stunNext = 0;
   die.buffs.leechNext = 0;
   die.buffs.battleSquarePower = 0;
   die.buffs.cornerMightPower = 0;

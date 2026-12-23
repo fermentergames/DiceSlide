@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../game/types';
-import { getCatalystPulsePlan, getCatalystStripItems } from './catalystStrip';
+import {
+  getCatalystPulsePlan,
+  getCatalystStripItems,
+  getPickHistoryStripItems,
+} from './catalystStrip';
 
 describe('catalyst strip model', () => {
   it('maps owned catalysts in order with icon and display metadata', () => {
@@ -30,6 +34,26 @@ describe('catalyst strip model', () => {
       expect(item.rarityLabel.length).toBeGreaterThan(0);
     }
     expect(getCatalystStripItems([])).toEqual([]);
+  });
+
+  it('maps one-time pick history in order, preserving duplicates and category metadata', () => {
+    const items = getPickHistoryStripItems(['battleCry', 'fieldExpansion', 'battleCry']);
+    expect(items.map(({ key, id, category }) => ({ key, id, category }))).toEqual([
+      { key: 'pick:0:battleCry', id: 'battleCry', category: 'command' },
+      { key: 'pick:1:fieldExpansion', id: 'fieldExpansion', category: 'field' },
+      { key: 'pick:2:battleCry', id: 'battleCry', category: 'command' },
+    ]);
+    expect(items[0]).toMatchObject({
+      name: 'Battle Cry',
+      iconKey: 'powerNext',
+      categoryLabel: 'Command',
+    });
+    expect(items[1]).toMatchObject({
+      name: 'Field Expansion',
+      iconKey: 'fieldLimit',
+      categoryLabel: 'Field',
+    });
+    expect(getPickHistoryStripItems([])).toEqual([]);
   });
 
   it('plans pulses only for catalyst triggers and honors timing and immediate mode', () => {
