@@ -76,6 +76,7 @@ export interface AttackTargetStatus {
 interface DefenseSnapshot {
   deflectCharges: number;
   blockNext: number;
+  shoulderGuardBlock: number;
   shieldWallArmor: number;
   cornerBastionArmor: number;
   armor: number;
@@ -100,6 +101,7 @@ function captureDefense(state: GameState, die: PlayerDie): DefenseSnapshot {
   return {
     deflectCharges: die.buffs.deflectCharges,
     blockNext: die.buffs.blockNext,
+    shoulderGuardBlock: die.buffs.shoulderGuardBlock,
     shieldWallArmor: die.buffs.shieldWallArmor,
     cornerBastionArmor: die.buffs.cornerBastionArmor,
     armor: die.buffs.armor,
@@ -112,6 +114,10 @@ function captureDefense(state: GameState, die: PlayerDie): DefenseSnapshot {
 function applyDefenseToDie(die: PlayerDie, defense: DefenseSnapshot): void {
   die.buffs.deflectCharges = defense.deflectCharges;
   die.buffs.blockNext = defense.blockNext;
+  if (defense.blockNext === 0) {
+    die.buffs.centerBlockStacks = 0;
+  }
+  die.buffs.shoulderGuardBlock = defense.shoulderGuardBlock;
   die.buffs.shieldWallArmor = defense.shieldWallArmor;
   die.buffs.cornerBastionArmor = defense.cornerBastionArmor;
   die.buffs.armor = defense.armor;
@@ -144,10 +150,12 @@ function resolveDefenseDamage(defense: DefenseSnapshot, raw: number): IncomingDa
   let remaining = raw;
   let absorbedBy: IncomingDamageResolution['absorbedBy'] = null;
   let blockAbsorbed = 0;
-  if (defense.blockNext > 0) {
-    blockAbsorbed = Math.min(remaining, defense.blockNext);
+  const totalBlock = defense.blockNext + defense.shoulderGuardBlock;
+  if (totalBlock > 0) {
+    blockAbsorbed = Math.min(remaining, totalBlock);
     remaining -= blockAbsorbed;
     defense.blockNext = 0;
+    defense.shoulderGuardBlock = 0;
     absorbedBy = 'block';
   }
 

@@ -5,6 +5,7 @@ import {
   getBombBlastCells,
   getCrossCells,
   getExpansionShift,
+  getGridCenter,
   getTridentCells,
   isDeployCell,
   isInBounds,
@@ -16,6 +17,7 @@ import {
   rayCellsUntilWall,
 } from '../game/grid';
 import { isEnemyStunned } from '../game/combat';
+import { getLinkedPipsBeams } from '../game/beams';
 import { isEndlessMode } from '../game/modes';
 import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import { canDebugPlaceDie } from '../game/rules';
@@ -1364,6 +1366,37 @@ export class BoardRenderer {
           );
           break;
         }
+        case 'coreShot': {
+          const from = cellCenter(event.from, layout);
+          const targetCell = event.targetPos ?? event.cells[event.cells.length - 1] ?? event.from;
+          const to = cellCenter(targetCell, layout);
+          if (!this.reducedMotion) {
+            this.shots.push({
+              from,
+              to,
+              start: now,
+              duration: 420,
+              width: Math.max(10, layout.slot * 0.24),
+            });
+          }
+          this.spawnParticles(
+            from,
+            layout.slot,
+            5,
+            [COLORS.sky, COLORS.sunny, COLORS.card],
+            now,
+          );
+          if (event.targetPos) {
+            this.spawnParticles(
+              to,
+              layout.slot,
+              6,
+              [COLORS.coral, COLORS.sunny, COLORS.card],
+              now,
+            );
+          }
+          break;
+        }
         case 'enemyShot': {
           const from = cellCenter(event.enemyPos, layout);
           const ray = rayCellsUntilWall(next.grid, next.terrain, event.enemyPos, event.dir);
@@ -2493,6 +2526,8 @@ export class BoardRenderer {
     this.drawDebugPlacementPreview(ctx, activeState, layout, now);
     this.drawBombDanger(ctx, activeState, layout, now);
     this.drawHazards(ctx, activeState, layout, now);
+    this.drawLinkedPipsBeams(ctx, activeState, layout, now);
+    this.drawCenterpieceMarker(ctx, activeState, layout, now);
     this.drawCarePackages(ctx, activeState, layout, now);
     this.drawIntents(ctx, activeState, layout, visibleIntents, now);
     this.drawCore(ctx, activeState, layout, oldLayout, gridChanged, now, tokenLayout);
@@ -3086,6 +3121,68 @@ export class BoardRenderer {
     }
   }
 
+  private drawLinkedPipsBeams(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    const beams = getLinkedPipsBeams(state);
+    if (beams.length === 0) {
+      return;
+    }
+    const pulse = 0.72 + 0.28 * Math.sin(now / 170);
+    for (const beam of beams) {
+      const from = cellCenter(beam.diePositions[0], layout);
+      const to = cellCenter(beam.diePositions[1], layout);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = COLORS.sky;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = Math.max(8, layout.slot * 0.3);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.globalAlpha = 0.9 * pulse;
+      ctx.strokeStyle = COLORS.skyDark;
+      ctx.lineWidth = Math.max(2, layout.slot * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawCenterpieceMarker(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    layout: Layout,
+    now: number,
+  ): void {
+    if (!hasCatalyst(state, 'centerpiece')) {
+      return;
+    }
+    const box = tileBox(getGridCenter(state.grid), layout);
+    const cx = box.x + box.size / 2;
+    const cy = box.y + box.size / 2;
+    const pulse = 0.7 + 0.3 * Math.sin(now / 240);
+    ctx.save();
+    ctx.globalAlpha = 0.5 * pulse;
+    ctx.strokeStyle = COLORS.sunny;
+    ctx.lineWidth = Math.max(2, layout.slot * 0.06);
+    ctx.beginPath();
+    ctx.arc(cx, cy, box.size * 0.26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = COLORS.sunnySoft;
+    ctx.beginPath();
+    ctx.arc(cx, cy, box.size * 0.13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawHazards(
     ctx: CanvasRenderingContext2D,
     state: GameState,
@@ -3099,10 +3196,17 @@ export class BoardRenderer {
       const radius = Math.max(6, size * 0.22);
       const cx = box.x + size / 2;
       const cy = box.y + size / 2;
-      const color =
-        hazard.kind === 'fire' ? COLORS.fire : hazard.kind === 'poison' ? COLORS.poison : COLORS.bomb;
-      const soft =
-        hazard.kind === 'fire'
+      const playerOwned = hazard.kind === 'fire' && hazard.owner === 'player';
+      const color = playerOwned
+        ? COLORS.sky
+        : hazard.kind === 'fire'
+          ? COLORS.fire
+          : hazard.kind === 'poison'
+            ? COLORS.poison
+            : COLORS.bomb;
+      const soft = playerOwned
+        ? COLORS.void
+        : hazard.kind === 'fire'
           ? COLORS.fireSoft
           : hazard.kind === 'poison'
             ? COLORS.poisonSoft
@@ -3130,7 +3234,7 @@ export class BoardRenderer {
 
       ctx.save();
       ctx.globalAlpha = 0.9 * pulse;
-      ctx.strokeStyle = COLORS.ink;
+      ctx.strokeStyle = playerOwned ? COLORS.skyDark : COLORS.ink;
       if (hazard.kind === 'fire') {
         drawFireHazardGlyph(ctx, cx, cy, size);
       } else if (hazard.kind === 'poison') {

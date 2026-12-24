@@ -449,18 +449,10 @@ function openModeMenu(): void {
   tooltip.hide();
   sfx.unlock();
   sfx.play('ui');
-  const puzzles = getPuzzleCatalog().map((puzzle) => ({
-    id: puzzle.id,
-    title: puzzle.title,
-    description: puzzle.description,
-  }));
   hud.showModeMenu({
     currentMode: activeMode,
-    currentPuzzleId: state.puzzleId,
-    puzzles,
     onEndless: () => startMode('endless'),
     onClassic: () => startMode('classic'),
-    onPuzzle: (id) => startMode('puzzle', id),
   });
 }
 

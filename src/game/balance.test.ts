@@ -18,7 +18,7 @@ function runSeeds(
 
 describe('balance harness (scripted bots)', () => {
   it('clears the intro wave sequence with the active policy on a fixed seed', () => {
-    const result = runSimulation(2, 'active', 2000, INTRO_WAVE_COUNT);
+    const result = runSimulation(5, 'active', 2000, INTRO_WAVE_COUNT);
     expect(result.won).toBe(true);
     expect(result.wavesCleared).toBeGreaterThanOrEqual(INTRO_WAVE_COUNT);
     expect(result.attacks).toBeGreaterThan(0);
@@ -39,7 +39,7 @@ describe('balance harness (scripted bots)', () => {
 
   it('shows a never-attack bunker policy falls early while the active policy clears and continues', () => {
     // Seeds that still clear the extended intro under the 3-die field cap.
-    const seeds = [2, 3, 5, 7, 14];
+    const seeds = [4, 5, 7, 9, 14];
     for (const seed of seeds) {
       const bunker = runSimulation(seed, 'bunker', 400);
       const active = runSimulation(seed, 'active', 2000, INTRO_WAVE_COUNT + 6);

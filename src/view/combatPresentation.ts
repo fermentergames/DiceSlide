@@ -25,6 +25,11 @@ const DAMAGE_TRIGGER_SOURCE_BY_CAUSE: Record<EnemyDamageCause, string> = {
   siegeTower: 'siegeTower',
   encircle: 'encircle',
   sixShooter: 'sixShooter',
+  emberTrail: 'emberTrail',
+  linkedPips: 'linkedPips',
+  toppling: 'toppling',
+  coreCannon: 'coreCannon',
+  concussiveShock: 'concussiveShock',
 };
 
 export interface EnemyBattleEnemy {

@@ -949,6 +949,42 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return levelOneDice > 0 ? 12 + levelOneDice * 2 : 6;
     case 'skyDive':
       return 12;
+    case 'emberTrail':
+      return state.dice.some((die) => die.level >= TACTIC_TUNING.emberTrailMinLevel)
+        ? 58 + diceCount * 2
+        : 14;
+    case 'giantLeap':
+      return 34;
+    case 'airMail':
+      return 30;
+    case 'leapfrogRhythm':
+      return 54;
+    case 'coreBoost':
+      return 52;
+    case 'concussiveMerge':
+      return enemyCount > 0 ? 52 + Math.min(enemyCount, 4) * 2 : 12;
+    case 'tempering':
+      return 56;
+    case 'linkedPips':
+      return state.dice.filter((die) => die.level >= TACTIC_TUNING.linkedPipsMinLevel).length >= 2
+        ? 58 + enemyCount
+        : 10;
+    case 'toppling':
+      return enemyCount > 1 ? 54 + diceCount * 2 : 24;
+    case 'shoulderGuard':
+      return diceCount > 1 ? 56 + diceCount * 2 : 14;
+    case 'centerpiece':
+      return 26;
+    case 'concussiveShock':
+      return 48;
+    case 'rollCall':
+      return 44;
+    case 'coreCannon':
+      return 44;
+    case 'freshRoll':
+      return 56 + diceCount * 2;
+    case 'drillSergeant':
+      return state.dice.some((die) => die.level >= 3) ? 54 : 30;
     case 'airDrop':
       return 12;
     case 'wildMerge':

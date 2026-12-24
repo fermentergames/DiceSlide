@@ -88,6 +88,37 @@ export function buildEnemyTooltip(enemy: Enemy): TooltipContent {
   };
 }
 
+export interface EnemyKindTooltipOptions {
+  count?: number;
+  hp?: number;
+  attack?: number;
+  elite?: boolean;
+}
+
+export function buildEnemyKindTooltip(
+  kind: EnemyKind,
+  options: EnemyKindTooltipOptions = {},
+): TooltipContent {
+  const stats = ENEMY_STATS[kind];
+  const info = ENEMY_TOOLTIP_INFO[kind];
+  const count = Math.max(1, options.count ?? 1);
+  const hp = options.hp ?? stats.hp;
+  const attack = options.attack ?? stats.attack;
+  return {
+    titleIcon: 'enemy',
+    title: count > 1 ? `${stats.name} ×${count}` : stats.name,
+    badge: options.elite ? 'Boss' : null,
+    stats: [
+      { icon: 'attack', text: String(attack), label: `Attack ${attack}` },
+      { icon: 'hp', text: String(hp), label: `HP ${hp}` },
+      { icon: 'speed', text: String(stats.speed), label: `Acts every ${stats.speed} turns` },
+    ],
+    note: { text: info.gimmick },
+    chipsTitle: null,
+    chips: [],
+  };
+}
+
 export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipContent {
   const abilities = getDieAbilities(state, die);
   const attackPower = getDieBasePower(state, die);
@@ -134,8 +165,9 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     if (buffs.backstabNext > 0) {
       chips.push({ icon: 'backstab', text: `Backstab +${buffs.backstabNext}` });
     }
-    if (buffs.blockNext > 0) {
-      chips.push({ icon: 'block', text: `Block ${buffs.blockNext} (next hit)` });
+    const blockTotal = buffs.blockNext + buffs.shoulderGuardBlock;
+    if (blockTotal > 0) {
+      chips.push({ icon: 'block', text: `Block ${blockTotal} (next hit)` });
     }
     if (buffs.armor > 0) chips.push({ icon: 'armor', text: `Armor ${buffs.armor}` });
     if (formationArmor > 0) {
@@ -212,9 +244,9 @@ export function buildCoreTooltip(core: CoreState): TooltipContent {
 export class Tooltip {
   private readonly element: HTMLDivElement;
 
-  constructor() {
+  constructor(className?: string) {
     const element = document.createElement('div');
-    element.className = 'board-tooltip';
+    element.className = className ? `board-tooltip ${className}` : 'board-tooltip';
     element.setAttribute('role', 'tooltip');
     element.hidden = true;
     document.body.append(element);
@@ -240,6 +272,42 @@ export class Tooltip {
   }
 
   show(content: TooltipContent, anchor: { x: number; y: number }, cellSize: number): void {
+    this.renderContent(content);
+    const rect = this.element.getBoundingClientRect();
+    const margin = 8;
+    const gap = 8;
+    const half = cellSize / 2;
+    let left = anchor.x - rect.width / 2;
+    let top = anchor.y - half - rect.height - gap;
+    if (top < margin) {
+      top = anchor.y + half + gap;
+    }
+    left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
+    top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
+    this.element.style.left = `${Math.round(left)}px`;
+    this.element.style.top = `${Math.round(top)}px`;
+  }
+
+  showForRect(
+    content: TooltipContent,
+    anchor: Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>,
+  ): void {
+    this.renderContent(content);
+    const rect = this.element.getBoundingClientRect();
+    const margin = 8;
+    const gap = 8;
+    let left = anchor.left + (anchor.right - anchor.left) / 2 - rect.width / 2;
+    let top = anchor.top - rect.height - gap;
+    if (top < margin) {
+      top = anchor.bottom + gap;
+    }
+    left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
+    top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
+    this.element.style.left = `${Math.round(left)}px`;
+    this.element.style.top = `${Math.round(top)}px`;
+  }
+
+  private renderContent(content: TooltipContent): void {
     const element = this.element;
     element.replaceChildren();
 
@@ -312,19 +380,6 @@ export class Tooltip {
     element.hidden = false;
     element.style.left = '0px';
     element.style.top = '0px';
-    const rect = element.getBoundingClientRect();
-    const margin = 8;
-    const gap = 8;
-    const half = cellSize / 2;
-    let left = anchor.x - rect.width / 2;
-    let top = anchor.y - half - rect.height - gap;
-    if (top < margin) {
-      top = anchor.y + half + gap;
-    }
-    left = Math.max(margin, Math.min(left, window.innerWidth - rect.width - margin));
-    top = Math.max(margin, Math.min(top, window.innerHeight - rect.height - margin));
-    element.style.left = `${Math.round(left)}px`;
-    element.style.top = `${Math.round(top)}px`;
   }
 
   hide(): void {

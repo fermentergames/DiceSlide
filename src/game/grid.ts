@@ -202,6 +202,11 @@ export function getCorePos(grid: GridSize): Pos {
   return { c: Math.floor(grid.cols / 2), r: grid.rows - 1 };
 }
 
+/** Geometric middle tile of the current grid (middle row/column). */
+export function getGridCenter(grid: GridSize): Pos {
+  return { c: Math.floor(grid.cols / 2), r: Math.floor(grid.rows / 2) };
+}
+
 export function isDeployCell(grid: GridSize, corePos: Pos, pos: Pos): boolean {
   if (!isInBounds(grid, pos)) {
     return false;

@@ -756,6 +756,10 @@ button:focus-visible {
   display: none;
 }
 
+.board-tooltip.is-above-modal {
+  z-index: 40;
+}
+
 .rack-tip {
   position: fixed;
   z-index: 20;
@@ -1663,6 +1667,145 @@ button:focus-visible {
   font-size: 0.82rem;
   font-weight: 450;
   line-height: 1.35;
+}
+
+.wave-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 2px solid rgba(36, 50, 74, 0.18);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+}
+
+.wave-preview.is-boss {
+  border-color: rgba(228, 95, 83, 0.48);
+  background: linear-gradient(180deg, var(--card) 0%, #fff0ea 100%);
+}
+
+.wave-preview-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wave-preview-title {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.wave-preview-caption {
+  color: var(--ink-soft);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.wave-preview.is-boss .wave-preview-caption {
+  color: #a63d30;
+}
+
+.wave-preview-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wave-preview-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px 3px 4px;
+  border: 2px solid rgba(36, 50, 74, 0.22);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: default;
+  outline: none;
+  transition: border-color 70ms ease, background-color 70ms ease, transform 70ms ease;
+}
+
+.wave-preview-chip:hover {
+  border-color: var(--ink);
+  background: var(--sunny-soft);
+}
+
+.wave-preview-chip:focus-visible {
+  outline: 3px solid var(--sky);
+  outline-offset: 2px;
+}
+
+.wave-preview-chip.is-elite {
+  border-color: var(--coral);
+  background: #fff1ec;
+}
+
+.wave-preview-portrait {
+  display: block;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+}
+
+.wave-preview-count {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wave-preview-elite {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--sunny);
+  color: var(--ink);
+  font-size: 0.56rem;
+  line-height: 1;
+}
+
+.modal-card.is-tactic-choice .wave-preview {
+  width: 100%;
+  padding: clamp(6px, 1.6vw, 10px) clamp(8px, 2vw, 12px);
+  background: rgba(255, 253, 248, 0.9);
+  box-shadow: 0 2px 0 rgba(36, 50, 74, 0.12);
+}
+
+.modal-card.is-tactic-choice .wave-preview.is-boss {
+  background: linear-gradient(180deg, rgba(255, 253, 248, 0.94) 0%, #fff0ea 100%);
+}
+
+@media (max-width: 420px) {
+  .wave-preview-chip {
+    gap: 3px;
+    padding: 2px 6px 2px 3px;
+  }
+
+  .wave-preview-portrait {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 .upgrade-list {

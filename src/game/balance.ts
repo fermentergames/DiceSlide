@@ -384,6 +384,31 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
   },
 };
 
+export const FODDER_ENEMY_KINDS: readonly EnemyKind[] = [
+  'grunt',
+  'runner',
+  'dasher',
+];
+
+export const MAJOR_ENEMY_KINDS: readonly EnemyKind[] = [
+  'brute',
+  'gunner',
+  'launcher',
+  'flameThrower',
+  'mother',
+  'rhino',
+];
+
+/** Extra Endless/lab stats on top of ENEMY_STATS; Classic and puzzles keep the base table. */
+export const MAJOR_ENEMY_BONUS: Partial<Record<EnemyKind, { hpBonus: number; attackBonus: number }>> = {
+  brute: { hpBonus: 2, attackBonus: 1 },
+  gunner: { hpBonus: 1, attackBonus: 0 },
+  launcher: { hpBonus: 1, attackBonus: 0 },
+  flameThrower: { hpBonus: 1, attackBonus: 0 },
+  mother: { hpBonus: 2, attackBonus: 1 },
+  rhino: { hpBonus: 1, attackBonus: 1 },
+};
+
 export const GRID_PRESETS: Record<GridPresetName, GridSize> = {
   tiny: { cols: 3, rows: 5 },
   small: { cols: 5, rows: 6 },

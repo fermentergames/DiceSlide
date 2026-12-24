@@ -1,4 +1,4 @@
-import { ENEMY_STATS, GRID_PRESETS } from './balance';
+import { ENEMY_STATS, GRID_PRESETS, MAJOR_ENEMY_BONUS } from './balance';
 import { getCorePos, isDeployCell, isInBounds, keyOf, manhattan } from './grid';
 import { nextRandom } from './rng';
 import type {
@@ -101,8 +101,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'tiny',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'grunt', hpBonus: 1, attackBonus: 0 },
-    counts: { grunt: 1 },
+    leader: { kind: 'grunt', hpBonus: 2, attackBonus: 1 },
+    counts: {},
     unlocked: ['grunt'],
   },
   {
@@ -123,8 +123,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'small',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'brute', hpBonus: 0, attackBonus: 0 },
-    counts: { grunt: 1, runner: 1 },
+    leader: { kind: 'brute', hpBonus: 2, attackBonus: 1 },
+    counts: {},
     unlocked: ['grunt', 'runner', 'brute'],
   },
   {
@@ -145,8 +145,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'dasher', hpBonus: 2, attackBonus: 1 },
-    counts: { grunt: 1, runner: 1 },
+    leader: { kind: 'dasher', hpBonus: 3, attackBonus: 1 },
+    counts: {},
     unlocked: ['grunt', 'runner', 'brute', 'dasher'],
   },
   {
@@ -167,8 +167,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'gunner', hpBonus: 1, attackBonus: 1 },
-    counts: { grunt: 2, runner: 2, dasher: 1 },
+    leader: { kind: 'gunner', hpBonus: 3, attackBonus: 2 },
+    counts: { grunt: 1 },
     unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner'],
   },
   {
@@ -189,8 +189,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'brute', hpBonus: 2, attackBonus: 0 },
-    counts: { grunt: 2, runner: 2, launcher: 1 },
+    leader: { kind: 'brute', hpBonus: 4, attackBonus: 2 },
+    counts: { grunt: 1 },
     unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner', 'launcher'],
   },
   {
@@ -229,8 +229,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'toxic', hpBonus: 2, attackBonus: 0 },
-    counts: { torch: 1, launcher: 1, brute: 1, runner: 2 },
+    leader: { kind: 'toxic', hpBonus: 4, attackBonus: 2 },
+    counts: { runner: 1 },
     unlocked: [
       'grunt',
       'runner',
@@ -283,8 +283,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'trident', hpBonus: 2, attackBonus: 0 },
-    counts: { grunt: 2, runner: 2 },
+    leader: { kind: 'trident', hpBonus: 4, attackBonus: 2 },
+    counts: { grunt: 1 },
     unlocked: [
       'grunt',
       'runner',
@@ -343,8 +343,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'cross', hpBonus: 2, attackBonus: 0 },
-    counts: { grunt: 2, runner: 2, bombDropper: 1 },
+    leader: { kind: 'cross', hpBonus: 4, attackBonus: 2 },
+    counts: { grunt: 1 },
     unlocked: [
       'grunt',
       'runner',
@@ -409,8 +409,8 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     grid: 'large',
     expandAfterClear: false,
     isBoss: true,
-    leader: { kind: 'mother', hpBonus: 2, attackBonus: 0 },
-    counts: { runner: 2, bombDropper: 1, trident: 1 },
+    leader: { kind: 'mother', hpBonus: 4, attackBonus: 2 },
+    counts: { runner: 1 },
     unlocked: [
       'grunt',
       'runner',
@@ -517,21 +517,69 @@ const ENEMY_KINDS: readonly EnemyKind[] = [
 const ENEMY_COST: Record<EnemyKind, number> = {
   grunt: 1,
   runner: 1,
-  brute: 3,
+  brute: 5,
   dasher: 2,
   striker: 2,
-  gunner: 2,
-  launcher: 2,
+  gunner: 3,
+  launcher: 3,
   torch: 2,
   toxic: 2,
   bombDropper: 2,
-  flameThrower: 3,
+  flameThrower: 4,
   trident: 2,
   cross: 2,
-  mother: 3,
+  mother: 4,
   teleporter: 2,
-  rhino: 3,
+  rhino: 4,
 };
+
+const ENEMY_KIND_CAP: Record<EnemyKind, number> = {
+  grunt: 6,
+  runner: 6,
+  dasher: 4,
+  striker: 2,
+  torch: 2,
+  toxic: 2,
+  bombDropper: 2,
+  trident: 2,
+  cross: 2,
+  teleporter: 2,
+  brute: 1,
+  gunner: 1,
+  launcher: 1,
+  flameThrower: 1,
+  mother: 1,
+  rhino: 1,
+};
+
+const ENEMY_BASE_WEIGHT: Record<EnemyKind, number> = {
+  grunt: 1.8,
+  runner: 2,
+  dasher: 1.3,
+  striker: 0.6,
+  torch: 0.6,
+  toxic: 0.6,
+  bombDropper: 0.6,
+  trident: 0.6,
+  cross: 0.6,
+  teleporter: 0.6,
+  brute: 0.4,
+  gunner: 0.4,
+  launcher: 0.4,
+  flameThrower: 0.3,
+  mother: 0.3,
+  rhino: 0.4,
+};
+
+const ENDLESS_SUPPORT_BUDGET_BASE = 7;
+const ENDLESS_SUPPORT_BUDGET_GROWTH = 0.25;
+const ENDLESS_SUPPORT_BUDGET_CAP = 16;
+const ENDLESS_BOSS_HP_BASE = 2;
+const ENDLESS_BOSS_HP_PER_TIER = 2;
+const ENDLESS_BOSS_HP_CAP = 16;
+const ENDLESS_BOSS_ATTACK_BASE = 1;
+const ENDLESS_BOSS_ATTACK_PER_TIER = 0.5;
+const ENDLESS_BOSS_ATTACK_CAP = 5;
 
 const LEADER_KINDS: readonly EnemyKind[] = [
   'brute',
@@ -594,13 +642,16 @@ function makeIntroWave(seed: number, waveIndex: number, spec: IntroSpec): WaveDe
   const entries = Object.entries(spec.counts) as Array<[EnemyKind, number]>;
   for (const [kind, count] of entries) {
     for (let i = 0; i < count; i += 1) {
-      defs.push({ kind, pos: { c: 0, r: 0 } });
+      const bonus = MAJOR_ENEMY_BONUS[kind];
+      defs.push(bonus ? { kind, pos: { c: 0, r: 0 }, ...bonus } : { kind, pos: { c: 0, r: 0 } });
     }
   }
   const extraCap = Math.min(2, Math.max(0, getEdgeSpawnCells(spec.grid).length - 2 - defs.length));
-  const extras = waveIndex >= 3 ? Math.min(extraCap, rng.int(2)) : 0;
+  const extras = waveIndex >= 3 && !spec.isBoss ? Math.min(extraCap, rng.int(2)) : 0;
   for (let i = 0; i < extras; i += 1) {
-    defs.push({ kind: rng.pick(spec.unlocked), pos: { c: 0, r: 0 } });
+    const kind = rng.pick(spec.unlocked);
+    const bonus = MAJOR_ENEMY_BONUS[kind];
+    defs.push(bonus ? { kind, pos: { c: 0, r: 0 }, ...bonus } : { kind, pos: { c: 0, r: 0 } });
   }
   const spawns = assignPositions(spec.grid, defs, rng);
   const waveNumber = waveIndex + 1;
@@ -625,14 +676,22 @@ function pickWeightedKind(
 ): EnemyKind {
   const affordable = ENEMY_KINDS.filter((kind) => {
     const used = counts[kind] ?? 0;
-    const max = kind === 'grunt' || kind === 'runner' ? 4 : kind === 'brute' ? 2 : 3;
-    return ENEMY_COST[kind] <= remainingBudget && used < max;
+    return ENEMY_COST[kind] <= remainingBudget && used < ENEMY_KIND_CAP[kind];
   });
-  const pool: EnemyKind[] = affordable.length > 0 ? affordable : ['grunt'];
+  const fodderFallback = ENEMY_KINDS.filter(
+    (kind) =>
+      (kind === 'grunt' || kind === 'runner') &&
+      (counts[kind] ?? 0) < ENEMY_KIND_CAP[kind],
+  );
+  const pool: EnemyKind[] =
+    affordable.length > 0
+      ? affordable
+      : fodderFallback.length > 0
+        ? fodderFallback
+        : ['grunt'];
   const weights = pool.map((kind) => {
     const bias = twist?.bias[kind] ?? 0;
-    const base = kind === 'brute' ? 0.7 : kind === 'runner' ? 1.1 : 1;
-    return base + bias * 2;
+    return ENEMY_BASE_WEIGHT[kind] + bias * 2;
   });
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   let roll = rng.next() * total;
@@ -663,8 +722,11 @@ function makeEndlessWave(seed: number, waveIndex: number): WaveDef {
       kind: leaderKind,
       pos: { c: 0, r: 0 },
       elite: true,
-      hpBonus: Math.min(8, 1 + bossTier),
-      attackBonus: Math.min(3, Math.floor(bossTier / 2)),
+      hpBonus: Math.min(ENDLESS_BOSS_HP_CAP, ENDLESS_BOSS_HP_BASE + bossTier * ENDLESS_BOSS_HP_PER_TIER),
+      attackBonus: Math.min(
+        ENDLESS_BOSS_ATTACK_CAP,
+        ENDLESS_BOSS_ATTACK_BASE + Math.floor(bossTier * ENDLESS_BOSS_ATTACK_PER_TIER),
+      ),
     });
     counts[leaderKind] = 1;
   }
@@ -675,11 +737,16 @@ function makeEndlessWave(seed: number, waveIndex: number): WaveDef {
     edgeCap,
     isBoss ? 4 + Math.floor(endlessOffset / 4) : 5 + Math.floor(endlessOffset / 3),
   );
-  let remainingBudget = 7 + Math.floor(endlessOffset * 0.4);
+  let remainingBudget = Math.min(
+    ENDLESS_SUPPORT_BUDGET_CAP,
+    ENDLESS_SUPPORT_BUDGET_BASE +
+      Math.floor(endlessOffset * ENDLESS_SUPPORT_BUDGET_GROWTH),
+  );
   const supportTarget = Math.max(0, targetCount - defs.length);
   for (let i = 0; i < supportTarget; i += 1) {
     const kind = pickWeightedKind(rng, counts, twist, remainingBudget);
-    defs.push({ kind, pos: { c: 0, r: 0 } });
+    const bonus = MAJOR_ENEMY_BONUS[kind];
+    defs.push(bonus ? { kind, pos: { c: 0, r: 0 }, ...bonus } : { kind, pos: { c: 0, r: 0 } });
     counts[kind] = (counts[kind] ?? 0) + 1;
     remainingBudget -= ENEMY_COST[kind];
   }

@@ -1,3 +1,4 @@
+import { MAJOR_ENEMY_BONUS } from './balance';
 import type { EnemyKind, WaveDef } from './types';
 
 const LAB_SPAWNS: ReadonlyArray<{ c: number; r: number }> = [
@@ -7,11 +8,12 @@ const LAB_SPAWNS: ReadonlyArray<{ c: number; r: number }> = [
 ];
 
 function makeLabWave(kind: EnemyKind): WaveDef {
+  const bonus = MAJOR_ENEMY_BONUS[kind];
   return {
     label: `Lab: ${kind}`,
     grid: 'large',
     expandAfterClear: false,
-    spawns: LAB_SPAWNS.map((pos) => ({ kind, pos })),
+    spawns: LAB_SPAWNS.map((pos) => (bonus ? { kind, pos, ...bonus } : { kind, pos })),
   };
 }
 

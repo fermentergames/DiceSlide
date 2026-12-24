@@ -99,6 +99,8 @@ export interface Projectile {
 
 export type HazardKind = 'fire' | 'poison' | 'bomb';
 
+export type HazardOwner = 'player' | 'enemy';
+
 export type TerrainKind = 'void' | 'wall';
 
 export interface TerrainTile {
@@ -114,6 +116,8 @@ export interface Hazard {
   damage: number;
   /** Action counter when this hazard appeared, so it keeps its full duration for the next player turn. */
   createdAtAction: number;
+  /** Player-owned hazards damage enemies; omitted means enemy-owned. */
+  owner?: HazardOwner;
 }
 
 export interface CarePackage {
@@ -215,6 +219,16 @@ export interface GameState {
   catalysts: CatalystId[];
   /** Wave-scoped catalysts; cleared when the wave is cleared. */
   tempCatalysts: TempCatalystId[];
+  /** Run-scoped catalyst trigger counters. */
+  catalystCounters: {
+    leapfrogs: number;
+    merges: number;
+  };
+  /** Once-per-wave catalyst bookkeeping, reset whenever a wave spawns. */
+  catalystWaveFlags: {
+    airMailUsed: boolean;
+    coreBoostUsed: boolean;
+  };
   /** Chronological Field card and Command picks for this run. */
   pickHistory: OneTimeTacticId[];
   pendingTacticOffers: TacticId[] | null;
@@ -356,7 +370,12 @@ export type EnemyDamageCause =
   | 'mergeLine'
   | 'siegeTower'
   | 'encircle'
-  | 'sixShooter';
+  | 'sixShooter'
+  | 'emberTrail'
+  | 'linkedPips'
+  | 'toppling'
+  | 'coreCannon'
+  | 'concussiveShock';
 
 export type EnemyDamageHit = MergeBlastHit;
 
@@ -535,12 +554,22 @@ export type GameEvent =
       damage: number;
     }
   | {
+      type: 'coreShot';
+      from: Pos;
+      dir: Pos;
+      cells: Pos[];
+      targetEnemyId: number | null;
+      targetPos: Pos | null;
+      damage: number;
+    }
+  | {
       type: 'hazardCreated';
       hazardId: number;
       kind: HazardKind;
       pos: Pos;
       turnsLeft: number;
       damage: number;
+      owner?: HazardOwner;
     }
   | {
       type: 'hazardTriggered';

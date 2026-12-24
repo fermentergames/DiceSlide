@@ -32,8 +32,9 @@ export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBa
   if (buffs.backstabNext > 0) {
     badges.push({ key: 'backstab', label: `+${buffs.backstabNext}` });
   }
-  if (buffs.blockNext > 0) {
-    badges.push({ key: 'block', label: String(buffs.blockNext) });
+  const blockTotal = buffs.blockNext + buffs.shoulderGuardBlock;
+  if (blockTotal > 0) {
+    badges.push({ key: 'block', label: String(blockTotal) });
   }
   const armor = buffs.armor + getFormationArmorCharge(die);
   if (armor > 0) {

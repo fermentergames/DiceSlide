@@ -12,7 +12,7 @@ import {
   keyOf,
 } from './grid';
 import type { GameState, PlayerDie, Pos } from './types';
-import { canDiagonalStepMove, getDieAbilities } from './tactics';
+import { canDiagonalStepMove, getDieAbilities, hasCatalyst } from './tactics';
 
 export function findMovableDie(state: GameState, from: Pos): PlayerDie | null {
   if (state.phase !== 'playing') {
@@ -71,7 +71,9 @@ export function canMoveDie(state: GameState, from: Pos, to: Pos): boolean {
   if (
     distance === 2 &&
     abilities.jump &&
-    (findDieAt(state.dice, mid) || isSamePos(mid, state.core.pos)) &&
+    (findDieAt(state.dice, mid) ||
+      isSamePos(mid, state.core.pos) ||
+      (hasCatalyst(state, 'giantLeap') && findEnemyAt(state.enemies, mid))) &&
     !isTerrainBlocked(state.terrain, mid) &&
     !isBombHazardAt(state, mid)
   ) {
@@ -108,7 +110,11 @@ export function findMoveTargetInDirection(
   if (canMoveDie(state, from, adjacent)) {
     return adjacent;
   }
-  if (!findDieAt(state.dice, adjacent) && !isSamePos(adjacent, state.core.pos)) {
+  if (
+    !findDieAt(state.dice, adjacent) &&
+    !isSamePos(adjacent, state.core.pos) &&
+    !(hasCatalyst(state, 'giantLeap') && findEnemyAt(state.enemies, adjacent))
+  ) {
     return null;
   }
   const landing = { c: from.c + dc * 2, r: from.r + dr * 2 };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMY_STATS, GRID_PRESETS } from './balance';
+import { ENEMY_STATS, FODDER_ENEMY_KINDS, GRID_PRESETS, MAJOR_ENEMY_BONUS, MAJOR_ENEMY_KINDS } from './balance';
 import { getCorePos, keyOf } from './grid';
+import type { EnemyKind } from './types';
 import { getEdgeSpawnCells, getWaveForRun, INTRO_WAVE_COUNT, validateWave } from './waveDirector';
 
 describe('endless wave director', () => {
@@ -88,6 +89,71 @@ describe('endless wave director', () => {
       ],
     });
     expect(check.ok).toBe(false);
+  });
+
+  it('makes boss leaders tougher and harder-hitting than their base kind and scales in the endless tail', () => {
+    for (const seed of [1, 2, 7, 11]) {
+      for (let waveIndex = 0; waveIndex < 90; waveIndex += 1) {
+        const wave = getWaveForRun(seed, waveIndex);
+        if (wave.isBoss !== true) {
+          continue;
+        }
+        const leader = wave.spawns.find((spawn) => spawn.elite === true);
+        expect(leader, `seed ${seed} wave ${waveIndex + 1} should have a boss leader`).toBeDefined();
+        if (!leader) {
+          continue;
+        }
+        const base = ENEMY_STATS[leader.kind];
+        expect(base.hp + (leader.hpBonus ?? 0)).toBeGreaterThan(base.hp);
+        expect(base.attack + (leader.attackBonus ?? 0)).toBeGreaterThan(base.attack);
+      }
+    }
+
+    const earlyBoss = getWaveForRun(7, 29).spawns.find((spawn) => spawn.elite === true);
+    const lateBoss = getWaveForRun(7, 77).spawns.find((spawn) => spawn.elite === true);
+    expect(earlyBoss).toBeDefined();
+    expect(lateBoss).toBeDefined();
+    expect(lateBoss?.hpBonus ?? 0).toBeGreaterThan(earlyBoss?.hpBonus ?? 0);
+    expect(lateBoss?.attackBonus ?? 0).toBeGreaterThan(earlyBoss?.attackBonus ?? 0);
+  });
+
+  it('keeps fodder common and major threats rare in the endless tail', () => {
+    const fodderKinds = new Set<EnemyKind>(FODDER_ENEMY_KINDS);
+    const majorKinds = new Set<EnemyKind>(MAJOR_ENEMY_KINDS);
+    let tailSpawns = 0;
+    let tailFodder = 0;
+    let tailMajor = 0;
+
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+      for (let waveIndex = 0; waveIndex < 90; waveIndex += 1) {
+        const wave = getWaveForRun(seed, waveIndex);
+        for (const spawn of wave.spawns) {
+          if (spawn.elite === true) {
+            continue;
+          }
+          if (majorKinds.has(spawn.kind)) {
+            const bonus = MAJOR_ENEMY_BONUS[spawn.kind];
+            expect(bonus).toBeDefined();
+            expect(spawn.hpBonus).toBe(bonus?.hpBonus);
+            expect(spawn.attackBonus).toBe(bonus?.attackBonus);
+          }
+          if (waveIndex < 29) {
+            continue;
+          }
+          tailSpawns += 1;
+          if (fodderKinds.has(spawn.kind)) {
+            tailFodder += 1;
+          } else if (majorKinds.has(spawn.kind)) {
+            tailMajor += 1;
+          }
+        }
+      }
+    }
+
+    expect(tailSpawns).toBeGreaterThan(0);
+    expect(tailFodder / tailSpawns).toBeGreaterThanOrEqual(0.55);
+    expect(tailMajor / tailSpawns).toBeGreaterThan(0);
+    expect(tailMajor / tailSpawns).toBeLessThanOrEqual(0.2);
   });
 
   it('keeps every generated wave valid and within fairness caps', () => {

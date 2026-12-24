@@ -71,6 +71,18 @@ export function dropCarePackage(
   if (!pos) {
     return null;
   }
+  return dropCarePackageAt(state, pos, events);
+}
+
+/** Drops one care package at a specific free tile, replacing any active package. */
+export function dropCarePackageAt(
+  state: GameState,
+  pos: Pos,
+  events: GameEvent[],
+): DroppedCarePackage | null {
+  if (!isCellFreeForCarePackage(state, pos)) {
+    return null;
+  }
   for (const existing of state.carePackages) {
     events.push({
       type: 'carePackageExpired',

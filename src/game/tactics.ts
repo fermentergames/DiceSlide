@@ -2,7 +2,7 @@ import { BALANCE } from './balance';
 import { dropCarePackage } from './carePackageBoard';
 import { getDeployCells } from './grid';
 import { isClassicMode, isEndlessMode } from './modes';
-import { nextRandom, rollDie } from './rng';
+import { createLocalRng, nextRandom, rollDie } from './rng';
 import {
   getClassicDieAbilities,
   getLegacyDieAbilities,
@@ -67,6 +67,11 @@ export interface DieBuffs {
   battleSquarePower: number;
   cornerBastionArmor: number;
   cornerMightPower: number;
+  /** Centerpiece contributions currently included in powerNext / blockNext. */
+  centerPowerStacks: number;
+  centerBlockStacks: number;
+  /** Shoulder to Shoulder block layer, refreshed at the start of each enemy phase while adjacent. */
+  shoulderGuardBlock: number;
 }
 
 export function emptyDieBuffs(): DieBuffs {
@@ -89,6 +94,9 @@ export function emptyDieBuffs(): DieBuffs {
     battleSquarePower: 0,
     cornerBastionArmor: 0,
     cornerMightPower: 0,
+    centerPowerStacks: 0,
+    centerBlockStacks: 0,
+    shoulderGuardBlock: 0,
   };
 }
 
@@ -167,7 +175,23 @@ export type CatalystId =
   | 'battleSquare'
   | 'encircle'
   | 'cornerBastion'
-  | 'cornerMight';
+  | 'cornerMight'
+  | 'emberTrail'
+  | 'giantLeap'
+  | 'airMail'
+  | 'leapfrogRhythm'
+  | 'coreBoost'
+  | 'concussiveMerge'
+  | 'tempering'
+  | 'linkedPips'
+  | 'toppling'
+  | 'shoulderGuard'
+  | 'centerpiece'
+  | 'concussiveShock'
+  | 'rollCall'
+  | 'coreCannon'
+  | 'freshRoll'
+  | 'drillSergeant';
 
 export type CommandId =
   | 'battleCry'
@@ -334,6 +358,24 @@ export const TACTIC_TUNING = {
   warpathPower: 2,
   ironhideResist: 1,
   sanguineRiteHeal: 2,
+  emberTrailMinLevel: 2,
+  leapfrogRhythmInterval: 3,
+  leapfrogRhythmStrideCharges: 1,
+  coreBoostLevels: 1,
+  concussiveMergeStunTurns: 1,
+  temperingInterval: 3,
+  temperingArmor: 3,
+  linkedPipsMinLevel: 3,
+  linkedPipsDamage: 1,
+  topplingDivisor: 2,
+  topplingMinDamage: 1,
+  shoulderGuardBlock: 1,
+  centerpiecePower: 1,
+  centerpieceBlock: 1,
+  concussiveShockDamage: 1,
+  rollCallLevel: 1,
+  coreCannonDamage: 2,
+  freshRollPower: 1,
 } as const;
 
 export const TACTIC_CATEGORY_LABELS: Record<TacticCategory, string> = {
@@ -864,6 +906,118 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `On wait: one random die on the top row gains ${TACTIC_TUNING.skyDiveStrideCharges} Stride charge (Stride ${TACTIC_TUNING.tempStrideDistance}).`,
   },
   {
+    id: 'emberTrail',
+    name: 'Ember Trail',
+    icon: '🔥',
+    category: 'catalyst',
+    description: `Level ${TACTIC_TUNING.emberTrailMinLevel}+ dice leave a ${BALANCE.fireDamage}-damage fire trail for ${BALANCE.fireDuration} turns on every cell they move from or cross (not the landing cell); fire harms enemies entering or standing in it, never dice.`,
+  },
+  {
+    id: 'giantLeap',
+    name: 'Giant Leap',
+    icon: '🦘',
+    category: 'catalyst',
+    description: 'A 2-cell leap may hop over an enemy as if it were a die; this counts as a leapfrog.',
+  },
+  {
+    id: 'airMail',
+    name: 'Air Mail',
+    icon: '📦',
+    category: 'catalyst',
+    description: 'Once per wave, the first leapfrog drops a care package on the tile the die jumped from.',
+  },
+  {
+    id: 'leapfrogRhythm',
+    name: 'Leapfrog Rhythm',
+    icon: '🎵',
+    category: 'catalyst',
+    description: `Every ${TACTIC_TUNING.leapfrogRhythmInterval}rd leapfrog: a random live die gains ${TACTIC_TUNING.leapfrogRhythmStrideCharges} Stride charge (Stride ${TACTIC_TUNING.tempStrideDistance}).`,
+  },
+  {
+    id: 'coreBoost',
+    name: 'Core Boost',
+    icon: '⬆️',
+    category: 'catalyst',
+    description: `Once per wave, the first leapfrog over the Core raises the jumper by ${TACTIC_TUNING.coreBoostLevels} level and sets its HP to the new level.`,
+  },
+  {
+    id: 'concussiveMerge',
+    name: 'Concussive Merge',
+    icon: '💫',
+    category: 'catalyst',
+    description: `On merge: enemies in the 4 cardinal adjacent cells are stunned for ${TACTIC_TUNING.concussiveMergeStunTurns} turn.`,
+  },
+  {
+    id: 'tempering',
+    name: 'Tempering',
+    icon: '🔨',
+    category: 'catalyst',
+    description: `Every ${TACTIC_TUNING.temperingInterval}rd merge: a random live die gains Armor ${TACTIC_TUNING.temperingArmor}.`,
+  },
+  {
+    id: 'linkedPips',
+    name: 'Linked Pips',
+    icon: '⚡',
+    category: 'catalyst',
+    description: `Level ${TACTIC_TUNING.linkedPipsMinLevel}+ dice in the same row or column connect when consecutive with no wall between them; the cells between them form a beam that deals ${TACTIC_TUNING.linkedPipsDamage} damage to enemies entering it during a move and at enemy-phase start.`,
+  },
+  {
+    id: 'toppling',
+    name: 'Toppling',
+    icon: '💥',
+    category: 'catalyst',
+    description: `Direct attacks splash 50% (minimum ${TACTIC_TUNING.topplingMinDamage}) of damage dealt to enemies in the 8 cells around the attacked enemy; splash does not chain.`,
+  },
+  {
+    id: 'shoulderGuard',
+    name: 'Shoulder to Shoulder',
+    icon: '🛡️',
+    category: 'catalyst',
+    description: `A die in a cell adjacent (8-way) to another die has Block ${TACTIC_TUNING.shoulderGuardBlock}, refreshed at the start of each enemy phase while adjacent.`,
+  },
+  {
+    id: 'centerpiece',
+    name: 'Centerpiece',
+    icon: '🎯',
+    category: 'catalyst',
+    description: `The middle tile (grid center) gives a die standing on it +${TACTIC_TUNING.centerpiecePower} next-attack power and +${TACTIC_TUNING.centerpieceBlock} Block at the start of each player turn, stacking; the bonus clears when the die leaves the middle tile.`,
+  },
+  {
+    id: 'concussiveShock',
+    name: 'Concussive Shock',
+    icon: '💢',
+    category: 'catalyst',
+    description: `Stunning an enemy also deals ${TACTIC_TUNING.concussiveShockDamage} damage; applies to player-caused stuns including refresh, and the teleporter's reaction stun.`,
+  },
+  {
+    id: 'rollCall',
+    name: 'Roll Call',
+    icon: '🎲',
+    category: 'catalyst',
+    description: `Whenever no dice remain on the field, place a level ${TACTIC_TUNING.rollCallLevel} die on a free deploy tile.`,
+  },
+  {
+    id: 'coreCannon',
+    name: 'Core Cannon',
+    icon: '🏹',
+    category: 'catalyst',
+    description: `On Wait: the Core fires up its column, dealing ${TACTIC_TUNING.coreCannonDamage} damage to the first enemy; walls stop the shot.`,
+  },
+  {
+    id: 'freshRoll',
+    name: 'Fresh Roll',
+    icon: '🎲',
+    category: 'catalyst',
+    description: `Whenever a rack slot becomes ready: a random live die gains +${TACTIC_TUNING.freshRollPower} next-attack power.`,
+  },
+  {
+    id: 'drillSergeant',
+    name: 'Drill Sergeant',
+    icon: '📣',
+    category: 'catalyst',
+    description: 'Commands that grant next-attack power, Armor, or Stride charges give +ceil(die level / 2) extra per affected die.',
+  },
+  {
     id: 'warpath',
     name: 'Warpath',
     icon: '⚔️',
@@ -1154,6 +1308,22 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   coreRetribution: 'rare',
   patientEdge: 'rare',
   skyDive: 'rare',
+  emberTrail: 'rare',
+  giantLeap: 'rare',
+  airMail: 'rare',
+  leapfrogRhythm: 'rare',
+  coreBoost: 'rare',
+  concussiveMerge: 'common',
+  tempering: 'rare',
+  linkedPips: 'epic',
+  toppling: 'rare',
+  shoulderGuard: 'common',
+  centerpiece: 'rare',
+  concussiveShock: 'common',
+  rollCall: 'rare',
+  coreCannon: 'rare',
+  freshRoll: 'common',
+  drillSergeant: 'epic',
   warpath: 'epic',
   ironhide: 'rare',
   sanguineRite: 'rare',
@@ -1232,6 +1402,11 @@ export const CATALYST_FAMILY_BY_ID: Readonly<Partial<Record<CatalystId, Catalyst
   intimidatingKill: 'killDeath',
   deathBlast: 'killDeath',
   killChain: 'killDeath',
+  leapfrogRhythm: 'leapfrog',
+  tempering: 'merge',
+  concussiveMerge: 'merge',
+  linkedPips: 'formation',
+  shoulderGuard: 'formation',
 };
 
 const CATALYST_MASTERY_BY_FAMILY: Record<CatalystFamily, CatalystId> = {
@@ -1500,6 +1675,7 @@ function advanceRackStep(state: GameState, slotIndex: number, events: GameEvent[
     slot.die = roll.value;
     slot.fillTurns = 0;
     events.push({ type: 'rackSlotFilled', slot: slotIndex, value: roll.value });
+    applyRackReadyCatalyst(state, events, slotIndex);
   }
 }
 
@@ -1533,15 +1709,16 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
   };
 
   for (const die of state.dice) {
+    const drillBonus = hasCatalyst(state, 'drillSergeant') ? Math.ceil(die.level / 2) : 0;
     switch (tacticId) {
       case 'battleCry': {
-        const amount = getCommandBuffAmount(state, TACTIC_TUNING.battleCryPower);
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.battleCryPower) + drillBonus;
         die.buffs.powerNext += amount;
         addTarget('power', dieTriggerTarget(die, amount));
         break;
       }
       case 'bulwark': {
-        const amount = getCommandBuffAmount(state, TACTIC_TUNING.bulwarkArmor);
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.bulwarkArmor) + drillBonus;
         die.buffs.armor += amount;
         addTarget('armor', dieTriggerTarget(die, amount));
         break;
@@ -1573,14 +1750,14 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         break;
       }
       case 'backstab': {
-        const amount = getCommandBuffAmount(state, TACTIC_TUNING.backstabPower);
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.backstabPower) + drillBonus;
         die.buffs.backstabNext += amount;
         addTarget('backstab', dieTriggerTarget(die, amount));
         break;
       }
       case 'freshEdge': {
         if (die.hp === die.level) {
-          const amount = getCommandBuffAmount(state, TACTIC_TUNING.freshEdgePower);
+          const amount = getCommandBuffAmount(state, TACTIC_TUNING.freshEdgePower) + drillBonus;
           die.buffs.powerNext += amount;
           addTarget('power', dieTriggerTarget(die, amount));
         }
@@ -1588,7 +1765,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
       }
       case 'sharpenedPips': {
         if (die.level >= TACTIC_TUNING.sharpenedPipsMinLevel) {
-          const amount = getCommandBuffAmount(state, TACTIC_TUNING.sharpenedPipsPower);
+          const amount = getCommandBuffAmount(state, TACTIC_TUNING.sharpenedPipsPower) + drillBonus;
           die.buffs.powerNext += amount;
           addTarget('power', dieTriggerTarget(die, amount));
         }
@@ -1596,7 +1773,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
       }
       case 'rally': {
         if (die.level <= TACTIC_TUNING.rallyMaxLevel) {
-          const amount = getCommandBuffAmount(state, TACTIC_TUNING.rallyPower);
+          const amount = getCommandBuffAmount(state, TACTIC_TUNING.rallyPower) + drillBonus;
           die.buffs.powerNext += amount;
           addTarget('power', dieTriggerTarget(die, amount));
         }
@@ -1612,7 +1789,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         break;
       case 'holdTheLine':
         if (isAdjacentToCore(state, die.pos)) {
-          const armor = getCommandBuffAmount(state, TACTIC_TUNING.holdTheLineArmor);
+          const armor = getCommandBuffAmount(state, TACTIC_TUNING.holdTheLineArmor) + drillBonus;
           const deflect = getCommandBuffAmount(state, TACTIC_TUNING.holdTheLineDeflect);
           die.buffs.armor += armor;
           die.buffs.deflectCharges += deflect;
@@ -1622,8 +1799,8 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         break;
       case 'lastPush':
         if (die.hp <= TACTIC_TUNING.lastPushMaxHp) {
-          const power = getCommandBuffAmount(state, TACTIC_TUNING.lastPushPower);
-          const armor = getCommandBuffAmount(state, TACTIC_TUNING.lastPushArmor);
+          const power = getCommandBuffAmount(state, TACTIC_TUNING.lastPushPower) + drillBonus;
+          const armor = getCommandBuffAmount(state, TACTIC_TUNING.lastPushArmor) + drillBonus;
           die.buffs.powerNext += power;
           die.buffs.armor += armor;
           addTarget('power', dieTriggerTarget(die, power));
@@ -1631,7 +1808,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         }
         break;
       case 'windStep': {
-        const amount = getCommandBuffAmount(state, 1);
+        const amount = getCommandBuffAmount(state, 1) + drillBonus;
         die.buffs.strideCharges += amount;
         addTarget('stride', dieTriggerTarget(die, amount, `Stride ×${amount}`));
         break;
@@ -1649,7 +1826,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         break;
       }
       case 'corneredFury': {
-        const power = getCommandBuffAmount(state, TACTIC_TUNING.corneredFuryPower);
+        const power = getCommandBuffAmount(state, TACTIC_TUNING.corneredFuryPower) + drillBonus;
         const deflect = getCommandBuffAmount(state, TACTIC_TUNING.corneredFuryDeflect);
         die.buffs.powerNext += power;
         die.buffs.deflectCharges += deflect;
@@ -1658,7 +1835,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         break;
       }
       case 'phalanx': {
-        const armor = getCommandBuffAmount(state, TACTIC_TUNING.phalanxArmor);
+        const armor = getCommandBuffAmount(state, TACTIC_TUNING.phalanxArmor) + drillBonus;
         die.buffs.armor += armor;
         addTarget('armor', dieTriggerTarget(die, armor));
         break;
@@ -1694,6 +1871,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         slot.die = 3;
         slot.fillTurns = 0;
         events.push({ type: 'rackSlotFilled', slot: slotIndex, value: 3 });
+        applyRackReadyCatalyst(state, events, slotIndex);
         addTarget('rackFill', rackTriggerTarget(slotIndex, 3));
       }
       break;
@@ -1731,6 +1909,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
           slot: slotIndex,
           value: TACTIC_TUNING.rackTuneValue,
         });
+        applyRackReadyCatalyst(state, events, slotIndex);
         addTarget('rackFill', rackTriggerTarget(slotIndex, TACTIC_TUNING.rackTuneValue));
       }
       break;
@@ -1756,6 +1935,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
           slot: index,
           value: TACTIC_TUNING.cleanSlateRackValue,
         });
+        applyRackReadyCatalyst(state, events, index);
         addTarget('rackFill', rackTriggerTarget(index, TACTIC_TUNING.cleanSlateRackValue));
       }
       break;
@@ -1859,6 +2039,9 @@ export function combineDieBuffs(target: PlayerDie, source: PlayerDie): void {
   a.diagonalCharges += b.diagonalCharges;
   a.pierceCharges += b.pierceCharges;
   a.wildMergeCharges += b.wildMergeCharges;
+  a.centerPowerStacks += b.centerPowerStacks;
+  a.centerBlockStacks += b.centerBlockStacks;
+  a.shoulderGuardBlock += b.shoulderGuardBlock;
   for (const entry of b.powerNextTurn) {
     addNextTurnPower(target, entry.amount, entry.expiresOnTurn);
   }
@@ -1867,12 +2050,55 @@ export function combineDieBuffs(target: PlayerDie, source: PlayerDie): void {
 /** Clears all attack buffs consumed by one player-initiated attack. */
 export function consumeAttackBuffs(die: PlayerDie): void {
   die.buffs.powerNext = 0;
+  die.buffs.centerPowerStacks = 0;
   die.buffs.powerNextTurn = [];
   die.buffs.backstabNext = 0;
   die.buffs.stunNext = 0;
   die.buffs.leechNext = 0;
   die.buffs.battleSquarePower = 0;
   die.buffs.cornerMightPower = 0;
+}
+
+export function pickRandomLiveDie(
+  state: Pick<GameState, 'seed' | 'waveIndex' | 'actionsTaken' | 'nextId' | 'dice'>,
+  salt: number,
+): PlayerDie | null {
+  if (state.dice.length === 0) {
+    return null;
+  }
+  const rng = createLocalRng(
+    state.seed,
+    state.waveIndex,
+    state.actionsTaken,
+    state.nextId,
+    salt,
+  );
+  return state.dice[Math.min(state.dice.length - 1, Math.floor(rng() * state.dice.length))] ?? null;
+}
+
+export function applyRackReadyCatalyst(
+  state: GameState,
+  events: GameEvent[],
+  slotIndex: number,
+): void {
+  if (!isEndless(state) || !hasCatalyst(state, 'freshRoll')) {
+    return;
+  }
+  const die = pickRandomLiveDie(
+    state,
+    0x66726573 ^ Math.imul(slotIndex + 1, 0x9e3779b1),
+  );
+  if (!die) {
+    return;
+  }
+  const amount = TACTIC_TUNING.freshRollPower;
+  die.buffs.powerNext += amount;
+  pushTacticTrigger(
+    events,
+    { kind: 'catalyst', id: 'freshRoll' },
+    [{ kind: 'power', targets: [dieTriggerTarget(die, amount)] }],
+    { kind: 'die', id: die.id, pos: { ...die.pos } },
+  );
 }
 
 /** Drops next-turn buffs once their target turn has ended. */
