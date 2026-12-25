@@ -166,6 +166,17 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   coreCannon: 'pierce',
   freshRoll: 'powerNext',
   drillSergeant: 'powerNext',
+  leapfrogGambit: 'levelUp',
+  mendingEdge: 'powerNext',
+  cauterizingPulse: 'rampage',
+  renewal: 'extraAction',
+  platedEdge: 'armor',
+  juggernaut: 'block',
+  slipstream: 'stride',
+  brutality: 'stun',
+  battleFocus: 'resist',
+  shatterplate: 'powerNext',
+  thornplate: 'armor',
   warpath: 'powerPersistent',
   ironhide: 'resist',
   sanguineRite: 'leech',
@@ -215,6 +226,7 @@ interface KeywordRule {
 
 const KEYWORD_RULES: readonly KeywordRule[] = [
   { icon: 'wildMerge', pattern: /\bWild\s+Merge\b/gi },
+  { icon: 'jump', pattern: /\bLeapfrog\b/gi },
   { icon: 'stride', pattern: /\b(?:\d+\s+)?Stride(?:\s+(?:\d+|charge|move))?\b/gi },
   { icon: 'diagonal', pattern: /\b(?:\d+\s+)?diagonal(?:-attack)?(?:\s+charge)?\b/gi },
   { icon: 'pierce', pattern: /\b(?:\d+\s+)?Pierce(?:\s+(?:\d+|charge))?\b/gi },
@@ -224,6 +236,7 @@ const KEYWORD_RULES: readonly KeywordRule[] = [
   { icon: 'backstab', pattern: /(?:[+-]\d+\s+)?\bbackstab\b/gi },
   { icon: 'stun', pattern: /\bStun(?:\s+\d+)?\b/gi },
   { icon: 'leech', pattern: /(?:[+-]\d+\s+)?\bleech\b/gi },
+  { icon: 'heal', pattern: /\bheal(?:s|ed|ing)?(?:\s+\d+\s+HP)?\b/gi },
   { icon: 'resist', pattern: /\b(?:\d+\s+)?Resist(?:\s+\d+)?\b/gi },
   { icon: 'armor', pattern: /\b(?:\d+\s+)?Armor(?:\s+\d+)?\b/gi },
 ];

@@ -5,7 +5,7 @@ import { planEnemyIntent } from '../game/pathing';
 import { createInitialState } from '../game/rules';
 import { getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import type { Enemy, EnemyKind, GameState, Pos } from '../game/types';
-import { coreLinkFrame, getCornerStrideCueCells, resolveIntentArrow, triggerHighlightFrame } from './boardRenderer';
+import { coreLinkFrame, enemyVisualScale, getCornerStrideCueCells, resolveIntentArrow, STUN_SPIN_PERIOD_MS, stunSpinAngle, triggerHighlightFrame } from './boardRenderer';
 import {
   CORE_LINK_BEAT_MS,
   CORE_LINK_TRAIL_MS,
@@ -51,6 +51,30 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
     ...overrides,
   };
 }
+
+describe('boss visual scaling', () => {
+  it('draws boss enemies at twice normal scale', () => {
+    expect(enemyVisualScale(1, false)).toBe(1);
+    expect(enemyVisualScale(1, true)).toBe(2);
+    expect(enemyVisualScale(0.5, true)).toBe(1);
+    expect(enemyVisualScale(1.25, false)).toBe(1.25);
+  });
+});
+
+describe('stunSpinAngle', () => {
+  it('holds the spiral still when reduced motion is enabled', () => {
+    expect(stunSpinAngle(0, true)).toBe(0);
+    expect(stunSpinAngle(700, true)).toBe(0);
+  });
+
+  it('advances through a full turn and wraps', () => {
+    expect(stunSpinAngle(0, false)).toBe(0);
+    expect(stunSpinAngle(STUN_SPIN_PERIOD_MS / 2, false)).toBeCloseTo(Math.PI);
+    expect(stunSpinAngle(STUN_SPIN_PERIOD_MS, false)).toBeCloseTo(0);
+    expect(stunSpinAngle(STUN_SPIN_PERIOD_MS * 2.25, false)).toBeCloseTo(Math.PI / 2);
+    expect(stunSpinAngle(-STUN_SPIN_PERIOD_MS / 4, false)).toBeCloseTo(Math.PI * 1.5);
+  });
+});
 
 describe('getCornerStrideCueCells', () => {
   it('returns all usable corners when Corner Stride is owned in endless', () => {

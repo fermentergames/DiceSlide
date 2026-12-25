@@ -25,6 +25,14 @@ import {
   pushTacticTrigger,
   rackTriggerTarget,
 } from './triggers';
+import {
+  createHealingBatch,
+  hasHealing,
+  recordCoreHeal,
+  recordDieHeal,
+  recordPromotionHeal,
+  type HealingEventBatch,
+} from './healing';
 
 export interface NextTurnPower {
   amount: number;
@@ -191,7 +199,18 @@ export type CatalystId =
   | 'rollCall'
   | 'coreCannon'
   | 'freshRoll'
-  | 'drillSergeant';
+  | 'drillSergeant'
+  | 'leapfrogGambit'
+  | 'mendingEdge'
+  | 'cauterizingPulse'
+  | 'renewal'
+  | 'platedEdge'
+  | 'juggernaut'
+  | 'slipstream'
+  | 'brutality'
+  | 'battleFocus'
+  | 'shatterplate'
+  | 'thornplate';
 
 export type CommandId =
   | 'battleCry'
@@ -376,6 +395,19 @@ export const TACTIC_TUNING = {
   rollCallLevel: 1,
   coreCannonDamage: 2,
   freshRollPower: 1,
+  leapfrogGambitMinLevel: 1,
+  leapfrogGambitMaxLevel: 6,
+  mendingEdgePower: 1,
+  cauterizingPulseDamage: 1,
+  renewalInterval: 3,
+  renewalExtraActions: 1,
+  platedEdgeArmorPerPower: 2,
+  juggernautBlockPerPower: 2,
+  slipstreamPower: 2,
+  brutalityPower: 2,
+  battleFocusResist: 1,
+  shatterplatePower: 3,
+  thornplateDamage: 1,
 } as const;
 
 export const TACTIC_CATEGORY_LABELS: Record<TacticCategory, string> = {
@@ -413,21 +445,21 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Leapfrog Momentum',
     icon: '⤴',
     category: 'catalyst',
-    description: `On jump: jumper gains +${TACTIC_TUNING.leapfrogMomentumPower} power on its next attack.`,
+    description: `On jump: jumper gains +${TACTIC_TUNING.leapfrogMomentumPower} next-attack power.`,
   },
   {
     id: 'leapfrogShockwave',
     name: 'Leapfrog Shockwave',
     icon: '⚡',
     category: 'catalyst',
-    description: `On jump over a friendly die: each hopped die gains +${TACTIC_TUNING.leapfrogShockwavePower} power on its next attack.`,
+    description: `On jump over a friendly die: each hopped die gains +${TACTIC_TUNING.leapfrogShockwavePower} next-attack power.`,
   },
   {
     id: 'leapfrogVitality',
     name: 'Leapfrog Vitality',
     icon: '💚',
     category: 'catalyst',
-    description: `On jump: heal the jumper and hopped dice ${TACTIC_TUNING.leapfrogVitalityHeal} HP; Core jumps heal only the jumper.`,
+    description: `On jump: heal jumper and hopped dice ${TACTIC_TUNING.leapfrogVitalityHeal} HP; Core jumps heal only jumper.`,
   },
   {
     id: 'highGround',
@@ -490,42 +522,42 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Six-Shooter',
     icon: '💥',
     category: 'catalyst',
-    description: `Level ${TACTIC_TUNING.sixShooterMinLevel}+ dice: after moving, fire a ${TACTIC_TUNING.sixShooterDamage}-damage projectile ${TACTIC_TUNING.sixShooterRange} cells in the movement direction; it stops at the first enemy or wall.`,
+    description: `Level ${TACTIC_TUNING.sixShooterMinLevel}+ dice: after moving, fire a ${TACTIC_TUNING.sixShooterDamage}-damage shot ${TACTIC_TUNING.sixShooterRange} cells in the move direction; stops at first enemy or wall.`,
   },
   {
     id: 'loneWolves',
     name: 'Lone Wolves',
     icon: '🐺',
     category: 'catalyst',
-    description: `While ${TACTIC_TUNING.smallSquadMaxDice} or fewer dice are on the field: every die gets +${TACTIC_TUNING.loneWolvesPower} power.`,
+    description: `3 or fewer dice on the field: every die gets +${TACTIC_TUNING.loneWolvesPower} power.`,
   },
   {
     id: 'packTactics',
     name: 'Pack Tactics',
     icon: '🐾',
     category: 'catalyst',
-    description: `While ${TACTIC_TUNING.largeSquadMinDice} or more dice are on the field: every die gets +${TACTIC_TUNING.packTacticsPower} power.`,
+    description: `6 or more dice on the field: every die gets +${TACTIC_TUNING.packTacticsPower} power.`,
   },
   {
     id: 'scatteredSteps',
     name: 'Scattered Steps',
     icon: '↗',
     category: 'catalyst',
-    description: `While ${TACTIC_TUNING.smallSquadMaxDice} or fewer dice are on the field: every die can move and attack diagonally.`,
+    description: `3 or fewer dice on the field: every die can move and attack diagonally.`,
   },
   {
     id: 'executionersChain',
     name: "Executioner's Chain",
     icon: '⛓️',
     category: 'catalyst',
-    description: `On kill: killer gains +${TACTIC_TUNING.executionersChainPower} power on its next attack.`,
+    description: `On kill: killer gains +${TACTIC_TUNING.executionersChainPower} next-attack power.`,
   },
   {
     id: 'bloodiedFury',
     name: 'Bloodied Fury',
     icon: '🔥',
     category: 'catalyst',
-    description: `On damage taken: +${TACTIC_TUNING.bloodiedFuryPower} power on the die's next attack.`,
+    description: `On damage taken: +${TACTIC_TUNING.bloodiedFuryPower} next-attack power.`,
   },
   {
     id: 'mergePulse',
@@ -546,35 +578,35 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Rampage',
     icon: '💪',
     category: 'catalyst',
-    description: `Level 1 dice: +${TACTIC_TUNING.rampagePower} power for each consecutive attack; resets on a turn without attacking.`,
+    description: `Level 1 dice: +${TACTIC_TUNING.rampagePower} power per consecutive attack; resets on a turn without attacking.`,
   },
   {
     id: 'counterweight',
     name: 'Counterweight',
     icon: '⚖️',
     category: 'catalyst',
-    description: `When Block, Armor, or Deflect prevents damage: +${TACTIC_TUNING.counterweightPower} power on the die's next attack.`,
+    description: `When Block, Armor, or Deflect prevents damage: +${TACTIC_TUNING.counterweightPower} next-attack power.`,
   },
   {
     id: 'soulHarvest',
     name: 'Soul Harvest',
     icon: '🌾',
     category: 'catalyst',
-    description: `On enemy death: dice on the 8 adjacent cells gain +${TACTIC_TUNING.soulHarvestPower} power on their next attack.`,
+    description: `On enemy death: dice 8-adjacent to it gain +${TACTIC_TUNING.soulHarvestPower} next-attack power.`,
   },
   {
     id: 'deathThroes',
     name: 'Death Throes',
     icon: '☠️',
     category: 'catalyst',
-    description: `On friendly die death: dice on the 8 adjacent cells gain +${TACTIC_TUNING.deathThroesPower} power on their next attack.`,
+    description: `On friendly die death: dice 8-adjacent to it gain +${TACTIC_TUNING.deathThroesPower} next-attack power.`,
   },
   {
     id: 'vengeance',
     name: 'Vengeance',
     icon: '⚔️',
     category: 'catalyst',
-    description: `On friendly die death: other dice gain +${TACTIC_TUNING.vengeancePower} power on their next attack.`,
+    description: `On friendly die death: other dice gain +${TACTIC_TUNING.vengeancePower} next-attack power.`,
   },
   {
     id: 'placementGuard',
@@ -588,14 +620,14 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Opportunist',
     icon: '🗡️',
     category: 'catalyst',
-    description: `Attack from outside the target's path: +${TACTIC_TUNING.opportunistPower} power on the die's next attack.`,
+    description: `Attack from outside the target's path: +${TACTIC_TUNING.opportunistPower} next-attack power.`,
   },
   {
     id: 'keenEdge',
     name: 'Keen Edge',
     icon: '✨',
     category: 'catalyst',
-    description: `On attack at full HP: +${TACTIC_TUNING.keenEdgePower} power on the die's next attack.`,
+    description: `On attack at full HP: +${TACTIC_TUNING.keenEdgePower} next-attack power.`,
   },
   {
     id: 'corePlating',
@@ -679,7 +711,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Core Surge',
     icon: '💥',
     category: 'catalyst',
-    description: `On Core damage: gain ${TACTIC_TUNING.coreSurgeExtraActions} extra action.`,
+    description: `On Core damage: gain ${TACTIC_TUNING.coreSurgeExtraActions} extra actions.`,
   },
   {
     id: 'coreStride',
@@ -693,7 +725,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Corner Stride',
     icon: '📐',
     category: 'catalyst',
-    description: `Corner spaces give dice Stride ${TACTIC_TUNING.positionalStrideDistance} while on them; the Stride goes away when the die leaves the corner space.`,
+    description: `Corner spaces give dice Stride ${TACTIC_TUNING.positionalStrideDistance} while on them; it ends when they leave.`,
   },
   {
     id: 'cornerCut',
@@ -749,7 +781,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Brawler',
     icon: '🥊',
     category: 'catalyst',
-    description: `Attack from inside the target's path: +${TACTIC_TUNING.brawlerPower} power on the die's next attack.`,
+    description: `Attack from inside the target's path: +${TACTIC_TUNING.brawlerPower} next-attack power.`,
   },
   {
     id: 'toeToToe',
@@ -777,7 +809,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Combat Experience',
     icon: '🎖️',
     category: 'catalyst',
-    description: `Level ${TACTIC_TUNING.combatExperienceTargetLevel} dice: a direct kill raises them to level ${TACTIC_TUNING.combatExperienceTargetLevel + 1} and heals to full (once per die).`,
+    description: `Level ${TACTIC_TUNING.combatExperienceTargetLevel} dice: first direct kill promotes to level ${TACTIC_TUNING.combatExperienceTargetLevel + 1} and heals to full.`,
   },
   {
     id: 'waveMending',
@@ -791,77 +823,77 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Supply Drop',
     icon: '📦',
     category: 'catalyst',
-    description: `Wave start: drop a care package on a random free tile. A die that reaches it opens a ${TACTIC_TUNING.carePackageOfferCount}-Command pick.`,
+    description: `Wave start: care package on a random free tile; reach it for a ${TACTIC_TUNING.carePackageOfferCount}-Command pick.`,
   },
   {
     id: 'leapfrogLine',
     name: 'Leapfrog Quake',
     icon: '🌪️',
     category: 'catalyst',
-    description: `On leapfrog: deal ${TACTIC_TUNING.leapfrogLineDamage} damage to enemies in the landing row for a sideways leap or landing column for a vertical leap; the quake travels both ways from the landing cell and walls stop it.`,
+    description: `On leapfrog: deal ${TACTIC_TUNING.leapfrogLineDamage} damage in the landing row (sideways) or column (vertical), both ways from the landing cell; walls block.`,
   },
   {
     id: 'mergeLine',
     name: 'Merge Fault',
     icon: '📏',
     category: 'catalyst',
-    description: `On merge: deal ${TACTIC_TUNING.mergeLineDamage} damage to enemies in the full row or column in the merge direction; walls block it.`,
+    description: `On merge: deal ${TACTIC_TUNING.mergeLineDamage} damage along the merge row or column; walls block.`,
   },
   {
     id: 'deathBlast',
     name: 'Chain Reaction',
     icon: '💥',
     category: 'catalyst',
-    description: `On death of an enemy with max HP ${TACTIC_TUNING.deathBlastMaxHp}+: deal ${TACTIC_TUNING.deathBlastDamage} damage to enemies in the 8 adjacent cells; this can chain.`,
+    description: `Enemy with max HP ${TACTIC_TUNING.deathBlastMaxHp}+ dies: deal ${TACTIC_TUNING.deathBlastDamage} damage to 8-adjacent enemies; can chain.`,
   },
   {
     id: 'formation',
     name: 'Formation',
     icon: '🧱',
     category: 'catalyst',
-    description: `Dice with another friendly die in their row, column, or adjacent cell get +${TACTIC_TUNING.formationPower} power.`,
+    description: `Friendly die in same row, column, or diagonal cell: +${TACTIC_TUNING.formationPower} power.`,
   },
   {
     id: 'siegeTower',
     name: 'Siege Tower',
     icon: '🗼',
     category: 'catalyst',
-    description: `While 3 dice stand in an unbroken vertical tower: at the start of each enemy phase, deal ${TACTIC_TUNING.siegeTowerDamage} damage to enemies in adjacent tiles. Break the tower to lose this effect.`,
+    description: `While 3+ dice form a vertical tower: at enemy-phase start, deal ${TACTIC_TUNING.siegeTowerDamage} damage to orthogonally adjacent enemies.`,
   },
   {
     id: 'shieldWall',
     name: 'Shield Wall',
     icon: '🛡️',
     category: 'catalyst',
-    description: `While 3 dice form an unbroken horizontal wall: members gain Armor ${TACTIC_TUNING.shieldWallArmor}, refreshed each turn while intact. Break the wall and unused formation Armor is lost.`,
+    description: `While 3+ dice form a horizontal wall: members gain Armor ${TACTIC_TUNING.shieldWallArmor}, refreshed each turn while intact.`,
   },
   {
     id: 'battleSquare',
     name: 'Battle Square',
     icon: '🔲',
     category: 'catalyst',
-    description: `While 4 dice fill a 2x2 square: members gain +${TACTIC_TUNING.battleSquarePower} power on their next attack, refreshed each turn while intact. Break the square and unused formation power is lost.`,
+    description: `While 4 dice fill a 2x2 square: members gain +${TACTIC_TUNING.battleSquarePower} next-attack power, refreshed each turn while intact.`,
   },
   {
     id: 'encircle',
     name: 'Encircle',
     icon: '⭕',
     category: 'catalyst',
-    description: `While an enemy is surrounded on all 4 sides: it takes ${TACTIC_TUNING.encircleDamage} damage at the start of each enemy phase. An enemy that moves into a surround during the enemy phase takes the damage immediately.`,
+    description: `Enemy surrounded on all 4 sides: takes ${TACTIC_TUNING.encircleDamage} damage each enemy phase, or immediately if it enters a surround during the enemy phase.`,
   },
   {
     id: 'cornerBastion',
     name: 'Corner Bastion',
     icon: '🏰',
     category: 'catalyst',
-    description: `While all 4 board corners hold a die: every die gains Armor ${TACTIC_TUNING.cornerBastionArmor}, refreshed each turn while all corners stay occupied.`,
+    description: `While all 4 corners hold a die: every die gains Armor ${TACTIC_TUNING.cornerBastionArmor}, refreshed each turn.`,
   },
   {
     id: 'cornerMight',
     name: 'Corner Might',
     icon: '🔱',
     category: 'catalyst',
-    description: `While all 4 board corners hold a die: every die gains +${TACTIC_TUNING.cornerMightPower} power on its next attack, refreshed each turn while all corners stay occupied.`,
+    description: `While all 4 corners hold a die: every die gains +${TACTIC_TUNING.cornerMightPower} next-attack power, refreshed each turn.`,
   },
   {
     id: 'strideBy',
@@ -875,7 +907,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Rack Salvage',
     icon: '♻️',
     category: 'catalyst',
-    description: `On friendly die death: advance the rack by ${TACTIC_TUNING.salvageRackSteps} fill step.`,
+    description: `On friendly die death: advance the rack by ${TACTIC_TUNING.salvageRackSteps} fill steps.`,
   },
   {
     id: 'giantSlayer',
@@ -889,42 +921,42 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Core Retribution',
     icon: '⚡',
     category: 'catalyst',
-    description: `On Core damage: deal ${TACTIC_TUNING.coreRetributionDamage} damage to enemies in the 8 adjacent cells.`,
+    description: `On Core damage: deal ${TACTIC_TUNING.coreRetributionDamage} damage to 8-adjacent enemies.`,
   },
   {
     id: 'patientEdge',
     name: 'Patient Edge',
     icon: '🧘',
     category: 'catalyst',
-    description: `On wait: one random die on the bottom row gains +${TACTIC_TUNING.patientEdgePower} power on its next attack.`,
+    description: `On wait: one random bottom-row die gains +${TACTIC_TUNING.patientEdgePower} next-attack power.`,
   },
   {
     id: 'skyDive',
     name: 'Sky Dive',
     icon: '🪂',
     category: 'catalyst',
-    description: `On wait: one random die on the top row gains ${TACTIC_TUNING.skyDiveStrideCharges} Stride charge (Stride ${TACTIC_TUNING.tempStrideDistance}).`,
+    description: `On wait: one random top-row die gains ${TACTIC_TUNING.skyDiveStrideCharges} Stride charge (Stride ${TACTIC_TUNING.tempStrideDistance}).`,
   },
   {
     id: 'emberTrail',
     name: 'Ember Trail',
     icon: '🔥',
     category: 'catalyst',
-    description: `Level ${TACTIC_TUNING.emberTrailMinLevel}+ dice leave a ${BALANCE.fireDamage}-damage fire trail for ${BALANCE.fireDuration} turns on every cell they move from or cross (not the landing cell); fire harms enemies entering or standing in it, never dice.`,
+    description: `Level ${TACTIC_TUNING.emberTrailMinLevel}+ dice leave ${BALANCE.fireDamage}-damage fire for ${BALANCE.fireDuration} turns on spaces they leave or cross (not landing); hurts enemies, not dice.`,
   },
   {
     id: 'giantLeap',
     name: 'Giant Leap',
     icon: '🦘',
     category: 'catalyst',
-    description: 'A 2-cell leap may hop over an enemy as if it were a die; this counts as a leapfrog.',
+    description: 'Dice can leapfrog over enemies.',
   },
   {
     id: 'airMail',
     name: 'Air Mail',
     icon: '📦',
     category: 'catalyst',
-    description: 'Once per wave, the first leapfrog drops a care package on the tile the die jumped from.',
+    description: `Once per wave, first leapfrog: drop a care package on the origin tile.`,
   },
   {
     id: 'leapfrogRhythm',
@@ -938,14 +970,14 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Core Boost',
     icon: '⬆️',
     category: 'catalyst',
-    description: `Once per wave, the first leapfrog over the Core raises the jumper by ${TACTIC_TUNING.coreBoostLevels} level and sets its HP to the new level.`,
+    description: `Once per wave, first Core leapfrog: jumper +${TACTIC_TUNING.coreBoostLevels} level and HP set to new level.`,
   },
   {
     id: 'concussiveMerge',
     name: 'Concussive Merge',
     icon: '💫',
     category: 'catalyst',
-    description: `On merge: enemies in the 4 cardinal adjacent cells are stunned for ${TACTIC_TUNING.concussiveMergeStunTurns} turn.`,
+    description: `On merge: stun enemies in the 4 cardinal cells for ${TACTIC_TUNING.concussiveMergeStunTurns} turn.`,
   },
   {
     id: 'tempering',
@@ -959,63 +991,140 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Linked Pips',
     icon: '⚡',
     category: 'catalyst',
-    description: `Level ${TACTIC_TUNING.linkedPipsMinLevel}+ dice in the same row or column connect when consecutive with no wall between them; the cells between them form a beam that deals ${TACTIC_TUNING.linkedPipsDamage} damage to enemies entering it during a move and at enemy-phase start.`,
+    description: `Level ${TACTIC_TUNING.linkedPipsMinLevel}+ dice in a row or column with no wall between form a beam: enemies between take ${TACTIC_TUNING.linkedPipsDamage} damage on entry or each enemy phase.`,
   },
   {
     id: 'toppling',
     name: 'Toppling',
     icon: '💥',
     category: 'catalyst',
-    description: `Direct attacks splash 50% (minimum ${TACTIC_TUNING.topplingMinDamage}) of damage dealt to enemies in the 8 cells around the attacked enemy; splash does not chain.`,
+    description: `Direct attacks splash half of damage dealt (min ${TACTIC_TUNING.topplingMinDamage}) to 8-adjacent enemies; no chaining.`,
   },
   {
     id: 'shoulderGuard',
     name: 'Shoulder to Shoulder',
     icon: '🛡️',
     category: 'catalyst',
-    description: `A die in a cell adjacent (8-way) to another die has Block ${TACTIC_TUNING.shoulderGuardBlock}, refreshed at the start of each enemy phase while adjacent.`,
+    description: `While 8-adjacent to another die: Block ${TACTIC_TUNING.shoulderGuardBlock}, refreshed each enemy phase.`,
   },
   {
     id: 'centerpiece',
     name: 'Centerpiece',
     icon: '🎯',
     category: 'catalyst',
-    description: `The middle tile (grid center) gives a die standing on it +${TACTIC_TUNING.centerpiecePower} next-attack power and +${TACTIC_TUNING.centerpieceBlock} Block at the start of each player turn, stacking; the bonus clears when the die leaves the middle tile.`,
+    description: `Grid center: each player turn, a die there gains stacking +${TACTIC_TUNING.centerpiecePower} next-attack power and +${TACTIC_TUNING.centerpieceBlock} Block; clears on leaving.`,
   },
   {
     id: 'concussiveShock',
     name: 'Concussive Shock',
     icon: '💢',
     category: 'catalyst',
-    description: `Stunning an enemy also deals ${TACTIC_TUNING.concussiveShockDamage} damage; applies to player-caused stuns including refresh, and the teleporter's reaction stun.`,
+    description: `Player-caused stuns also deal ${TACTIC_TUNING.concussiveShockDamage} damage (re-stuns and teleporter stuns count; Rhino self-stuns do not).`,
   },
   {
     id: 'rollCall',
     name: 'Roll Call',
     icon: '🎲',
     category: 'catalyst',
-    description: `Whenever no dice remain on the field, place a level ${TACTIC_TUNING.rollCallLevel} die on a free deploy tile.`,
+    description: `When no dice remain: place a level ${TACTIC_TUNING.rollCallLevel} die on a free deploy tile.`,
   },
   {
     id: 'coreCannon',
     name: 'Core Cannon',
     icon: '🏹',
     category: 'catalyst',
-    description: `On Wait: the Core fires up its column, dealing ${TACTIC_TUNING.coreCannonDamage} damage to the first enemy; walls stop the shot.`,
+    description: `On Wait: the Core fires up its column for ${TACTIC_TUNING.coreCannonDamage} damage to the first enemy; walls stop it.`,
   },
   {
     id: 'freshRoll',
     name: 'Fresh Roll',
     icon: '🎲',
     category: 'catalyst',
-    description: `Whenever a rack slot becomes ready: a random live die gains +${TACTIC_TUNING.freshRollPower} next-attack power.`,
+    description: `Rack slot filled: a random live die gains +${TACTIC_TUNING.freshRollPower} next-attack power.`,
   },
   {
     id: 'drillSergeant',
     name: 'Drill Sergeant',
     icon: '📣',
     category: 'catalyst',
-    description: 'Commands that grant next-attack power, Armor, or Stride charges give +ceil(die level / 2) extra per affected die.',
+    description: `Commands granting next-attack power, Armor, or Stride charges give +ceil(die level / 2) per affected die.`,
+  },
+  {
+    id: 'leapfrogGambit',
+    name: 'Leapfrog Gambit',
+    icon: '🎲',
+    category: 'catalyst',
+    description: `On leapfrog: jumper's level becomes random ${TACTIC_TUNING.leapfrogGambitMinLevel}-${TACTIC_TUNING.leapfrogGambitMaxLevel} with full HP.`,
+  },
+  {
+    id: 'mendingEdge',
+    name: 'Mending Edge',
+    icon: '✨',
+    category: 'catalyst',
+    description: `On healing a die: each healed die gains +${TACTIC_TUNING.mendingEdgePower} next-attack power.`,
+  },
+  {
+    id: 'cauterizingPulse',
+    name: 'Cauterizing Pulse',
+    icon: '♨️',
+    category: 'catalyst',
+    description: `On healing a die: deal ${TACTIC_TUNING.cauterizingPulseDamage} damage to each enemy 8-adjacent to a healed die (once per heal).`,
+  },
+  {
+    id: 'renewal',
+    name: 'Renewal',
+    icon: '♻️',
+    category: 'catalyst',
+    description: `Every ${TACTIC_TUNING.renewalInterval}rd heal: gain ${TACTIC_TUNING.renewalExtraActions} extra action.`,
+  },
+  {
+    id: 'platedEdge',
+    name: 'Plated Edge',
+    icon: '🛡️',
+    category: 'catalyst',
+    description: `Attacks gain +1 power for every ${TACTIC_TUNING.platedEdgeArmorPerPower} Armor on the die (rounded down). Counts Shield Wall and Corner Bastion Armor.`,
+  },
+  {
+    id: 'juggernaut',
+    name: 'Juggernaut',
+    icon: '🏰',
+    category: 'catalyst',
+    description: `Attacks gain +1 power for every ${TACTIC_TUNING.juggernautBlockPerPower} Block on the die (rounded up).`,
+  },
+  {
+    id: 'slipstream',
+    name: 'Slipstream',
+    icon: '💨',
+    category: 'catalyst',
+    description: `When a Stride charge is spent: gain +${TACTIC_TUNING.slipstreamPower} next-attack power.`,
+  },
+  {
+    id: 'brutality',
+    name: 'Brutality',
+    icon: '🥊',
+    category: 'catalyst',
+    description: `Attacks against stunned enemies gain +${TACTIC_TUNING.brutalityPower} power.`,
+  },
+  {
+    id: 'battleFocus',
+    name: 'Battle Focus',
+    icon: '🧘',
+    category: 'catalyst',
+    description: `While the die has next-attack power, it has Resist ${TACTIC_TUNING.battleFocusResist}.`,
+  },
+  {
+    id: 'shatterplate',
+    name: 'Shatterplate',
+    icon: '💢',
+    category: 'catalyst',
+    description: `When a die's Armor drops to 0 from a hit: gain +${TACTIC_TUNING.shatterplatePower} next-attack power.`,
+  },
+  {
+    id: 'thornplate',
+    name: 'Thornplate',
+    icon: '🌵',
+    category: 'catalyst',
+    description: `When Armor absorbs a hit: deal ${TACTIC_TUNING.thornplateDamage} damage to each enemy 8-adjacent to the die.`,
   },
   {
     id: 'warpath',
@@ -1190,7 +1299,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Rack Surge',
     icon: '⚡',
     category: 'field',
-    description: 'Advance each empty rack slot by 1 fill step.',
+    description: 'Fill all empty rack slots.',
   },
   {
     id: 'loadedDice',
@@ -1324,6 +1433,17 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   coreCannon: 'rare',
   freshRoll: 'common',
   drillSergeant: 'epic',
+  leapfrogGambit: 'rare',
+  mendingEdge: 'common',
+  cauterizingPulse: 'rare',
+  renewal: 'rare',
+  platedEdge: 'rare',
+  juggernaut: 'rare',
+  slipstream: 'rare',
+  brutality: 'rare',
+  battleFocus: 'common',
+  shatterplate: 'rare',
+  thornplate: 'rare',
   warpath: 'epic',
   ironhide: 'rare',
   sanguineRite: 'rare',
@@ -1663,24 +1783,15 @@ export function getTacticOffers(state: GameState): TacticId[] {
   return selected.map((def) => def.id);
 }
 
-function advanceRackStep(state: GameState, slotIndex: number, events: GameEvent[]): void {
-  const slot = state.rack[slotIndex];
-  if (!slot || slot.die !== null) {
-    return;
-  }
-  slot.fillTurns = Math.min(BALANCE.rackFillTurns, slot.fillTurns + 1);
-  if (slot.fillTurns >= BALANCE.rackFillTurns) {
-    const roll = rollDie(state.rngState);
-    state.rngState = roll.state;
-    slot.die = roll.value;
-    slot.fillTurns = 0;
-    events.push({ type: 'rackSlotFilled', slot: slotIndex, value: roll.value });
-    applyRackReadyCatalyst(state, events, slotIndex);
-  }
-}
+export type HealingBatchHandler = (batch: HealingEventBatch) => void;
 
 /** Applies a drafted tactic to an already-cloned state. */
-export function applyTactic(state: GameState, tacticId: TacticId, events: GameEvent[]): void {
+export function applyTactic(
+  state: GameState,
+  tacticId: TacticId,
+  events: GameEvent[],
+  onHeal?: HealingBatchHandler,
+): void {
   const def = getTacticDef(tacticId);
   if (def.category === 'catalyst') {
     if (!state.catalysts.includes(tacticId as CatalystId)) {
@@ -1699,6 +1810,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
   state.pickHistory.push(tacticId as OneTimeTacticId);
 
   const grouped = new Map<TacticTriggerEffectKind, TacticTriggerTarget[]>();
+  const healBatch = createHealingBatch();
   const addTarget = (kind: TacticTriggerEffectKind, target: TacticTriggerTarget): void => {
     const existing = grouped.get(kind);
     if (existing) {
@@ -1733,6 +1845,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
         const healed = die.level - die.hp;
         die.hp = die.level;
         if (healed > 0) {
+          recordDieHeal(healBatch, die);
           addTarget('heal', dieTriggerTarget(die, healed));
         }
         break;
@@ -1781,9 +1894,11 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
       }
       case 'fieldPromotion':
         if (die.level < TACTIC_TUNING.fieldPromotionMaxLevel) {
+          const hpBefore = die.hp;
           die.level += 1;
           die.hp = die.level;
           die.buffs.rampageStreak = 0;
+          recordPromotionHeal(healBatch, die, hpBefore);
           addTarget('promote', dieTriggerTarget(die, die.level));
         }
         break;
@@ -1847,20 +1962,17 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
 
   switch (tacticId) {
     case 'rackSurge': {
-      const before = state.rack.map((slot) => ({ ...slot }));
-      for (let index = 0; index < state.rack.length; index += 1) {
-        advanceRackStep(state, index, events);
-      }
       state.rack.forEach((slot, index) => {
-        const previous = before[index];
-        if (
-          !slot ||
-          !previous ||
-          (slot.die === previous.die && slot.fillTurns === previous.fillTurns)
-        ) {
+        if (!slot || slot.die !== null) {
           return;
         }
-        addTarget('rackFill', rackTriggerTarget(index, slot.die ?? undefined));
+        const roll = rollDie(state.rngState);
+        state.rngState = roll.state;
+        slot.die = roll.value;
+        slot.fillTurns = 0;
+        events.push({ type: 'rackSlotFilled', slot: index, value: roll.value });
+        applyRackReadyCatalyst(state, events, index);
+        addTarget('rackFill', rackTriggerTarget(index, roll.value));
       });
       break;
     }
@@ -1888,6 +2000,7 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
       state.core.hp = Math.min(state.core.maxHp, state.core.hp + TACTIC_TUNING.fieldRepairHeal);
       const healed = state.core.hp - before;
       if (healed > 0) {
+        recordCoreHeal(healBatch);
         addTarget('heal', coreTriggerTarget(state.core.pos, healed));
       }
       break;
@@ -1972,6 +2085,9 @@ export function applyTactic(state: GameState, tacticId: TacticId, events: GameEv
     }
     pushTacticTrigger(events, { kind: 'tactic', id: tacticId }, effects);
   }
+  if (hasHealing(healBatch)) {
+    onHeal?.(healBatch);
+  }
 }
 
 export function addNextTurnPower(die: PlayerDie, amount: number, expiresOnTurn: number): void {
@@ -2019,6 +2135,19 @@ export function getFormationPowerCharge(die: PlayerDie): number {
 
 export function getFormationArmorCharge(die: PlayerDie): number {
   return die.buffs.shieldWallArmor + die.buffs.cornerBastionArmor;
+}
+
+export function getTotalArmor(die: PlayerDie): number {
+  return die.buffs.armor + getFormationArmorCharge(die);
+}
+
+export function hasNextAttackPower(die: PlayerDie): boolean {
+  return (
+    die.buffs.powerNext > 0 ||
+    getNextTurnPower(die) > 0 ||
+    die.buffs.backstabNext > 0 ||
+    getFormationPowerCharge(die) > 0
+  );
 }
 
 /** Merges all temporary buffs from source into target, uncapped. */
@@ -2175,6 +2304,9 @@ export const QUIET_TRIGGER_CATALYSTS: ReadonlySet<CatalystId> = new Set<Catalyst
   'giantSlayer',
   'battleSquare',
   'cornerMight',
+  'platedEdge',
+  'juggernaut',
+  'brutality',
 ]);
 
 export function hasFormationAlly(state: Pick<GameState, 'dice'>, die: PlayerDie): boolean {

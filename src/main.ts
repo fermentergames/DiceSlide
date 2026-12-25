@@ -3,11 +3,12 @@ import './styles.css';
 import { Sfx, type SfxName } from './audio/sfx';
 import { ENEMY_STATS } from './game/balance';
 import { findAttackTargetInDirection, previewPlayerAttack } from './game/combat';
-import { findDieAt, findEnemyAt, isSamePos } from './game/grid';
+import { findDieAt, findEnemyAt, isDeployCell, isSamePos } from './game/grid';
 import { canMoveDie, findMoveTargetInDirection } from './game/movement';
 import { findMergePair, findMergeTargetInDirection } from './game/merging';
 import { UndoHistory } from './game/history';
 import { createPuzzleState, getPuzzleById, getPuzzleCatalog } from './game/puzzles';
+import { clearRun, loadRun, saveRun, type RunStorage } from './game/runStorage';
 import {
   actionEndsTurn,
   canDebugPlaceDie,
@@ -18,7 +19,7 @@ import {
   dispatchPlayerAction,
   resolveEnemyPhaseStages,
 } from './game/rules';
-import { hasFieldDiceCapacity, isValidPlacementCell } from './game/supply';
+import { getRackAvailability, hasFieldDiceCapacity, isValidPlacementCell } from './game/supply';
 import { getTacticDef, type CommandId, type TacticId } from './game/tactics';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
@@ -31,6 +32,7 @@ import { DebugPanel } from './view/debugPanel';
 import { Hud } from './view/hud';
 import { BoardInput } from './view/input';
 import { RackUi } from './view/rackUi';
+import type { BlockedPlacementReason } from './view/placementFeedback';
 import { Tooltip, buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
 import { getCoreLinkLeadMs, TRIGGER_FX_MS } from './view/triggerPresentation';
 
@@ -255,6 +257,24 @@ let activeMode: RunMode = 'endless';
 let activePuzzleId: string | null = null;
 const CANT_LOSE_STORAGE_KEY = 'diceslide.cantLose';
 
+function getRunStorage(): RunStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+const runStorage = getRunStorage();
+const loadedRun = loadRun(runStorage);
+const restoredFromStorage = loadedRun !== null;
+
+function applyModeFromState(next: GameState): void {
+  activeMode =
+    next.mode === 'classic' ? 'classic' : next.mode === 'puzzle' ? 'puzzle' : 'endless';
+  activePuzzleId = next.puzzleId;
+}
+
 function readCantLosePreference(): boolean {
   try {
     const stored = window.localStorage.getItem(CANT_LOSE_STORAGE_KEY);
@@ -302,7 +322,17 @@ function startBannerLabel(): string {
   return labKind ? `Lab: ${ENEMY_STATS[labKind].name}` : 'Wave 1';
 }
 
-let state: GameState = createRunState();
+let state: GameState = loadedRun ?? createRunState();
+if (loadedRun) {
+  applyModeFromState(loadedRun);
+}
+function persistRun(): void {
+  saveRun(runStorage, state);
+}
+function replaceSavedRun(): void {
+  clearRun(runStorage);
+  persistRun();
+}
 let busy = false;
 let busyTimer: ReturnType<typeof setTimeout> | null = null;
 let busyToken = 0;
@@ -329,6 +359,19 @@ function clearRackSelection(): void {
   rackUi?.setSelected(null);
   renderer.setPlacementDrag(null);
   renderer.setDeployPreview(false);
+}
+
+function showBlockedPlacement(reason: BlockedPlacementReason): void {
+  hud.showBlockedPlacement(state, reason);
+}
+
+function showBlockedPlacementFromState(): void {
+  const reason = getRackAvailability(state).reason;
+  if (reason === 'noDice') {
+    showBlockedPlacement('rackFilling');
+  } else if (reason === 'fieldFull' || reason === 'zoneFull') {
+    showBlockedPlacement(reason);
+  }
 }
 
 function clearDebugDieSelection(): void {
@@ -413,6 +456,7 @@ function handleUndo(): void {
   sfx.unlock();
   sfx.play('ui');
   updateUi(false);
+  persistRun();
 }
 
 function startNewRun(seed?: number): void {
@@ -426,6 +470,7 @@ function startNewRun(seed?: number): void {
   syncDebugUi(false);
   hud.hideModal();
   updateUi(false);
+  replaceSavedRun();
   hud.showBanner(startBannerLabel(), 'wave');
 }
 
@@ -445,6 +490,22 @@ function startMode(mode: RunMode, puzzleId?: string): void {
   startNewRun();
 }
 
+function openHelp(): void {
+  tooltip.hide();
+  sfx.unlock();
+  sfx.play('ui');
+  hud.showHelp();
+}
+
+function toggleSound(): void {
+  sfx.unlock();
+  const muted = sfx.toggleMuted();
+  hud.setSoundMuted(muted);
+  if (!muted) {
+    sfx.play('ui');
+  }
+}
+
 function openModeMenu(): void {
   tooltip.hide();
   sfx.unlock();
@@ -453,6 +514,8 @@ function openModeMenu(): void {
     currentMode: activeMode,
     onEndless: () => startMode('endless'),
     onClassic: () => startMode('classic'),
+    onHelp: openHelp,
+    onToggleSound: toggleSound,
   });
 }
 
@@ -600,6 +663,31 @@ function handleEvents(events: GameEvent[]): void {
   }
 }
 
+function showEndScreen(): void {
+  hud.showEnd(
+    state,
+    () => startNewRun(),
+    () => openModeMenu(),
+    undoHistory.canUndo ? () => handleUndo() : undefined,
+  );
+}
+
+function showStableStateUi(): boolean {
+  if (state.pendingCarePackage !== null) {
+    showCarePackageChoice(busyToken);
+    return true;
+  }
+  if (state.phase === 'reward') {
+    showTacticChoice();
+    return true;
+  }
+  if (state.phase !== 'playing') {
+    showEndScreen();
+    return true;
+  }
+  return false;
+}
+
 function finishBusy(token: number): void {
   if (token !== busyToken) {
     return;
@@ -607,18 +695,8 @@ function finishBusy(token: number): void {
   busy = false;
   busyTimer = null;
   updateUi(false);
-  if (state.phase === 'reward') {
-    showTacticChoice();
-    return;
-  }
-  if (state.phase !== 'playing') {
-    hud.showEnd(
-      state,
-      () => startNewRun(),
-      () => openModeMenu(),
-      undoHistory.canUndo ? () => handleUndo() : undefined,
-    );
-  }
+  persistRun();
+  showStableStateUi();
 }
 
 function showTacticChoice(): void {
@@ -676,6 +754,8 @@ function applyResult(prev: GameState, result: ReducerResult, skipLock = false): 
       clearTimeout(busyTimer);
     }
     busyTimer = setTimeout(() => finishBusy(token), lockMs);
+  } else {
+    persistRun();
   }
 }
 
@@ -715,6 +795,7 @@ function showCarePackageChoice(token: number): void {
   }
   busy = true;
   updateUi(true);
+  persistRun();
   hud.showCarePackageChoice(
     pending.offers,
     state,
@@ -891,7 +972,18 @@ function handleEmptyCellTap(pos: Pos): void {
     return;
   }
   if (selectedRackSlot !== null) {
+    if (!getRackAvailability(state).ok) {
+      showBlockedPlacementFromState();
+      return;
+    }
     dispatchAction({ type: 'placeRackDie', slot: selectedRackSlot, pos });
+    return;
+  }
+  if (
+    getRackAvailability(state).reason === 'noDice' &&
+    isDeployCell(state.grid, state.core.pos, pos)
+  ) {
+    showBlockedPlacement('rackFilling');
   }
 }
 
@@ -990,6 +1082,7 @@ rackUi = new RackUi({
   getState: () => state,
   isBusy: () => busy || state.phase !== 'playing',
   onSelect: (slot) => toggleRackSelection(slot),
+  onBlockedPlacement: (reason) => showBlockedPlacement(reason),
   onDragStart: () => {
     clearRackSelection();
     input?.clearSelection();
@@ -1003,15 +1096,19 @@ rackUi = new RackUi({
   onDrop: (slot, clientX, clientY) => {
     const pos = renderer.posFromClient(clientX, clientY, state);
     renderer.setPlacementDrag(null);
+    const activePlay = !busy && state.phase === 'playing';
+    const readyDie = state.rack[slot]?.die != null;
+    const availability = activePlay ? getRackAvailability(state) : null;
     if (
-      !busy &&
-      state.phase === 'playing' &&
-      hasFieldDiceCapacity(state) &&
+      activePlay &&
+      readyDie &&
+      availability?.ok &&
       pos &&
-      isValidPlacementCell(state, pos) &&
-      state.rack[slot]?.die != null
+      isValidPlacementCell(state, pos)
     ) {
       dispatchAction({ type: 'placeRackDie', slot, pos });
+    } else if (activePlay && readyDie && availability && !availability.ok) {
+      showBlockedPlacementFromState();
     }
     renderer.setDeployPreview(selectedRackSlot !== null);
   },
@@ -1110,22 +1207,6 @@ getEl<HTMLButtonElement>('mode-btn').addEventListener('click', () => {
   openModeMenu();
 });
 
-getEl<HTMLButtonElement>('help-btn').addEventListener('click', () => {
-  tooltip.hide();
-  sfx.unlock();
-  sfx.play('ui');
-  hud.showHelp();
-});
-
-getEl<HTMLButtonElement>('sound-btn').addEventListener('click', () => {
-  sfx.unlock();
-  const muted = sfx.toggleMuted();
-  hud.setSoundMuted(muted);
-  if (!muted) {
-    sfx.play('ui');
-  }
-});
-
 getEl<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
   tooltip.hide();
   sfx.unlock();
@@ -1138,11 +1219,18 @@ getEl<HTMLButtonElement>('restart-btn').addEventListener('click', () => {
 });
 
 renderer.reset();
-syncDebugUi(false);
+syncDebugUi(state.debugMode);
 hud.setSoundMuted(sfx.isMuted());
 updateUi(false);
-hud.showOnboardingTip();
-hud.showBanner(startBannerLabel(), 'wave');
+if (restoredFromStorage) {
+  if (!showStableStateUi()) {
+    hud.showBanner('Run restored', 'wave');
+  }
+} else {
+  hud.showOnboardingTip();
+  hud.showBanner(startBannerLabel(), 'wave');
+  persistRun();
+}
 
 function frame(now: number): void {
   renderer.draw(state, now);

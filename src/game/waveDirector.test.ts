@@ -4,27 +4,114 @@ import { getCorePos, keyOf } from './grid';
 import type { EnemyKind } from './types';
 import { getEdgeSpawnCells, getWaveForRun, INTRO_WAVE_COUNT, validateWave } from './waveDirector';
 
-describe('endless wave director', () => {
-  it('is deterministic for a run seed and wave index', () => {
-    expect(getWaveForRun(1234, 17)).toEqual(getWaveForRun(1234, 17));
-    expect(getWaveForRun(1234, 4)).toEqual(getWaveForRun(1234, 4));
-  });
-
-  it('opens with one Grunt and one Runner, then introduces at most one new enemy kind at a time', () => {
-    const first = getWaveForRun(2, 0);
-    expect(first.spawns.filter((spawn) => spawn.kind === 'grunt')).toHaveLength(1);
-    expect(first.spawns.filter((spawn) => spawn.kind === 'runner')).toHaveLength(1);
-    const seen = new Set<string>(first.spawns.map((spawn) => spawn.kind));
-    for (let waveIndex = 1; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
-      const wave = getWaveForRun(2, waveIndex);
-      const kinds = new Set(wave.spawns.map((spawn) => spawn.kind));
-      const newKinds = [...kinds].filter((kind) => !seen.has(kind));
-      expect(newKinds.length).toBeLessThanOrEqual(1);
-      for (const kind of kinds) {
-        seen.add(kind);
+function collectIntroDebutWaves(seed: number): Map<EnemyKind, number> {
+  const firstWaves = new Map<EnemyKind, number>();
+  for (let waveIndex = 0; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
+    const wave = getWaveForRun(seed, waveIndex);
+    for (const spawn of wave.spawns) {
+      if (!firstWaves.has(spawn.kind)) {
+        firstWaves.set(spawn.kind, waveIndex + 1);
       }
     }
-    expect(seen.size).toBe(16);
+  }
+  return firstWaves;
+}
+
+describe('endless wave director', () => {
+  it('is deterministic and prefix-consistent for a run seed and wave index', () => {
+    const later = getWaveForRun(1234, 17);
+    expect(later).toEqual(getWaveForRun(1234, 17));
+    expect(getWaveForRun(1234, 4)).toEqual(getWaveForRun(1234, 4));
+    getWaveForRun(1234, 9);
+    expect(getWaveForRun(1234, 17)).toEqual(later);
+  });
+
+  it('keeps Waves 1-3 as the fixed opening across seeds', () => {
+    for (const seed of [1, 2, 7, 99, 2026]) {
+      const wave1 = getWaveForRun(seed, 0);
+      expect(wave1.grid).toBe('tiny');
+      expect(wave1.isBoss).not.toBe(true);
+      expect(wave1.expandAfterClear).toBe(false);
+      expect(wave1.spawns.filter((spawn) => spawn.kind === 'grunt')).toHaveLength(1);
+      expect(wave1.spawns.filter((spawn) => spawn.kind === 'runner')).toHaveLength(1);
+
+      const wave2 = getWaveForRun(seed, 1);
+      expect(wave2.grid).toBe('tiny');
+      expect(wave2.isBoss).not.toBe(true);
+      expect(wave2.spawns).toHaveLength(3);
+      expect(wave2.spawns.every((spawn) => spawn.kind === 'grunt' && spawn.elite !== true)).toBe(
+        true,
+      );
+
+      const wave3 = getWaveForRun(seed, 2);
+      expect(wave3.grid).toBe('tiny');
+      expect(wave3.isBoss).toBe(true);
+      expect(wave3.expandAfterClear).toBe(false);
+      expect(wave3.spawns).toHaveLength(1);
+      expect(wave3.spawns[0]).toMatchObject({
+        kind: 'grunt',
+        elite: true,
+        hpBonus: 2,
+        attackBonus: 1,
+      });
+    }
+  });
+
+  it('randomizes intro debuts across seeds while keeping the curve varied and bounded', () => {
+    const signatures = new Set<string>();
+    for (const seed of [1, 2, 3, 4, 5, 7, 11, 14, 21, 42, 99, 2026]) {
+      const firstWaves = collectIntroDebutWaves(seed);
+      expect(firstWaves.size).toBeGreaterThanOrEqual(8);
+      expect(firstWaves.size).toBeLessThanOrEqual(11);
+      expect(firstWaves.get('grunt')).toBe(1);
+      expect(firstWaves.get('runner')).toBe(1);
+
+      const seen = new Set<EnemyKind>(['grunt', 'runner']);
+      for (let waveIndex = 1; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
+        const wave = getWaveForRun(seed, waveIndex);
+        const kinds = new Set(wave.spawns.map((spawn) => spawn.kind));
+        const newKinds = [...kinds].filter((kind) => !seen.has(kind));
+        expect(newKinds.length, `seed ${seed} wave ${waveIndex + 1}`).toBeLessThanOrEqual(1);
+        for (const kind of kinds) {
+          seen.add(kind);
+        }
+      }
+
+      const firstNewWave = Math.min(
+        ...[...firstWaves.entries()]
+          .filter(([kind]) => kind !== 'grunt' && kind !== 'runner')
+          .map(([, waveNumber]) => waveNumber),
+      );
+      expect(firstNewWave).toBeLessThanOrEqual(5);
+
+      const signature = [...firstWaves.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([kind, waveNumber]) => `${kind}@${waveNumber}`)
+        .join(',');
+      signatures.add(signature);
+    }
+    expect(signatures.size).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps the tiny and small arenas through Wave 12 and grows to large at Wave 13', () => {
+    for (const seed of [1, 2, 7, 99, 2026]) {
+      const wave4 = getWaveForRun(seed, 3);
+      expect(wave4.grid).toBe('tiny');
+      expect(wave4.expandAfterClear).toBe(true);
+      for (let waveIndex = 4; waveIndex < 11; waveIndex += 1) {
+        const wave = getWaveForRun(seed, waveIndex);
+        expect(wave.grid).toBe('small');
+        expect(wave.expandAfterClear).toBe(false);
+      }
+      const wave12 = getWaveForRun(seed, 11);
+      expect(wave12.grid).toBe('small');
+      expect(wave12.isBoss).toBe(true);
+      expect(wave12.expandAfterClear).toBe(true);
+      for (let waveIndex = 12; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
+        expect(getWaveForRun(seed, waveIndex).grid).toBe('large');
+      }
+      expect(getWaveForRun(seed, INTRO_WAVE_COUNT).grid).toBe('large');
+    }
   });
 
   it('marks every third wave as a boss wave, including the intro and endless tails', () => {
@@ -33,6 +120,31 @@ describe('endless wave director', () => {
       const shouldBeBoss = (waveIndex + 1) % 3 === 0;
       expect(wave.isBoss === true).toBe(shouldBeBoss);
       expect(wave.spawns.some((spawn) => spawn.elite === true)).toBe(shouldBeBoss);
+    }
+  });
+
+  it('gives intro boss waves an escalating elite leader with capped support', () => {
+    const expectedBossBonuses: Record<number, { hpBonus: number; attackBonus: number }> = {
+      6: { hpBonus: 2, attackBonus: 1 },
+      9: { hpBonus: 3, attackBonus: 1 },
+      12: { hpBonus: 3, attackBonus: 2 },
+      15: { hpBonus: 4, attackBonus: 2 },
+      18: { hpBonus: 4, attackBonus: 2 },
+      21: { hpBonus: 4, attackBonus: 2 },
+    };
+    for (const seed of [1, 2, 7, 11, 99]) {
+      for (const [waveNumberKey, expected] of Object.entries(expectedBossBonuses)) {
+        const waveNumber = Number(waveNumberKey);
+        const wave = getWaveForRun(seed, waveNumber - 1);
+        expect(wave.isBoss, `seed ${seed} wave ${waveNumber}`).toBe(true);
+        const leaders = wave.spawns.filter((spawn) => spawn.elite === true);
+        expect(leaders, `seed ${seed} wave ${waveNumber}`).toHaveLength(1);
+        const leader = leaders[0];
+        expect(leader?.hpBonus).toBe(expected.hpBonus);
+        expect(leader?.attackBonus).toBe(expected.attackBonus);
+        expect(wave.spawns.length).toBeLessThanOrEqual(3);
+        expect(wave.spawns.filter((spawn) => spawn.kind === leader?.kind)).toHaveLength(1);
+      }
     }
   });
 
@@ -109,8 +221,10 @@ describe('endless wave director', () => {
       }
     }
 
-    const earlyBoss = getWaveForRun(7, 29).spawns.find((spawn) => spawn.elite === true);
-    const lateBoss = getWaveForRun(7, 77).spawns.find((spawn) => spawn.elite === true);
+    const earlyBoss = getWaveForRun(7, INTRO_WAVE_COUNT).spawns.find((spawn) => spawn.elite === true);
+    const lateBoss = getWaveForRun(7, INTRO_WAVE_COUNT + 60).spawns.find(
+      (spawn) => spawn.elite === true,
+    );
     expect(earlyBoss).toBeDefined();
     expect(lateBoss).toBeDefined();
     expect(lateBoss?.hpBonus ?? 0).toBeGreaterThan(earlyBoss?.hpBonus ?? 0);
@@ -137,7 +251,7 @@ describe('endless wave director', () => {
             expect(spawn.hpBonus).toBe(bonus?.hpBonus);
             expect(spawn.attackBonus).toBe(bonus?.attackBonus);
           }
-          if (waveIndex < 29) {
+          if (waveIndex < INTRO_WAVE_COUNT) {
             continue;
           }
           tailSpawns += 1;

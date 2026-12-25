@@ -47,6 +47,14 @@ import {
 } from './grid';
 import { findMergePair, getMergeResultLevel } from './merging';
 import {
+  createHealingBatch,
+  hasHealing,
+  healCore,
+  healDie,
+  recordPromotionHeal,
+  type HealingEventBatch,
+} from './healing';
+import {
   areAllCornersOccupied,
   getBattleSquareDice,
   getShieldWallDice,
@@ -109,6 +117,7 @@ import {
   getDieBasePower,
   getTacticOffers,
   getTempCatalystLeechHeal,
+  getTotalArmor,
   getCatalystAmount,
   hasCatalyst,
   hasFormationAlly,
@@ -645,6 +654,74 @@ function applyEnemyAreaDamage(
     }
   }
   return { hits, killed };
+}
+
+function applyHealingCatalysts(
+  state: GameState,
+  batch: HealingEventBatch,
+  events: GameEvent[],
+): void {
+  if (!isEndless(state) || !hasHealing(batch)) {
+    return;
+  }
+  const healedDice = batch.healedDice.filter((die) =>
+    state.dice.some((candidate) => candidate.id === die.id),
+  );
+  state.catalystCounters.heals += 1;
+
+  if (healedDice.length > 0 && hasCatalyst(state, 'mendingEdge')) {
+    const amount = TACTIC_TUNING.mendingEdgePower;
+    const targets: TacticTriggerTarget[] = [];
+    for (const die of healedDice) {
+      die.buffs.powerNext += amount;
+      targets.push(dieTriggerTarget(die, amount));
+    }
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'mendingEdge' },
+      [{ kind: 'power', targets }],
+    );
+  }
+
+  if (healedDice.length > 0 && hasCatalyst(state, 'cauterizingPulse')) {
+    const cellsByKey = new Map<string, Pos>();
+    for (const die of healedDice) {
+      for (const cell of getAdjacent8Cells(state.grid, die.pos)) {
+        cellsByKey.set(`${cell.c}:${cell.r}`, cell);
+      }
+    }
+    const [onlyHealed] = healedDice;
+    const actor =
+      healedDice.length === 1 && onlyHealed
+        ? { kind: 'die' as const, id: onlyHealed.id, pos: { ...onlyHealed.pos } }
+        : undefined;
+    applyEnemyAreaDamage(
+      state,
+      [...cellsByKey.values()],
+      TACTIC_TUNING.cauterizingPulseDamage,
+      { kind: 'catalyst', id: 'cauterizingPulse' },
+      events,
+      events,
+      {
+        damageCause: 'cauterizingPulse',
+        ...(actor ? { actor, damageOrigin: { ...actor.pos } } : {}),
+      },
+    );
+  }
+
+  if (
+    hasCatalyst(state, 'renewal') &&
+    state.catalystCounters.heals > 0 &&
+    state.catalystCounters.heals % TACTIC_TUNING.renewalInterval === 0
+  ) {
+    const amount = TACTIC_TUNING.renewalExtraActions;
+    state.extraActions += amount;
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'renewal' },
+      [{ kind: 'extraAction', targets: [actionTriggerTarget(amount)] }],
+    );
+  }
 }
 
 type FormationChargeField =
@@ -1254,6 +1331,353 @@ function applyMergeBlast(state: GameState, die: PlayerDie, events: GameEvent[]):
   }
 }
 
+interface MergeTriggerContext {
+  die: PlayerDie;
+  from: Pos;
+  to: Pos;
+  axis: 'row' | 'column';
+  actor: { kind: 'die'; id: number; pos: Pos };
+}
+
+interface LeapfrogTriggerContext {
+  die: PlayerDie;
+  from: Pos;
+  to: Pos;
+  axis: 'row' | 'column';
+  hoppedDice: readonly PlayerDie[];
+  hoppedCore: boolean;
+  actor: { kind: 'die'; id: number; pos: Pos };
+}
+
+function applyMergeTriggerSet(
+  state: GameState,
+  context: MergeTriggerContext,
+  events: GameEvent[],
+): void {
+  const { die, axis, actor } = context;
+  const endless = isEndless(state);
+  if (endless) {
+    state.catalystCounters.merges += 1;
+  }
+  const mergeDeflectAmount = getCatalystAmount(
+    state,
+    'mergeDeflect',
+    TACTIC_TUNING.mergeDeflectCharges,
+  );
+  const mergePulseAmount = getCatalystAmount(
+    state,
+    'mergePulse',
+    TACTIC_TUNING.mergePulsePower,
+  );
+  const mergeLineDamage = getCatalystAmount(
+    state,
+    'mergeLine',
+    TACTIC_TUNING.mergeLineDamage,
+  );
+  if (hasCatalyst(state, 'mergeDeflect')) {
+    die.buffs.deflectCharges += mergeDeflectAmount;
+  }
+  if (hasCatalyst(state, 'mergePulse')) {
+    addNextTurnPower(die, mergePulseAmount, state.actionsTaken + 1);
+  }
+  applyMergeBlast(state, die, events);
+  if (hasCatalyst(state, 'mergeLine')) {
+    applyEnemyAreaDamage(
+      state,
+      getAxisCellsUntilWall(state.grid, state.terrain, die.pos, axis),
+      mergeLineDamage,
+      { kind: 'catalyst', id: 'mergeLine' },
+      events,
+      events,
+      {
+        actor,
+        damageCause: 'mergeLine',
+        damageOrigin: { ...die.pos },
+        damageAxis: axis,
+      },
+    );
+  }
+  if (hasCatalyst(state, 'mergeDeflect')) {
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'mergeDeflect' },
+      [
+        {
+          kind: 'deflect',
+          targets: [dieTriggerTarget(die, mergeDeflectAmount)],
+        },
+      ],
+      actor,
+    );
+  }
+  if (hasCatalyst(state, 'mergePulse')) {
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'mergePulse' },
+      [
+        {
+          kind: 'nextTurnPower',
+          targets: [dieTriggerTarget(die, mergePulseAmount)],
+        },
+      ],
+      actor,
+    );
+  }
+  if (hasCatalyst(state, 'concussiveMerge')) {
+    const stunTurns = getCatalystAmount(
+      state,
+      'concussiveMerge',
+      TACTIC_TUNING.concussiveMergeStunTurns,
+    );
+    const neighbors = getNeighbors(state.grid, die.pos);
+    const victims = state.enemies.filter((enemy) =>
+      neighbors.some((cell) => isSamePos(cell, enemy.pos)),
+    );
+    const stunTargets: TacticTriggerTarget[] = [];
+    for (const victim of victims) {
+      if (!state.enemies.some((candidate) => candidate.id === victim.id)) {
+        continue;
+      }
+      stunTargets.push(enemyTriggerTarget(victim, stunTurns));
+      applyEnemyStun(state, victim, events, stunTurns, { source: 'player' });
+    }
+    if (stunTargets.length > 0) {
+      pushTacticTrigger(
+        events,
+        { kind: 'catalyst', id: 'concussiveMerge' },
+        [{ kind: 'stun', targets: stunTargets }],
+        actor,
+      );
+    }
+  }
+  if (
+    endless &&
+    hasCatalyst(state, 'tempering') &&
+    state.catalystCounters.merges > 0 &&
+    state.catalystCounters.merges % TACTIC_TUNING.temperingInterval === 0
+  ) {
+    const recipient = pickRandomLiveDie(state, 0x74656d70);
+    if (recipient) {
+      const amount = getCatalystAmount(state, 'tempering', TACTIC_TUNING.temperingArmor);
+      recipient.buffs.armor += amount;
+      pushTacticTrigger(
+        events,
+        { kind: 'catalyst', id: 'tempering' },
+        [{ kind: 'armor', targets: [dieTriggerTarget(recipient, amount)] }],
+        actor,
+      );
+    }
+  }
+}
+
+function applyLeapfrogTriggerSet(
+  state: GameState,
+  context: LeapfrogTriggerContext,
+  events: GameEvent[],
+): void {
+  if (!isEndless(state)) {
+    return;
+  }
+  const { die, from, to, axis, hoppedDice, hoppedCore, actor } = context;
+  state.catalystCounters.leapfrogs += 1;
+  if (
+    hasCatalyst(state, 'leapfrogRhythm') &&
+    state.catalystCounters.leapfrogs > 0 &&
+    state.catalystCounters.leapfrogs % TACTIC_TUNING.leapfrogRhythmInterval === 0
+  ) {
+    const recipient = pickRandomLiveDie(state, 0x6c667268);
+    if (recipient) {
+      const amount = getCatalystAmount(
+        state,
+        'leapfrogRhythm',
+        TACTIC_TUNING.leapfrogRhythmStrideCharges,
+      );
+      recipient.buffs.strideCharges += amount;
+      pushTacticTrigger(
+        events,
+        { kind: 'catalyst', id: 'leapfrogRhythm' },
+        [{ kind: 'stride', targets: [dieTriggerTarget(recipient, amount)] }],
+        actor,
+      );
+    }
+  }
+  if (hasCatalyst(state, 'airMail') && !state.catalystWaveFlags.airMailUsed) {
+    state.catalystWaveFlags.airMailUsed = true;
+    const dropped = dropCarePackageAt(state, from, events);
+    if (dropped) {
+      pushTacticTrigger(
+        events,
+        { kind: 'catalyst', id: 'airMail' },
+        [
+          {
+            kind: 'carePackage',
+            targets: [positionTriggerTarget('tile', dropped.pos, undefined, 'Care package')],
+          },
+        ],
+        actor,
+      );
+    }
+  }
+  if (hoppedCore && hasCatalyst(state, 'coreBoost') && !state.catalystWaveFlags.coreBoostUsed) {
+    const maxLevel = getMaxDieLevel(state);
+    if (die.level < maxLevel) {
+      const hpBefore = die.hp;
+      const newLevel = Math.min(die.level + TACTIC_TUNING.coreBoostLevels, maxLevel);
+      die.level = newLevel;
+      die.hp = newLevel;
+      die.buffs.rampageStreak = 0;
+      state.catalystWaveFlags.coreBoostUsed = true;
+      pushTacticTrigger(
+        events,
+        { kind: 'catalyst', id: 'coreBoost' },
+        [{ kind: 'promote', targets: [dieTriggerTarget(die, newLevel)] }],
+        actor,
+      );
+      const batch = createHealingBatch();
+      recordPromotionHeal(batch, die, hpBefore);
+      applyHealingCatalysts(state, batch, events);
+    }
+  }
+  if (hasCatalyst(state, 'leapfrogGambit')) {
+    const minLevel = TACTIC_TUNING.leapfrogGambitMinLevel;
+    const maxLevel = TACTIC_TUNING.leapfrogGambitMaxLevel;
+    const rng = createLocalRng(
+      state.seed,
+      state.waveIndex,
+      state.actionsTaken,
+      state.nextId,
+      0x6c67626c,
+      die.id,
+    );
+    const newLevel = minLevel + Math.floor(rng() * (maxLevel - minLevel + 1));
+    die.level = newLevel;
+    die.hp = newLevel;
+    die.buffs.rampageStreak = 0;
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'leapfrogGambit' },
+      [{ kind: 'promote', targets: [dieTriggerTarget(die, newLevel)] }],
+      actor,
+    );
+  }
+  if (hasCatalyst(state, 'leapfrogMomentum')) {
+    const amount = getCatalystAmount(
+      state,
+      'leapfrogMomentum',
+      TACTIC_TUNING.leapfrogMomentumPower,
+    );
+    die.buffs.powerNext += amount;
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'leapfrogMomentum' },
+      [
+        {
+          kind: 'power',
+          targets: [dieTriggerTarget(die, amount)],
+        },
+      ],
+      actor,
+    );
+  }
+  if (hoppedDice.length > 0 && hasCatalyst(state, 'leapfrogShockwave')) {
+    const amount = getCatalystAmount(
+      state,
+      'leapfrogShockwave',
+      TACTIC_TUNING.leapfrogShockwavePower,
+    );
+    const targets: TacticTriggerTarget[] = [];
+    for (const hopped of hoppedDice) {
+      hopped.buffs.powerNext += amount;
+      targets.push(dieTriggerTarget(hopped, amount));
+    }
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'leapfrogShockwave' },
+      [{ kind: 'power', targets }],
+      actor,
+    );
+  }
+  if (hasCatalyst(state, 'leapfrogVitality')) {
+    const amount = getCatalystAmount(
+      state,
+      'leapfrogVitality',
+      TACTIC_TUNING.leapfrogVitalityHeal,
+    );
+    const batch = createHealingBatch();
+    const targets: TacticTriggerTarget[] = [];
+    const healedJumper = healDie(die, amount, events, batch);
+    if (healedJumper > 0) {
+      targets.push(dieTriggerTarget(die, healedJumper));
+    }
+    for (const hopped of hoppedDice) {
+      const healed = healDie(hopped, amount, events, batch);
+      if (healed > 0) {
+        targets.push(dieTriggerTarget(hopped, healed));
+      }
+    }
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'leapfrogVitality' },
+      [{ kind: 'heal', targets }],
+      actor,
+    );
+    applyHealingCatalysts(state, batch, events);
+  }
+  if (hasCatalyst(state, 'leapfrogStep')) {
+    const amount = getCatalystAmount(
+      state,
+      'leapfrogStep',
+      TACTIC_TUNING.leapfrogStrideCharges,
+    );
+    die.buffs.strideCharges += amount;
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'leapfrogStep' },
+      [
+        {
+          kind: 'stride',
+          targets: [dieTriggerTarget(die, amount)],
+        },
+      ],
+      actor,
+    );
+  }
+  if (hoppedDice.length > 0 && hasCatalyst(state, 'leapfrogRelay')) {
+    const amount = getCatalystAmount(
+      state,
+      'leapfrogRelay',
+      TACTIC_TUNING.leapfrogStrideCharges,
+    );
+    const targets: TacticTriggerTarget[] = [];
+    for (const hopped of hoppedDice) {
+      hopped.buffs.strideCharges += amount;
+      targets.push(dieTriggerTarget(hopped, amount));
+    }
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'leapfrogRelay' },
+      [{ kind: 'stride', targets }],
+      actor,
+    );
+  }
+  if (hasCatalyst(state, 'leapfrogLine')) {
+    applyEnemyAreaDamage(
+      state,
+      getAxisCellsUntilWall(state.grid, state.terrain, to, axis),
+      getCatalystAmount(state, 'leapfrogLine', TACTIC_TUNING.leapfrogLineDamage),
+      { kind: 'catalyst', id: 'leapfrogLine' },
+      events,
+      events,
+      {
+        actor,
+        damageCause: 'leapfrogQuake',
+        damageOrigin: { ...to },
+        damageAxis: axis,
+      },
+    );
+  }
+}
+
 function applyPostAttackCatalystRewards(
   state: GameState,
   die: PlayerDie,
@@ -1356,6 +1780,7 @@ function applyPostAttackCatalystRewards(
     hasCatalyst(state, 'combatExperience') &&
     die.level === TACTIC_TUNING.combatExperienceTargetLevel
   ) {
+    const hpBefore = die.hp;
     die.level += 1;
     die.hp = die.level;
     die.buffs.rampageStreak = 0;
@@ -1365,6 +1790,9 @@ function applyPostAttackCatalystRewards(
       [{ kind: 'promote', targets: [dieTriggerTarget(die, die.level)] }],
       actor,
     );
+    const batch = createHealingBatch();
+    recordPromotionHeal(batch, die, hpBefore);
+    applyHealingCatalysts(state, batch, triggerEvents);
   }
 }
 
@@ -1452,12 +1880,16 @@ function applyIncomingDamageToDie(
   triggerEvents: GameEvent[] = [],
 ): number {
   const hpBefore = die.hp;
+  const armorBefore = getTotalArmor(die);
   const {
     damage,
     absorbedBy,
+    armorAbsorbed,
     abilityResistReduced,
     tempCatalystReduced,
+    catalystResistReduced,
   } = absorbIncomingDamage(state, die, raw);
+  const armorAfter = getTotalArmor(die);
   die.hp = Math.max(0, hpBefore - damage);
   const actor = { kind: 'die' as const, id: die.id, pos: { ...die.pos } };
   if (abilityResistReduced > 0) {
@@ -1510,39 +1942,53 @@ function applyIncomingDamageToDie(
         actor,
       );
     }
+    if (catalystResistReduced > 0) {
+      pushTacticTrigger(
+        triggerEvents,
+        { kind: 'catalyst', id: 'battleFocus' },
+        [{ kind: 'resist', targets: [dieTriggerTarget(die, catalystResistReduced)] }],
+        actor,
+        { quiet: true },
+      );
+    }
+    if (
+      hasCatalyst(state, 'shatterplate') &&
+      armorAbsorbed > 0 &&
+      armorBefore > 0 &&
+      armorAfter === 0 &&
+      die.hp > 0
+    ) {
+      die.buffs.powerNext += TACTIC_TUNING.shatterplatePower;
+      pushTacticTrigger(
+        triggerEvents,
+        { kind: 'catalyst', id: 'shatterplate' },
+        [
+          {
+            kind: 'power',
+            targets: [dieTriggerTarget(die, TACTIC_TUNING.shatterplatePower)],
+          },
+        ],
+        actor,
+      );
+    }
+    if (hasCatalyst(state, 'thornplate') && armorAbsorbed > 0) {
+      applyEnemyAreaDamage(
+        state,
+        getAdjacent8Cells(state.grid, die.pos),
+        TACTIC_TUNING.thornplateDamage,
+        { kind: 'catalyst', id: 'thornplate' },
+        triggerEvents,
+        triggerEvents,
+        {
+          actor,
+          damageCause: 'thornplate',
+          damageOrigin: { ...die.pos },
+          teleportSurvivors: false,
+        },
+      );
+    }
   }
   return damage;
-}
-
-function healDie(
-  _state: GameState,
-  die: PlayerDie,
-  amount: number,
-  events: GameEvent[],
-): number {
-  if (amount <= 0 || die.hp <= 0 || die.hp >= die.level) {
-    return 0;
-  }
-  const before = die.hp;
-  die.hp = Math.min(die.level, die.hp + amount);
-  const healed = die.hp - before;
-  if (healed > 0) {
-    events.push({ type: 'dieHealed', dieId: die.id, pos: { ...die.pos }, amount: healed, hp: die.hp });
-  }
-  return healed;
-}
-
-function healCore(state: GameState, amount: number, events: GameEvent[]): number {
-  if (amount <= 0 || state.core.hp >= state.core.maxHp) {
-    return 0;
-  }
-  const before = state.core.hp;
-  state.core.hp = Math.min(state.core.maxHp, state.core.hp + amount);
-  const healed = state.core.hp - before;
-  if (healed > 0) {
-    events.push({ type: 'coreHealed', amount: healed, hp: state.core.hp });
-  }
-  return healed;
 }
 
 function applyFireOnEnter(state: GameState, die: PlayerDie, events: GameEvent[]): void {
@@ -1946,7 +2392,7 @@ function createStateForWave(
     rack,
     catalysts: [],
     tempCatalysts: [],
-    catalystCounters: { leapfrogs: 0, merges: 0 },
+    catalystCounters: { leapfrogs: 0, merges: 0, heals: 0 },
     catalystWaveFlags: { airMailUsed: false, coreBoostUsed: false },
     pickHistory: [],
     pendingTacticOffers: null,
@@ -2107,6 +2553,46 @@ function applyPlayerAttack(
       pushAttackCatalyst('cornerMight', [
         { kind: 'damage', targets: makeTargets(die.buffs.cornerMightPower) },
       ]);
+    }
+    if (hasCatalyst(state, 'platedEdge')) {
+      const amount = Math.floor(
+        getTotalArmor(die) / TACTIC_TUNING.platedEdgeArmorPerPower,
+      );
+      if (amount > 0) {
+        pushAttackCatalyst('platedEdge', [
+          { kind: 'damage', targets: makeTargets(amount) },
+        ]);
+      }
+    }
+    if (hasCatalyst(state, 'juggernaut')) {
+      const amount = Math.ceil(
+        (die.buffs.blockNext + die.buffs.shoulderGuardBlock) /
+          TACTIC_TUNING.juggernautBlockPerPower,
+      );
+      if (amount > 0) {
+        pushAttackCatalyst('juggernaut', [
+          { kind: 'damage', targets: makeTargets(amount) },
+        ]);
+      }
+    }
+    if (hasCatalyst(state, 'brutality')) {
+      const stunnedTargets = targetInfos.filter((target) => {
+        const enemy = state.enemies.find((candidate) => candidate.id === target.id);
+        return enemy !== undefined && isEnemyStunned(enemy);
+      });
+      if (stunnedTargets.length > 0) {
+        pushAttackCatalyst('brutality', [
+          {
+            kind: 'damage',
+            targets: stunnedTargets.map((target) => ({
+              kind: 'enemy',
+              id: target.id,
+              pos: { ...target.pos },
+              amount: TACTIC_TUNING.brutalityPower,
+            })),
+          },
+        ]);
+      }
     }
     if (
       hasCatalyst(state, 'giantSlayer') &&
@@ -2296,14 +2782,18 @@ function applyPlayerAttack(
         ]);
       }
       if (leechAmount > 0 && anyDamage) {
-        healDie(state, die, leechAmount, events);
+        const batch = createHealingBatch();
+        healDie(die, leechAmount, events, batch);
+        applyHealingCatalysts(state, batch, triggerEvents);
       }
       if (tempCatalystLeech > 0 && anyDamage) {
-        const healed = healDie(state, die, tempCatalystLeech, events);
+        const batch = createHealingBatch();
+        const healed = healDie(die, tempCatalystLeech, events, batch);
         if (healed > 0) {
           pushTempCatalyst('sanguineRite', [
             { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
           ]);
+          applyHealingCatalysts(state, batch, triggerEvents);
         }
       }
       if (hasCatalyst(state, 'opportunist') && anyOutside) {
@@ -2455,14 +2945,18 @@ function applyPlayerAttack(
       ]);
     }
     if (leechAmount > 0 && anyDamage) {
-      healDie(state, die, leechAmount, events);
+      const batch = createHealingBatch();
+      healDie(die, leechAmount, events, batch);
+      applyHealingCatalysts(state, batch, triggerEvents);
     }
     if (tempCatalystLeech > 0 && anyDamage) {
-      const healed = healDie(state, die, tempCatalystLeech, events);
+      const batch = createHealingBatch();
+      const healed = healDie(die, tempCatalystLeech, events, batch);
       if (healed > 0) {
         pushTempCatalyst('sanguineRite', [
           { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
         ]);
+        applyHealingCatalysts(state, batch, triggerEvents);
       }
     }
     if (hasCatalyst(state, 'opportunist') && anyOutside) {
@@ -3417,7 +3911,8 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
 
   if (hasCatalyst(state, 'corePlating')) {
     state.core.maxHp += TACTIC_TUNING.corePlatingMaxHp;
-    const healed = healCore(state, TACTIC_TUNING.corePlatingHeal, events);
+    const batch = createHealingBatch();
+    const healed = healCore(state, TACTIC_TUNING.corePlatingHeal, events, batch);
     const effects: TacticTriggerEffect[] = [
       {
         kind: 'coreMaxHp',
@@ -3433,11 +3928,13 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
       effects,
       { kind: 'core', pos: { ...state.core.pos } },
     );
+    applyHealingCatalysts(state, batch, events);
   }
   if (hasCatalyst(state, 'waveMending')) {
+    const batch = createHealingBatch();
     const targets: TacticTriggerTarget[] = [];
     for (const die of state.dice) {
-      const healed = healDie(state, die, TACTIC_TUNING.waveMendingHeal, events);
+      const healed = healDie(die, TACTIC_TUNING.waveMendingHeal, events, batch);
       if (healed > 0) {
         targets.push(dieTriggerTarget(die, healed));
       }
@@ -3448,6 +3945,7 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
       [{ kind: 'heal', targets }],
       { kind: 'core', pos: { ...state.core.pos } },
     );
+    applyHealingCatalysts(state, batch, events);
   }
   state.phase = 'reward';
   state.pendingTacticOffers = getTacticOffers(state);
@@ -3587,7 +4085,9 @@ function advanceRewardStages(
   upgraded.extraActions = 0;
   if (tacticId !== null) {
     upgradeEvents.push({ type: 'tacticChosen', tacticId });
-    applyTactic(upgraded, tacticId, upgradeEvents);
+    applyTactic(upgraded, tacticId, upgradeEvents, (batch) =>
+      applyHealingCatalysts(upgraded, batch, upgradeEvents),
+    );
   }
   upgraded.pendingTacticOffers = null;
   upgraded.phase = 'transition';
@@ -4000,25 +4500,6 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
   if (!isSamePos(target.pos, getGridCenter(next.grid))) {
     clearCenterpieceBonus(target);
   }
-  const mergeDeflectAmount = getCatalystAmount(
-    next,
-    'mergeDeflect',
-    TACTIC_TUNING.mergeDeflectCharges,
-  );
-  const mergePulseAmount = getCatalystAmount(
-    next,
-    'mergePulse',
-    TACTIC_TUNING.mergePulsePower,
-  );
-  const mergeLineDamage = getCatalystAmount(
-    next,
-    'mergeLine',
-    TACTIC_TUNING.mergeLineDamage,
-  );
-  if (hasCatalyst(next, 'mergeDeflect')) {
-    target.buffs.deflectCharges += mergeDeflectAmount;
-  }
-
   const events: GameEvent[] = [
     {
       type: 'diceMerged',
@@ -4032,101 +4513,25 @@ function handleSwipeMerge(state: GameState, from: Pos, to: Pos): ReducerResult {
   ];
   finishPlayerAction(next, events);
   resetRampageStreaks(next);
-  if (hasCatalyst(next, 'mergePulse')) {
-    addNextTurnPower(target, mergePulseAmount, next.actionsTaken + 1);
-  }
-  applyMergeBlast(next, target, events);
   const mergeActor = { kind: 'die' as const, id: target.id, pos: { ...target.pos } };
-  if (hasCatalyst(next, 'mergeLine')) {
-    const axis = from.r === to.r ? 'row' : 'column';
-    applyEnemyAreaDamage(
-      next,
-      getAxisCellsUntilWall(next.grid, next.terrain, target.pos, axis),
-      mergeLineDamage,
-      { kind: 'catalyst', id: 'mergeLine' },
-      events,
-      events,
-      {
-        actor: mergeActor,
-        damageCause: 'mergeLine',
-        damageOrigin: { ...target.pos },
-        damageAxis: axis,
-      },
-    );
-  }
-  if (hasCatalyst(next, 'mergeDeflect')) {
-    pushTacticTrigger(
-      events,
-      { kind: 'catalyst', id: 'mergeDeflect' },
-      [
-        {
-          kind: 'deflect',
-          targets: [dieTriggerTarget(target, mergeDeflectAmount)],
-        },
-      ],
-      mergeActor,
-    );
-  }
-  if (hasCatalyst(next, 'mergePulse')) {
-    pushTacticTrigger(
-      events,
-      { kind: 'catalyst', id: 'mergePulse' },
-      [
-        {
-          kind: 'nextTurnPower',
-          targets: [dieTriggerTarget(target, mergePulseAmount)],
-        },
-      ],
-      mergeActor,
-    );
-  }
+  const mergeContext: MergeTriggerContext = {
+    die: target,
+    from,
+    to,
+    axis: from.r === to.r ? 'row' : 'column',
+    actor: mergeActor,
+  };
+  applyMergeTriggerSet(next, mergeContext, events);
   if (isEndless(next)) {
-    next.catalystCounters.merges += 1;
-  }
-  if (hasCatalyst(next, 'concussiveMerge')) {
-    const stunTurns = getCatalystAmount(
+    applyLeapfrogTriggerSet(
       next,
-      'concussiveMerge',
-      TACTIC_TUNING.concussiveMergeStunTurns,
+      {
+        ...mergeContext,
+        hoppedDice: [],
+        hoppedCore: false,
+      },
+      events,
     );
-    const neighbors = getNeighbors(next.grid, target.pos);
-    const victims = next.enemies.filter((enemy) =>
-      neighbors.some((cell) => isSamePos(cell, enemy.pos)),
-    );
-    const stunTargets: TacticTriggerTarget[] = [];
-    for (const victim of victims) {
-      if (!next.enemies.some((candidate) => candidate.id === victim.id)) {
-        continue;
-      }
-      stunTargets.push(enemyTriggerTarget(victim, stunTurns));
-      applyEnemyStun(next, victim, events, stunTurns, { source: 'player' });
-    }
-    if (stunTargets.length > 0) {
-      pushTacticTrigger(
-        events,
-        { kind: 'catalyst', id: 'concussiveMerge' },
-        [{ kind: 'stun', targets: stunTargets }],
-        mergeActor,
-      );
-    }
-  }
-  if (
-    isEndless(next) &&
-    hasCatalyst(next, 'tempering') &&
-    next.catalystCounters.merges > 0 &&
-    next.catalystCounters.merges % TACTIC_TUNING.temperingInterval === 0
-  ) {
-    const recipient = pickRandomLiveDie(next, 0x74656d70);
-    if (recipient) {
-      const amount = getCatalystAmount(next, 'tempering', TACTIC_TUNING.temperingArmor);
-      recipient.buffs.armor += amount;
-      pushTacticTrigger(
-        events,
-        { kind: 'catalyst', id: 'tempering' },
-        [{ kind: 'armor', targets: [dieTriggerTarget(recipient, amount)] }],
-        mergeActor,
-      );
-    }
   }
   return { state: next, events, changed: true };
 }
@@ -4322,6 +4727,20 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
   if (isEndless(next)) {
     if (straight && distance >= 2 && !defaultLeapfrog && hadStrideCharge) {
       die.buffs.strideCharges = Math.max(0, die.buffs.strideCharges - 1);
+      if (hasCatalyst(next, 'slipstream')) {
+        die.buffs.powerNext += TACTIC_TUNING.slipstreamPower;
+        pushTacticTrigger(
+          events,
+          { kind: 'catalyst', id: 'slipstream' },
+          [
+            {
+              kind: 'power',
+              targets: [dieTriggerTarget(die, TACTIC_TUNING.slipstreamPower)],
+            },
+          ],
+          moveActor,
+        );
+      }
     }
     if (isDiagonalMove && startedInCorner && hasCatalyst(next, 'cornerCut')) {
         pushTacticTrigger(
@@ -4380,184 +4799,28 @@ function handleMoveDie(state: GameState, from: Pos, to: Pos): ReducerResult {
       }
     }
     if (isLeapfrog) {
-      if (isEndless(next)) {
-        next.catalystCounters.leapfrogs += 1;
-        if (
-          hasCatalyst(next, 'leapfrogRhythm') &&
-          next.catalystCounters.leapfrogs > 0 &&
-          next.catalystCounters.leapfrogs % TACTIC_TUNING.leapfrogRhythmInterval === 0
-        ) {
-          const recipient = pickRandomLiveDie(next, 0x6c667268);
-          if (recipient) {
-            const amount = getCatalystAmount(
-              next,
-              'leapfrogRhythm',
-              TACTIC_TUNING.leapfrogRhythmStrideCharges,
-            );
-            recipient.buffs.strideCharges += amount;
-            pushTacticTrigger(
-              events,
-              { kind: 'catalyst', id: 'leapfrogRhythm' },
-              [{ kind: 'stride', targets: [dieTriggerTarget(recipient, amount)] }],
-              moveActor,
-            );
-          }
-        }
-      }
-      if (hasCatalyst(next, 'airMail') && !next.catalystWaveFlags.airMailUsed) {
-        next.catalystWaveFlags.airMailUsed = true;
-        const dropped = dropCarePackageAt(next, fromPos, events);
-        if (dropped) {
-          pushTacticTrigger(
-            events,
-            { kind: 'catalyst', id: 'airMail' },
-            [
-              {
-                kind: 'carePackage',
-                targets: [
-                  positionTriggerTarget('tile', dropped.pos, undefined, 'Care package'),
-                ],
-              },
-            ],
-            moveActor,
-          );
-        }
-      }
-      if (
-        hoppedCore &&
-        hasCatalyst(next, 'coreBoost') &&
-        !next.catalystWaveFlags.coreBoostUsed
-      ) {
-        const maxLevel = getMaxDieLevel(next);
-        if (die.level < maxLevel) {
-          const newLevel = Math.min(die.level + TACTIC_TUNING.coreBoostLevels, maxLevel);
-          die.level = newLevel;
-          die.hp = newLevel;
-          die.buffs.rampageStreak = 0;
-          next.catalystWaveFlags.coreBoostUsed = true;
-          pushTacticTrigger(
-            events,
-            { kind: 'catalyst', id: 'coreBoost' },
-            [{ kind: 'promote', targets: [dieTriggerTarget(die, newLevel)] }],
-            moveActor,
-          );
-        }
-      }
-      if (hasCatalyst(next, 'leapfrogMomentum')) {
-        const amount = getCatalystAmount(
-          next,
-          'leapfrogMomentum',
-          TACTIC_TUNING.leapfrogMomentumPower,
-        );
-        die.buffs.powerNext += amount;
-        pushTacticTrigger(
-          events,
-          { kind: 'catalyst', id: 'leapfrogMomentum' },
-          [
-            {
-              kind: 'power',
-              targets: [dieTriggerTarget(die, amount)],
-            },
-          ],
-          moveActor,
-        );
-      }
-      if (hoppedDice.length > 0 && hasCatalyst(next, 'leapfrogShockwave')) {
-        const amount = getCatalystAmount(
-          next,
-          'leapfrogShockwave',
-          TACTIC_TUNING.leapfrogShockwavePower,
-        );
-        const targets: TacticTriggerTarget[] = [];
-        for (const hopped of hoppedDice) {
-          hopped.buffs.powerNext += amount;
-          targets.push(dieTriggerTarget(hopped, amount));
-        }
-        pushTacticTrigger(
-          events,
-          { kind: 'catalyst', id: 'leapfrogShockwave' },
-          [{ kind: 'power', targets }],
-          moveActor,
-        );
-      }
-      if (hasCatalyst(next, 'leapfrogVitality')) {
-        const amount = getCatalystAmount(
-          next,
-          'leapfrogVitality',
-          TACTIC_TUNING.leapfrogVitalityHeal,
-        );
-        const targets: TacticTriggerTarget[] = [];
-        const healedJumper = healDie(next, die, amount, events);
-        if (healedJumper > 0) {
-          targets.push(dieTriggerTarget(die, healedJumper));
-        }
-        for (const hopped of hoppedDice) {
-          const healed = healDie(next, hopped, amount, events);
-          if (healed > 0) {
-            targets.push(dieTriggerTarget(hopped, healed));
-          }
-        }
-        pushTacticTrigger(
-          events,
-          { kind: 'catalyst', id: 'leapfrogVitality' },
-          [{ kind: 'heal', targets }],
-          moveActor,
-        );
-      }
-      if (hasCatalyst(next, 'leapfrogStep')) {
-        const amount = getCatalystAmount(
-          next,
-          'leapfrogStep',
-          TACTIC_TUNING.leapfrogStrideCharges,
-        );
-        die.buffs.strideCharges += amount;
-        pushTacticTrigger(
-          events,
-          { kind: 'catalyst', id: 'leapfrogStep' },
-          [
-            {
-              kind: 'stride',
-              targets: [dieTriggerTarget(die, amount)],
-            },
-          ],
-          moveActor,
-        );
-      }
-      if (hoppedDice.length > 0 && hasCatalyst(next, 'leapfrogRelay')) {
-        const amount = getCatalystAmount(
-          next,
-          'leapfrogRelay',
-          TACTIC_TUNING.leapfrogStrideCharges,
-        );
-        const targets: TacticTriggerTarget[] = [];
-        for (const hopped of hoppedDice) {
-          hopped.buffs.strideCharges += amount;
-          targets.push(dieTriggerTarget(hopped, amount));
-        }
-        pushTacticTrigger(
-          events,
-          { kind: 'catalyst', id: 'leapfrogRelay' },
-          [{ kind: 'stride', targets }],
-          moveActor,
-        );
-      }
-      if (hasCatalyst(next, 'leapfrogLine')) {
-        const axis = dc === 0 ? 'column' : 'row';
-        applyEnemyAreaDamage(
-          next,
-          getAxisCellsUntilWall(next.grid, next.terrain, to, axis),
-          getCatalystAmount(next, 'leapfrogLine', TACTIC_TUNING.leapfrogLineDamage),
-          { kind: 'catalyst', id: 'leapfrogLine' },
-          events,
-          events,
-          {
-            actor: moveActor,
-            damageCause: 'leapfrogQuake',
-            damageOrigin: { ...to },
-            damageAxis: axis,
-          },
-        );
-      }
+      const axis = dc === 0 ? 'column' : 'row';
+      const leapfrogContext: LeapfrogTriggerContext = {
+        die,
+        from: fromPos,
+        to,
+        axis,
+        hoppedDice,
+        hoppedCore,
+        actor: moveActor,
+      };
+      applyLeapfrogTriggerSet(next, leapfrogContext, events);
+      applyMergeTriggerSet(
+        next,
+        {
+          die,
+          from: fromPos,
+          to,
+          axis,
+          actor: moveActor,
+        },
+        events,
+      );
     }
     if (isStrideMove && hasCatalyst(next, 'strideBy')) {
       applyEnemyAreaDamage(
@@ -4892,7 +5155,9 @@ function handleDebugApplyTactic(state: GameState, tacticId: TacticId): ReducerRe
   }
   const next = structuredClone(state);
   const events: GameEvent[] = [];
-  applyTactic(next, tacticId, events);
+  applyTactic(next, tacticId, events, (batch) =>
+    applyHealingCatalysts(next, batch, events),
+  );
   return { state: next, events, changed: true };
 }
 
@@ -4902,7 +5167,11 @@ function handleChooseCarePackageCommand(state: GameState, commandId: CommandId):
   }
   const next = structuredClone(state);
   const events: GameEvent[] = [];
-  if (!chooseCarePackageCommand(next, commandId, events)) {
+  if (
+    !chooseCarePackageCommand(next, commandId, events, (batch) =>
+      applyHealingCatalysts(next, batch, events),
+    )
+  ) {
     return unchanged(state);
   }
   return { state: next, events, changed: true };

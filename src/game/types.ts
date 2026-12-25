@@ -223,6 +223,7 @@ export interface GameState {
   catalystCounters: {
     leapfrogs: number;
     merges: number;
+    heals: number;
   };
   /** Once-per-wave catalyst bookkeeping, reset whenever a wave spawns. */
   catalystWaveFlags: {
@@ -375,7 +376,9 @@ export type EnemyDamageCause =
   | 'linkedPips'
   | 'toppling'
   | 'coreCannon'
-  | 'concussiveShock';
+  | 'concussiveShock'
+  | 'cauterizingPulse'
+  | 'thornplate';
 
 export type EnemyDamageHit = MergeBlastHit;
 

@@ -7,6 +7,7 @@ import {
   TACTIC_DEFS,
   TACTIC_TUNING,
   type CommandId,
+  type HealingBatchHandler,
   type TacticDef,
 } from './tactics';
 import type { GameEvent, GameState, PlayerDie } from './types';
@@ -100,6 +101,7 @@ export function chooseCarePackageCommand(
   state: GameState,
   commandId: CommandId,
   events: GameEvent[],
+  onHeal?: HealingBatchHandler,
 ): boolean {
   const pending = state.pendingCarePackage;
   if (!pending || !pending.offers.includes(commandId)) {
@@ -113,6 +115,6 @@ export function chooseCarePackageCommand(
     dieId: pending.dieId,
     commandId,
   });
-  applyTactic(state, commandId, events);
+  applyTactic(state, commandId, events, onHeal);
   return true;
 }

@@ -296,13 +296,16 @@ describe('setup and rolls', () => {
 });
 
 describe('Endless field dice limit', () => {
-  it('starts at three and rejects a fourth rack placement until room opens', () => {
+  it('starts at six and rejects a seventh rack placement until room opens', () => {
     expect(createInitialState(2).maxFieldDice).toBe(BALANCE.startingFieldDiceLimit);
     const state = makeState({
       dice: [
         makeDie(1, { c: 2, r: 4 }, 2, 2),
         makeDie(2, { c: 2, r: 3 }, 2, 2),
         makeDie(3, { c: 0, r: 4 }, 1, 1),
+        makeDie(4, { c: 0, r: 5 }, 1, 1),
+        makeDie(5, { c: 1, r: 3 }, 1, 1),
+        makeDie(6, { c: 1, r: 4 }, 1, 1),
       ],
       rack: [
         { die: 1, fillTurns: 0 },
@@ -312,7 +315,7 @@ describe('Endless field dice limit', () => {
     });
     expect(getRackAvailability(state)).toEqual({ ok: false, reason: 'fieldFull' });
     expect(
-      dispatchPlayerAction(state, { type: 'placeRackDie', slot: 0, pos: { c: 1, r: 4 } }).changed,
+      dispatchPlayerAction(state, { type: 'placeRackDie', slot: 0, pos: { c: 3, r: 4 } }).changed,
     ).toBe(false);
 
     const merged = dispatchPlayerAction(state, {
@@ -321,15 +324,15 @@ describe('Endless field dice limit', () => {
       to: { c: 2, r: 3 },
     });
     expect(merged.changed).toBe(true);
-    expect(merged.state.dice).toHaveLength(2);
+    expect(merged.state.dice).toHaveLength(5);
     expect(getRackAvailability(merged.state).ok).toBe(true);
     const placed = dispatchPlayerAction(merged.state, {
       type: 'placeRackDie',
       slot: 0,
-      pos: { c: 1, r: 4 },
+      pos: { c: 3, r: 4 },
     });
     expect(placed.changed).toBe(true);
-    expect(placed.state.dice).toHaveLength(3);
+    expect(placed.state.dice).toHaveLength(6);
   });
 
   it('raises the cap with repeatable Field Expansion and allows a fourth die', () => {
@@ -1843,10 +1846,10 @@ describe('waves, expansion, and endless progression', () => {
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
-  it('keeps the small arena through Wave 8 then expands to 7x8 after the tactic pick', () => {
+  it('keeps the small arena through Wave 12 then expands to 7x8 after the tactic pick', () => {
     const state = makeState(
       {
-        waveIndex: 7,
+        waveIndex: 11,
         dice: [makeDie(1, { c: 0, r: 3 }, 3, 3)],
         enemies: [],
       },
@@ -1858,8 +1861,8 @@ describe('waves, expansion, and endless progression', () => {
     const resolved = chooseFirstTactic(reward.state);
     expect(resolved.state.phase).toBe('playing');
     expect(resolved.state.grid).toEqual(GRID_PRESETS.large);
-    expect(resolved.state.waveIndex).toBe(8);
-    expect(resolved.state.enemies).toHaveLength(getWaveForRun(state.seed, 8).spawns.length);
+    expect(resolved.state.waveIndex).toBe(12);
+    expect(resolved.state.enemies).toHaveLength(getWaveForRun(state.seed, 12).spawns.length);
     expect(resolved.events.some((event) => event.type === 'arenaExpanded')).toBe(true);
   });
 
@@ -1868,7 +1871,7 @@ describe('waves, expansion, and endless progression', () => {
       {
         phase: 'reward',
         pendingTacticOffers: ['aegis'],
-        waveIndex: 7,
+        waveIndex: 11,
         dice: [makeDie(1, { c: 0, r: 3 }, 3, 3)],
       },
       'small',
@@ -1905,8 +1908,8 @@ describe('waves, expansion, and endless progression', () => {
 
     const spawn = stages[2]!;
     expect(spawn.state.phase).toBe('playing');
-    expect(spawn.state.waveIndex).toBe(8);
-    expect(spawn.state.enemies).toHaveLength(getWaveForRun(state.seed, 8).spawns.length);
+    expect(spawn.state.waveIndex).toBe(12);
+    expect(spawn.state.enemies).toHaveLength(getWaveForRun(state.seed, 12).spawns.length);
     expect(spawn.events.some((event) => event.type === 'waveSpawned')).toBe(true);
     expect(spawn.events.some((event) => event.type === 'enemySpawned')).toBe(true);
 
@@ -1943,7 +1946,7 @@ describe('waves, expansion, and endless progression', () => {
       {
         phase: 'reward',
         pendingTacticOffers: ['airDrop'],
-        waveIndex: 7,
+        waveIndex: 11,
       },
       'small',
     );

@@ -1,11 +1,13 @@
 import { BALANCE } from '../game/balance';
 import { getRackAvailability } from '../game/supply';
 import type { GameState } from '../game/types';
+import type { BlockedPlacementReason } from './placementFeedback';
 
 export interface RackUiCallbacks {
   getState: () => GameState;
   isBusy: () => boolean;
   onSelect: (slot: number) => void;
+  onBlockedPlacement: (reason: BlockedPlacementReason) => void;
   onDragStart: (slot: number) => void;
   onDragMove: (slot: number, clientX: number, clientY: number) => void;
   onDrop: (slot: number, clientX: number, clientY: number) => void;
@@ -76,7 +78,10 @@ export class RackUi {
       }
       const slot = state.rack[index];
       const isEmpty = !slot || slot.die === null;
-      button.disabled = busy || !playing || isEmpty || fieldFull;
+      const unavailable = busy || !playing || isEmpty || fieldFull;
+      button.disabled = busy || !playing;
+      button.setAttribute('aria-disabled', String(unavailable));
+      button.tabIndex = unavailable ? -1 : 0;
       button.classList.toggle('is-ready', !isEmpty);
       button.classList.toggle('is-empty', isEmpty);
       button.classList.toggle('is-selected', this.selected === index && !isEmpty);
@@ -130,11 +135,15 @@ export class RackUi {
     if (this.callbacks.isBusy() || state.phase !== 'playing') {
       return;
     }
-    if (getRackAvailability(state).reason === 'fieldFull') {
-      return;
-    }
     const slot = state.rack[slotIndex];
     if (!slot || slot.die === null) {
+      event.preventDefault();
+      this.callbacks.onBlockedPlacement('rackFilling');
+      return;
+    }
+    if (getRackAvailability(state).reason === 'fieldFull') {
+      event.preventDefault();
+      this.callbacks.onBlockedPlacement('fieldFull');
       return;
     }
     event.preventDefault();

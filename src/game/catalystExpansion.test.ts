@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
-import { absorbIncomingDamage, getDieAttackDamage, getIncomingDamage } from './combat';
+import { absorbIncomingDamage, getDieAttackDamage, getIncomingDamage, previewPlayerAttack } from './combat';
 import { getCorePos, isDeployCell } from './grid';
 import {
   createInitialState,
@@ -96,6 +96,17 @@ const NEW_CATALYSTS = [
   'coreCannon',
   'freshRoll',
   'drillSergeant',
+  'leapfrogGambit',
+  'mendingEdge',
+  'cauterizingPulse',
+  'renewal',
+  'platedEdge',
+  'juggernaut',
+  'slipstream',
+  'brutality',
+  'battleFocus',
+  'shatterplate',
+  'thornplate',
 ] as const;
 
 describe('catalyst expansion catalog', () => {
@@ -311,7 +322,7 @@ describe('Air Mail and Leapfrog Rhythm', () => {
   it('grants a random live die a Stride charge every third leapfrog', () => {
     const state = makeState({
       catalysts: ['leapfrogRhythm'],
-      catalystCounters: { leapfrogs: 2, merges: 0 },
+      catalystCounters: { leapfrogs: 2, merges: 0, heals: 0 },
       dice: [makeDie(1, { c: 2, r: 4 }, 1, 1), makeDie(2, { c: 2, r: 3 }, 1, 1)],
     });
     const result = dispatchPlayerAction(state, {
@@ -416,7 +427,7 @@ describe('merge catalysts', () => {
   it('grants the merged die Armor 3 every third merge with Tempering', () => {
     const state = makeState({
       catalysts: ['tempering'],
-      catalystCounters: { leapfrogs: 0, merges: 2 },
+      catalystCounters: { leapfrogs: 0, merges: 2, heals: 0 },
       dice: [makeDie(1, { c: 2, r: 2 }, 1, 1), makeDie(2, { c: 2, r: 3 }, 1, 1)],
     });
     const result = dispatchPlayerAction(state, {
@@ -763,5 +774,692 @@ describe('Drill Sergeant', () => {
     applyTactic(state, 'aegis', []);
     expect(state.dice[0]?.buffs.deflectCharges).toBe(TACTIC_TUNING.aegisDeflect);
     expect(state.dice[1]?.buffs.deflectCharges).toBe(TACTIC_TUNING.aegisDeflect);
+  });
+});
+
+describe('Leapfrog Gambit', () => {
+  it('rerolls the jumper level 1-6 and sets HP to the new level', () => {
+    const state = makeState({
+      catalysts: ['leapfrogGambit'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 2, 1), makeDie(2, { c: 2, r: 3 }, 2, 2)],
+    });
+    const action = {
+      type: 'moveDie' as const,
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    };
+    const result = dispatchPlayerAction(state, action);
+    expect(result.changed).toBe(true);
+    const jumper = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    const hopped = result.state.dice.find((die) => die.id === 2) as PlayerDie;
+    expect(jumper.level).toBeGreaterThanOrEqual(TACTIC_TUNING.leapfrogGambitMinLevel);
+    expect(jumper.level).toBeLessThanOrEqual(TACTIC_TUNING.leapfrogGambitMaxLevel);
+    expect(jumper.hp).toBe(jumper.level);
+    expect(hopped).toMatchObject({ level: 2, hp: 2 });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'leapfrogGambit' },
+      }),
+    );
+    const repeat = dispatchPlayerAction(state, action);
+    expect(repeat.state.dice.find((die) => die.id === 1)?.level).toBe(jumper.level);
+  });
+});
+
+describe('merge and leapfrog cross-triggers', () => {
+  it('triggers merge catalysts on a leapfrog and advances both counters', () => {
+    const state = makeState({
+      catalysts: ['mergeDeflect'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1), makeDie(2, { c: 2, r: 3 }, 1, 1)],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    const jumper = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    expect(jumper.buffs.deflectCharges).toBe(TACTIC_TUNING.mergeDeflectCharges);
+    expect(result.state.catalystCounters.leapfrogs).toBe(1);
+    expect(result.state.catalystCounters.merges).toBe(1);
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'mergeDeflect' },
+      }),
+    );
+  });
+
+  it('triggers Leapfrog Gambit and Leapfrog Momentum on a merge', () => {
+    const state = makeState({
+      catalysts: ['leapfrogGambit', 'leapfrogMomentum'],
+      dice: [makeDie(1, { c: 2, r: 2 }, 2, 2), makeDie(2, { c: 2, r: 3 }, 2, 2)],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    const survivor = result.state.dice.find((die) => die.id === 2) as PlayerDie;
+    expect(survivor.level).toBeGreaterThanOrEqual(TACTIC_TUNING.leapfrogGambitMinLevel);
+    expect(survivor.level).toBeLessThanOrEqual(TACTIC_TUNING.leapfrogGambitMaxLevel);
+    expect(survivor.hp).toBe(survivor.level);
+    expect(survivor.buffs.powerNext).toBe(TACTIC_TUNING.leapfrogMomentumPower);
+    expect(result.state.catalystCounters.merges).toBe(1);
+    expect(result.state.catalystCounters.leapfrogs).toBe(1);
+  });
+});
+
+describe('Mending Edge', () => {
+  it('buffs every die healed by one source and triggers once', () => {
+    const state = makeState({
+      catalysts: ['leapfrogVitality', 'mendingEdge'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 3, 1), makeDie(2, { c: 2, r: 3 }, 3, 1)],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    const jumper = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    const hopped = result.state.dice.find((die) => die.id === 2) as PlayerDie;
+    expect(jumper.hp).toBe(3);
+    expect(hopped.hp).toBe(3);
+    expect(jumper.buffs.powerNext).toBe(TACTIC_TUNING.mendingEdgePower);
+    expect(hopped.buffs.powerNext).toBe(TACTIC_TUNING.mendingEdgePower);
+    expect(result.state.catalystCounters.heals).toBe(1);
+    expect(
+      result.events.filter(
+        (event) =>
+          event.type === 'tacticTriggered' &&
+          event.source.kind === 'catalyst' &&
+          event.source.id === 'mendingEdge',
+      ),
+    ).toHaveLength(1);
+  });
+});
+
+describe('Cauterizing Pulse', () => {
+  it('damages each enemy 8-adjacent to healed dice once per heal source', () => {
+    const state = makeState({
+      catalysts: ['leapfrogVitality', 'cauterizingPulse'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 3, 1), makeDie(2, { c: 2, r: 3 }, 3, 1)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 10, maxHp: 10, attack: 0 }),
+        makeEnemy('grunt', 2, { c: 3, r: 3 }, { hp: 10, maxHp: 10, attack: 0 }),
+        makeEnemy('grunt', 3, { c: 4, r: 5 }, { hp: 10, maxHp: 10, attack: 0 }),
+      ],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(
+      10 - TACTIC_TUNING.cauterizingPulseDamage,
+    );
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(
+      10 - TACTIC_TUNING.cauterizingPulseDamage,
+    );
+    expect(result.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(10);
+    expect(result.events).toContainEqual(
+      expect.objectContaining({ type: 'enemyDamaged', cause: 'cauterizingPulse' }),
+    );
+  });
+});
+
+describe('Renewal', () => {
+  it('counts a multi-die command heal once and grants an extra action every third heal', () => {
+    const state = makeState({
+      catalysts: ['renewal'],
+      catalystCounters: { leapfrogs: 0, merges: 0, heals: 2 },
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 1), makeDie(2, { c: 3, r: 2 }, 3, 1)],
+      pendingCarePackage: {
+        packageId: 1,
+        pos: { c: 2, r: 2 },
+        dieId: 1,
+        offers: ['fieldMending'],
+      },
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'chooseCarePackageCommand',
+      commandId: 'fieldMending',
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice.every((die) => die.hp === die.level)).toBe(true);
+    expect(result.state.catalystCounters.heals).toBe(3);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.renewalExtraActions);
+  });
+
+  it('counts Core healing once', () => {
+    const state = makeState({
+      catalysts: ['corePlating', 'renewal'],
+      catalystCounters: { leapfrogs: 0, merges: 0, heals: 2 },
+      core: {
+        pos: getCorePos({ ...GRID_PRESETS.small }),
+        hp: 5,
+        maxHp: BALANCE.coreHp,
+        deflectCharges: 0,
+      },
+      enemies: [],
+    });
+    const result = resolveEnemyPhase(state);
+    expect(result.state.phase).toBe('reward');
+    expect(result.state.core.hp).toBe(5 + TACTIC_TUNING.corePlatingHeal);
+    expect(result.state.core.maxHp).toBe(BALANCE.coreHp + TACTIC_TUNING.corePlatingMaxHp);
+    expect(result.state.catalystCounters.heals).toBe(3);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.renewalExtraActions);
+  });
+
+  it('counts Combat Experience promotion heals', () => {
+    const state = makeState({
+      catalysts: ['combatExperience', 'renewal'],
+      catalystCounters: { leapfrogs: 0, merges: 0, heals: 2 },
+      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
+      enemies: [makeEnemy('runner', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, attack: 0 })],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice.find((die) => die.id === 1)).toMatchObject({ level: 2, hp: 2 });
+    expect(result.state.catalystCounters.heals).toBe(3);
+    expect(result.state.extraActions).toBe(TACTIC_TUNING.renewalExtraActions);
+  });
+});
+
+describe('Plated Edge', () => {
+  const damageFor = (
+    buffs: Partial<ReturnType<typeof emptyDieBuffs>>,
+    catalysts: GameState['catalysts'] = ['platedEdge'],
+  ) => {
+    const state = makeState({
+      catalysts,
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, buffs)],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0 })],
+    });
+    return getDieAttackDamage(
+      state,
+      state.dice[0] as PlayerDie,
+      state.enemies[0] as Enemy,
+      { c: 2, r: 4 },
+    );
+  };
+
+  it('adds floor half of total Armor, including formation Armor', () => {
+    const base = BALANCE.endlessDieBaseDamage;
+    expect(damageFor({})).toBe(base);
+    expect(damageFor({ armor: 1 })).toBe(base);
+    expect(damageFor({ armor: 2 })).toBe(base + 1);
+    expect(damageFor({ armor: 3 })).toBe(base + 1);
+    expect(damageFor({ armor: 4 })).toBe(base + 2);
+    expect(damageFor({ armor: 4, shieldWallArmor: 3 })).toBe(base + 3);
+    expect(damageFor({ cornerBastionArmor: 4 })).toBe(base + 2);
+  });
+
+  it('feeds attack previews and stays inactive outside Endless', () => {
+    const state = makeState({
+      catalysts: ['platedEdge'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, { armor: 4 })],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0 })],
+    });
+    expect(previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 3 })?.dieAttack).toBe(
+      BALANCE.endlessDieBaseDamage + 2,
+    );
+
+    const classic = makeState({
+      mode: 'classic',
+      catalysts: ['platedEdge'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, { armor: 4 })],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0 })],
+    });
+    expect(
+      getDieAttackDamage(
+        classic,
+        classic.dice[0] as PlayerDie,
+        classic.enemies[0] as Enemy,
+        { c: 2, r: 4 },
+      ),
+    ).toBe(1);
+  });
+});
+
+describe('Juggernaut', () => {
+  const damageFor = (buffs: Partial<ReturnType<typeof emptyDieBuffs>>) => {
+    const state = makeState({
+      catalysts: ['juggernaut'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, buffs)],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0 })],
+    });
+    return getDieAttackDamage(
+      state,
+      state.dice[0] as PlayerDie,
+      state.enemies[0] as Enemy,
+      { c: 2, r: 4 },
+    );
+  };
+
+  it('adds ceil half Block, including Shoulder to Shoulder block', () => {
+    const base = BALANCE.endlessDieBaseDamage;
+    expect(damageFor({})).toBe(base);
+    expect(damageFor({ blockNext: 1 })).toBe(base + 1);
+    expect(damageFor({ blockNext: 2 })).toBe(base + 1);
+    expect(damageFor({ blockNext: 3 })).toBe(base + 2);
+    expect(damageFor({ blockNext: 2, shoulderGuardBlock: 2 })).toBe(base + 2);
+  });
+
+  it('drops the bonus once Block is consumed', () => {
+    const state = makeState({
+      catalysts: ['juggernaut'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, { blockNext: 2 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 1,
+          countdown: 0,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const base = BALANCE.endlessDieBaseDamage;
+    expect(
+      getDieAttackDamage(state, state.dice[0] as PlayerDie, state.enemies[0] as Enemy, { c: 2, r: 4 }),
+    ).toBe(base + 1);
+    runEnemyPhase(state, []);
+    expect(state.dice[0]?.buffs.blockNext).toBe(0);
+    expect(
+      getDieAttackDamage(state, state.dice[0] as PlayerDie, state.enemies[0] as Enemy, { c: 2, r: 4 }),
+    ).toBe(base);
+  });
+});
+
+describe('Slipstream', () => {
+  it('grants +2 next-attack power when a Stride charge is spent', () => {
+    const state = makeState({
+      catalysts: ['slipstream'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 2, 2, { strideCharges: 1 })],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    const die = result.state.dice[0] as PlayerDie;
+    expect(die.pos).toEqual({ c: 2, r: 2 });
+    expect(die.buffs.strideCharges).toBe(0);
+    expect(die.buffs.powerNext).toBe(TACTIC_TUNING.slipstreamPower);
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'slipstream' },
+      }),
+    );
+  });
+
+  it('does not trigger for a short move, a leapfrog, or positional Stride without a charge', () => {
+    const shortMove = dispatchPlayerAction(
+      makeState({
+        catalysts: ['slipstream'],
+        dice: [makeDie(1, { c: 2, r: 4 }, 2, 2, { strideCharges: 1 })],
+      }),
+      { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 2, r: 3 } },
+    );
+    expect(shortMove.state.dice[0]?.buffs.strideCharges).toBe(1);
+    expect(shortMove.state.dice[0]?.buffs.powerNext).toBe(0);
+
+    const leapfrog = dispatchPlayerAction(
+      makeState({
+        catalysts: ['slipstream'],
+        dice: [
+          makeDie(1, { c: 2, r: 4 }, 2, 2, { strideCharges: 1 }),
+          makeDie(2, { c: 2, r: 3 }, 1, 1),
+        ],
+      }),
+      { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 2, r: 2 } },
+    );
+    expect(leapfrog.changed).toBe(true);
+    expect(leapfrog.state.dice.find((die) => die.id === 1)?.buffs.strideCharges).toBe(1);
+    expect(leapfrog.state.dice.find((die) => die.id === 1)?.buffs.powerNext).toBe(0);
+
+    const positional = dispatchPlayerAction(
+      makeState({
+        catalysts: ['slipstream', 'coreStride'],
+        dice: [makeDie(1, { c: 2, r: 4 }, 2, 2)],
+      }),
+      { type: 'moveDie', from: { c: 2, r: 4 }, to: { c: 2, r: 2 } },
+    );
+    expect(positional.changed).toBe(true);
+    expect(positional.state.dice[0]?.buffs.powerNext).toBe(0);
+  });
+});
+
+describe('Brutality', () => {
+  const makeBrutalityState = (
+    enemyOverrides: Partial<Enemy> = {},
+    buffs: Partial<ReturnType<typeof emptyDieBuffs>> = {},
+  ) =>
+    makeState({
+      catalysts: ['brutality'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, buffs)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 0,
+          ...enemyOverrides,
+        }),
+      ],
+    });
+
+  it('adds +2 power only against stunned enemies', () => {
+    const base = BALANCE.endlessDieBaseDamage;
+    const stunned = makeBrutalityState({ stunTurns: 1 });
+    expect(
+      getDieAttackDamage(
+        stunned,
+        stunned.dice[0] as PlayerDie,
+        stunned.enemies[0] as Enemy,
+        { c: 2, r: 4 },
+      ),
+    ).toBe(base + TACTIC_TUNING.brutalityPower);
+    expect(previewPlayerAttack(stunned, { c: 2, r: 4 }, { c: 2, r: 3 })?.dieAttack).toBe(
+      base + TACTIC_TUNING.brutalityPower,
+    );
+
+    const awake = makeBrutalityState();
+    expect(
+      getDieAttackDamage(
+        awake,
+        awake.dice[0] as PlayerDie,
+        awake.enemies[0] as Enemy,
+        { c: 2, r: 4 },
+      ),
+    ).toBe(base);
+
+    const attackState = makeBrutalityState({ stunTurns: 1 });
+    const result = dispatchPlayerAction(attackState, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies[0]?.hp).toBe(
+      10 - (BALANCE.endlessDieBaseDamage + TACTIC_TUNING.brutalityPower),
+    );
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'brutality' },
+      }),
+    );
+  });
+
+  it('does not boost the hit that applies a fresh stun', () => {
+    const state = makeBrutalityState({}, { stunNext: 1 });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies[0]?.hp).toBe(10 - BALANCE.endlessDieBaseDamage);
+    expect(result.state.enemies[0]?.stunTurns).toBeGreaterThan(0);
+  });
+});
+
+describe('Battle Focus', () => {
+  it('grants Resist 1 while any next-attack power buff is present', () => {
+    const activeBuffs: Array<Partial<ReturnType<typeof emptyDieBuffs>>> = [
+      { powerNext: 1 },
+      { powerNextTurn: [{ amount: 1, expiresOnTurn: 99 }] },
+      { backstabNext: 1 },
+      { battleSquarePower: 1 },
+      { cornerMightPower: 1 },
+    ];
+    for (const buffs of activeBuffs) {
+      const state = makeState({ catalysts: ['battleFocus'] });
+      expect(getIncomingDamage(state, makeDie(1, { c: 2, r: 3 }, 5, 5, buffs), 3)).toBe(2);
+    }
+
+    const idle = makeState({ catalysts: ['battleFocus'] });
+    expect(getIncomingDamage(idle, makeDie(1, { c: 2, r: 3 }, 5, 5), 3)).toBe(3);
+
+    const noCatalyst = makeState({});
+    expect(
+      getIncomingDamage(
+        noCatalyst,
+        makeDie(1, { c: 2, r: 3 }, 5, 5, { powerNext: 1 }),
+        3,
+      ),
+    ).toBe(3);
+
+    const absorbState = makeState({ catalysts: ['battleFocus'] });
+    const result = absorbIncomingDamage(
+      absorbState,
+      makeDie(1, { c: 2, r: 3 }, 5, 5, { powerNext: 1 }),
+      3,
+    );
+    expect(result).toMatchObject({
+      damage: 2,
+      resistReduced: 1,
+      catalystResistReduced: 1,
+    });
+  });
+
+  it('applies on enemy-phase attacks while the power buff is held', () => {
+    const state = makeState({
+      catalysts: ['battleFocus'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { powerNext: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 3,
+          countdown: 0,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: GameEvent[] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice[0]?.hp).toBe(3);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'battleFocus' },
+      }),
+    );
+  });
+
+  it('does not apply to the counterattack after the attack spends the power buff', () => {
+    const state = makeState({
+      catalysts: ['battleFocus'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { powerNext: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack: 3,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const preview = previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 3 });
+    if (!preview || preview.kind === 'pierce') {
+      throw new Error('expected melee preview');
+    }
+    expect(preview.returnDamage).toBe(3);
+
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    const die = result.state.dice[0] as PlayerDie;
+    expect(die.buffs.powerNext).toBe(0);
+    expect(die.hp).toBe(5 - preview.returnDamage);
+  });
+});
+
+describe('Shatterplate', () => {
+  const makeShatterState = (
+    buffs: Partial<ReturnType<typeof emptyDieBuffs>>,
+    attack = 3,
+    options: { level?: number; hp?: number } = {},
+  ) => {
+    const level = options.level ?? 5;
+    return makeState({
+      catalysts: ['shatterplate'],
+      dice: [makeDie(1, { c: 2, r: 4 }, level, options.hp ?? level, buffs)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 10,
+          maxHp: 10,
+          attack,
+          countdown: 0,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+  };
+
+  it('grants +3 next-attack power when Armor drops to 0, including formation Armor', () => {
+    const state = makeShatterState({ armor: 3 });
+    const events: GameEvent[] = [];
+    runEnemyPhase(state, events);
+    const die = state.dice[0] as PlayerDie;
+    expect(die.buffs.armor).toBe(0);
+    expect(die.hp).toBe(5);
+    expect(die.buffs.powerNext).toBe(TACTIC_TUNING.shatterplatePower);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'shatterplate' },
+      }),
+    );
+
+    const formation = makeShatterState({ shieldWallArmor: 3 });
+    runEnemyPhase(formation, []);
+    expect(formation.dice[0]?.buffs.shieldWallArmor).toBe(0);
+    expect(formation.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.shatterplatePower);
+  });
+
+  it('does not trigger on partial armor loss, deflection, empty armor, or a lethal hit', () => {
+    const partial = makeShatterState({ armor: 5 });
+    runEnemyPhase(partial, []);
+    expect(partial.dice[0]?.buffs.armor).toBe(2);
+    expect(partial.dice[0]?.buffs.powerNext).toBe(0);
+
+    const deflected = makeShatterState({ armor: 4, deflectCharges: 1 });
+    runEnemyPhase(deflected, []);
+    expect(deflected.dice[0]?.buffs.armor).toBe(4);
+    expect(deflected.dice[0]?.buffs.powerNext).toBe(0);
+
+    const unarmored = makeShatterState({});
+    runEnemyPhase(unarmored, []);
+    expect(unarmored.dice[0]?.hp).toBe(5 - 3);
+    expect(unarmored.dice[0]?.buffs.powerNext).toBe(0);
+
+    const lethal = makeShatterState({ armor: 1 }, 3, { level: 1, hp: 1 });
+    const events: GameEvent[] = [];
+    runEnemyPhase(lethal, events);
+    expect(lethal.dice).toHaveLength(0);
+    expect(events).not.toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'shatterplate' },
+      }),
+    );
+  });
+});
+
+describe('Thornplate', () => {
+  it('deals 1 damage to every enemy 8-adjacent when Armor absorbs a hit', () => {
+    const state = makeState({
+      catalysts: ['thornplate'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { armor: 2 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 0,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+        makeEnemy('grunt', 2, { c: 1, r: 4 }, { hp: 5, maxHp: 5, attack: 0, countdown: 5 }),
+        makeEnemy('grunt', 3, { c: 4, r: 1 }, { hp: 5, maxHp: 5, attack: 0, countdown: 5 }),
+      ],
+    });
+    const events: GameEvent[] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice[0]?.hp).toBe(5);
+    expect(state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(
+      5 - BALANCE.endlessDieBaseDamage - TACTIC_TUNING.thornplateDamage,
+    );
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(
+      5 - TACTIC_TUNING.thornplateDamage,
+    );
+    expect(state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(5);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'enemyDamaged', cause: 'thornplate' }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'thornplate' },
+      }),
+    );
+  });
+
+  it('requires Armor to absorb damage', () => {
+    const state = makeState({
+      catalysts: ['thornplate'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { armor: 2, deflectCharges: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 0,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+        makeEnemy('grunt', 2, { c: 1, r: 4 }, { hp: 5, maxHp: 5, attack: 0, countdown: 5 }),
+      ],
+    });
+    runEnemyPhase(state, []);
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(5);
+  });
+
+  it('handles a hit that kills a nearby enemy mid-resolution', () => {
+    const state = makeState({
+      catalysts: ['thornplate'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { armor: 1 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 2,
+          maxHp: 2,
+          attack: 1,
+          countdown: 0,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: GameEvent[] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice[0]?.hp).toBe(5);
+    expect(state.enemies.some((enemy) => enemy.id === 1)).toBe(false);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'enemyDamaged', cause: 'thornplate' }),
+    );
   });
 });

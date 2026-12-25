@@ -56,7 +56,7 @@ export const DEBUG_MAX_DIE_LEVEL = 6;
 
 export const BALANCE = {
   /** Maximum live dice on the field at the start of an Endless run. */
-  startingFieldDiceLimit: 3,
+  startingFieldDiceLimit: 6,
   /** Number of visible dice rack slots. */
   rackSlots: 3,
   /** Completed turns needed for an empty slot to produce a die; the closest slot fills first. */

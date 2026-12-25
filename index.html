@@ -50,23 +50,6 @@
               />
             </svg>
           </button>
-          <button id="help-btn" class="icon-btn" type="button" aria-label="How to play" title="How to play">
-            <span aria-hidden="true" class="icon-question">?</span>
-          </button>
-          <button
-            id="sound-btn"
-            class="icon-btn"
-            type="button"
-            aria-label="Mute sound"
-            aria-pressed="false"
-            title="Mute sound"
-          >
-            <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" />
-              <path class="sound-wave" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 7a7.2 7.2 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-              <path class="sound-slash" d="M4.5 4.5l15 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-            </svg>
-          </button>
           <button id="restart-btn" class="icon-btn" type="button" aria-label="Restart run" title="Restart run">
             <svg class="icon-svg" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
@@ -88,7 +71,7 @@
           <span class="stat-label" id="mode-label">Wave</span>
           <span id="wave-value" class="stat-value">1</span>
           <span id="actions-value" class="stat-sub">0 turns</span>
-          <span id="field-cap-pill" class="extra-actions-pill field-cap-pill" hidden>Dice 0/3</span>
+          <span id="field-cap-pill" class="extra-actions-pill field-cap-pill" hidden>Dice 0/6</span>
           <span id="spawn-timer-pill" class="extra-actions-pill" hidden>4</span>
           <span id="extra-actions-pill" class="extra-actions-pill" hidden>0</span>
           <button
@@ -156,7 +139,7 @@
     </div>
 
     <div id="rack-tip" class="rack-tip" role="tooltip" hidden>
-      Drag a die from the rack onto a mint cell, or drag board dice to merge, move, or attack.
+      Drag a die from the rack onto the board.
     </div>
 
     <div id="modal" class="modal" hidden>

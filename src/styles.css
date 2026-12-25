@@ -27,6 +27,7 @@
   --buff-diagonal: #9333ea;
   --buff-pierce: #ea580c;
   --buff-wild-merge: var(--ink);
+  --buff-jump: #0f766e;
   --font: 'Fredoka Variable', 'Fredoka', 'Arial Rounded MT Bold', 'Segoe UI', system-ui, sans-serif;
   --shadow: 0 4px 0 var(--ink);
   --shadow-soft: 0 5px 0 rgba(36, 50, 74, 0.16);
@@ -151,27 +152,9 @@ button:focus-visible {
   box-shadow: 0 1px 0 rgba(36, 50, 74, 0.2);
 }
 
-.icon-question {
-  font-size: 1.15rem;
-  font-weight: 600;
-  line-height: 1;
-}
-
 .icon-svg {
   width: 22px;
   height: 22px;
-}
-
-.sound-slash {
-  display: none;
-}
-
-#sound-btn.is-muted .sound-wave {
-  display: none;
-}
-
-#sound-btn.is-muted .sound-slash {
-  display: block;
 }
 
 .hud {
@@ -1349,15 +1332,18 @@ button:focus-visible {
   cursor: default;
 }
 
-.rack-slot:disabled {
+.rack-slot:disabled,
+.rack-slot[aria-disabled='true'] {
   cursor: default;
 }
 
-.rack-slot.is-ready:disabled {
+.rack-slot.is-ready:disabled,
+.rack-slot.is-ready[aria-disabled='true'] {
   opacity: 0.55;
 }
 
-.rack-slot.is-empty:disabled {
+.rack-slot.is-empty:disabled,
+.rack-slot.is-empty[aria-disabled='true'] {
   opacity: 0.82;
 }
 
@@ -1446,6 +1432,15 @@ button:focus-visible {
 .mode-option.is-active {
   background: var(--sunny-soft);
   box-shadow: 0 0 0 2px var(--ink);
+}
+
+.mode-option.is-muted {
+  background: var(--sunny-soft);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.mode-section-title + .mode-list {
+  margin-top: 0;
 }
 
 .mode-option-title {
@@ -2060,6 +2055,10 @@ button:focus-visible {
 
 .tactic-keyword[data-key='wildMerge'] {
   --keyword-color: var(--buff-wild-merge);
+}
+
+.tactic-keyword[data-key='jump'] {
+  --keyword-color: var(--buff-jump);
 }
 
 .upgrade-choice.tactic-choice.category-catalyst {

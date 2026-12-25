@@ -4,9 +4,11 @@ A friendly, portrait-first dice merging grid defense prototype: **2048-style mer
 
 **Play in the browser:** https://fermentergames.github.io/DiceSlide/
 
-Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is its maximum HP and merge tier; in endless every die deals **1 base damage** before buffs and catalysts add power (puzzles, the lab, and Classic keep attack equal to level), enemies have separate attack and HP, and attacking an enemy from outside its locked attack direction keeps your die safe. Survive an endless seeded roguelite run of monsters, gunners, projectiles, fire, and poison — clearing each wave opens a pick-1 temporary tactic draft shown as three cards side by side, new enemy types unlock gradually, every third wave is a boss spike, and later waves add randomized twists. The arena grows before Wave 5 and again before Wave 9. For a pared-down run, switch to **Classic**: no drafts or builds, die level is HP *and* power, and surges arrive on a steady spawn clock. Use the topbar modes menu to switch between Endless and Classic. (Puzzle mode is hidden from the menu while it is deferred.)
+Place dice into the mint zone around your Core, merge equal dice, and dive into the fight. A die's level is its maximum HP and merge tier; in endless every die deals **1 base damage** before buffs and catalysts add power (puzzles, the lab, and Classic keep attack equal to level), enemies have separate attack and HP, and attacking an enemy from outside its locked attack direction keeps your die safe. Survive an endless seeded roguelite run of monsters, gunners, projectiles, fire, and poison — clearing each wave opens a pick-1 temporary tactic draft shown as three cards side by side, new enemy types unlock in a different seeded order each run, every third wave is a boss spike, and later waves add randomized twists. The arena grows before Wave 5 and again before Wave 13. For a pared-down run, switch to **Classic**: no drafts or builds, die level is HP *and* power, and surges arrive on a steady spawn clock. Use the topbar modes menu to switch between Endless and Classic. (Puzzle mode is hidden from the menu while it is deferred.)
 
 Pushes to `main` automatically test, build, and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](./.github/workflows/deploy.yml).
+
+The current run auto-saves in browser storage after each completed turn or choice. Refreshing resumes that run, including an open reward, care-package, or end-of-run screen; restarting, choosing Play again, or switching modes replaces the save, and undo history starts fresh after a reload.
 
 ## Run it
 
@@ -65,7 +67,7 @@ The layout is portrait-first for phones: a centered column on desktop, board fil
 - **Swipe:** Swipe a die toward an equal die anywhere in the same row or column to **merge** (the destination rises by 1 level and repairs to full HP, so two wounded 2s make a healthy 3, and two 3s make a 4). A **short drag** moves one cell into an empty cell or attacks an adjacent enemy, even when an equal die is further along that row or column; drag **beyond the die's movement reach** in a direction to merge with an equal die that way (or swipe directly into a blocked/equal cell when no move or attack is possible). When several equal dice line up in one direction, dragging to the nearer or farther die chooses which one you merge into; in endless and Classic every die can leapfrog an adjacent die or the Core by default, so you can drag past a nearer equal die to merge with a farther one. Diagonal drags target diagonal strikes, never row/column merges. A Stride move travels in a straight line up to its distance with a free landing cell; only walls block its path, so enemies, dice, the Core, void, bombs, and projectiles can be crossed. Crossing friendly dice or the Core triggers Leapfrog, and every crossed friendly die counts as hopped; crossing enemies normally does not, though **Giant Leap** lets a 2-cell jump hop an enemy and count as a Leapfrog. The free 2-cell default Leapfrog handles hops over a die or the Core; every other multi-cell Stride move spends a pre-existing Stride charge, and Step's newly granted charge cannot pay for the same move. A **Wind Step** charge grants 3-cell Stride; **Core Stride** and **Corner Stride** grant Stride 5 while a die stands next to the Core or in a grid corner, and **Corner Cut** lets corner dice move one cell diagonally. **Long Reach**/**Piercing Tips** supply diagonal/pierce charges; in endless these charges come from drafted commands, while puzzles and the lab keep fixed level tiers. Dice with longer reach (jump, stride, or pierce) let the drag travel farther so you can hover and release on a further target cell. Dragging past an equal-level die all the way to the landing cell beyond selects the jump; a short drag into the equal die still merges.
 - **Tap to target:** Tap a die to show every legal target, then tap a highlighted cell. Tap-to-target is needed for diagonal strikes and piercing attacks at range. Merge targets are outlined in sunny yellow, move targets in sky blue, safe attacks in mint, and attacks that will take return damage in coral. Tap the selected die again to deselect it.
 - **Inspect:** Tap any enemy or die for a concise tooltip — enemy stats/gimmick, or a die's temporary buffs, Block/Armor/Resist/Deflect, attack buffs, and move/attack charges (fixed unlocks in puzzles and the lab). Only one tooltip stays open at a time. Inline SVG buff icons with numeric counts are also overlaid directly on board dice; a persistent catalyst strip under the wave HUD shows owned catalysts plus active temporary catalysts as rounded icons, followed by used Field card and Command picks as category-tinted square-history stamps; all chips have hover/tap details, and the ✦ button opens the full catalyst list.
-- **Attack timing:** A player attack deals your die's base power plus attack buffs (no +1 initiative bonus). In endless the base is 1; Heavy Pips gives level 3+ dice +1 base power, Reinforced Pips gives level 4+ dice +1, Titan Pips gives level 5+ dice +1, Last Stand gives a 1-HP die +2 power, and temporary buffs/catalysts add more. In puzzles, the lab, and Classic the base is the die's level (Classic caps at Lv6). If the target enemy's countdown is 2+, the **safe window** applies and it deals no return damage. If its countdown is 1 (pulsing), it only counterattacks when your die stands inside its locked attack path, diagonal target, or firing lane; attacking from outside that direction lets you sidestep its attack and strike safely. A due enemy that survives still acts in the enemy phase. Enemy-initiated attacks have no safe window.
+- **Attack timing:** A player attack deals your die's base power plus attack buffs (no +1 initiative bonus). In endless the base is 1; Heavy Pips gives level 3+ dice +1 base power, Reinforced Pips gives level 4+ dice +1, Titan Pips gives level 5+ dice +1, Last Stand gives a 1-HP die +2 power, and temporary buffs/catalysts add more. In puzzles, the lab, and Classic the base is the die's level (Classic caps at Lv6). If the target enemy's countdown is 2+, the **safe window** applies and it deals no return damage. If its countdown is 1 (pulsing), it only counterattacks when your die stands inside its locked attack path, diagonal target, or firing lane; attacking from outside that direction lets you sidestep its attack and strike safely. A due enemy that survives still acts in the enemy phase. Enemy-initiated attacks have no safe window. Buff-scaling catalysts resolve at attack time (Plated Edge reads current total Armor, Juggernaut current Block, and Brutality checks for a stunned target), while Battle Focus grants Resist 1 whenever the die holds next-attack power.
 - **Stats and damage:** A die's level is its maximum HP (and its attack in puzzles, the lab, and Classic; in endless every die deals 1 base damage before buffs). Classic caps dice at level 6; merging two Lv6 dice leaves one Lv6 die at full HP. Damage dims pips (or shortens the HP bar on level 7+ dice) but never lowers its attack. An enemy's sword badge is its attack; the small bar above the badge is its HP. Wounded enemies still hit at their full attack. Merging a die repairs it to full HP.
 - **Clash resolution:** Attack damage is subtracted from the defender's HP, and the defender's attack is subtracted from the attacker's HP in return. A non-lethal hit leaves the attacking die in place with a quick tackle/bump animation. If the enemy dies and the attacking die survives, a melee die advances into the enemy's cell. A piercing die advances to the chosen target cell if that enemy dies and the die survives; otherwise it stays put. Equal dice still merge normally.
 - **Turn order:** Your action animates and settles for a beat before the enemy phase resolves and animates. If you move into an enemy's planned destination, your move lands first and the enemy then acts against the updated board.
@@ -104,7 +106,7 @@ Cards mix four families:
 - **Commands** are repeatable one-time buffs and movement/attack charges applied to **live dice currently on the field** only.
 - **Field cards** are repeatable non-dice utility such as rack or Core help.
 
-Endless starts with a cap of **3 live dice on the field**. Rack placement is blocked at the cap until a die is merged, cleared, or lost, or until a Field card raises the limit. **Field Expansion** is a repeatable Common Field card with 3× Common offer weight; each pick raises the cap by 1.
+Endless starts with a cap of **6 live dice on the field**. Rack placement is blocked at the cap until a die is merged, cleared, or lost, or until a Field card raises the limit. **Field Expansion** is a repeatable Common Field card with 3× Common offer weight; each pick raises the cap by 1.
 
 Every tactic has a rarity shown as 1–3 small pips: **Common** (60 weight), **Rare** (30), or **Epic** (10), with a subtle Epic glow. Offers are deterministic and guaranteed to include at least one catalyst and one non-catalyst (temporary catalyst, command, or field) whenever those pools have cards, plus one rarity-weighted wildcard; the three slots are shuffled so the guarantee is not telegraphed. A seeded expansion slot can swap in newer expansion tactics, including temporary catalysts, at a 15% chance. If one family is exhausted (for example, all catalysts are owned), offers fill from the other family. There is no one-Epic-per-offer cap.
 
@@ -116,43 +118,46 @@ A catalyst strip under the wave HUD shows owned permanent catalysts and active t
 
 | Rarity | Catalysts | Temporary Catalysts | Commands | Field cards |
 | --- | --- | --- | --- | --- |
-| **Common** | Leapfrog Momentum, Leapfrog Step, Leapfrog Relay, High Ground, High Guard, Bloodied Fury, Merge Pulse, Rampage, Placement Guard, Opportunist, Keen Edge, Reinforced Pips, Titan Pips, Recovery Stride, Corner Pocket, Brawler, Concussive Merge, Shoulder to Shoulder, Concussive Shock, Fresh Roll | — | Battle Cry, Bulwark, Staggering Blow, Leeching Strike, Backstab, Fresh Edge, Sharpened Pips, Rally, Wind Step, Long Reach, Phalanx | Rack Surge, Loaded Dice, Field Repair, Rack Tune, Field Expansion |
-| **Rare** | Leapfrog Shockwave, Leapfrog Vitality, Formation Doctrine, Leapfrog Mastery, Merge Mastery, Reaper's Doctrine, Inspiring Orders, Reinforcements, Six-Shooter, Lone Wolves, Pack Tactics, Scattered Steps, Executioner's Chain, Counterweight, Soul Harvest, Death Throes, Vengeance, Heavy Pips, Last Stand, Wave Runner, Core Surge, Core Stride, Corner Stride, Corner Cut, Sidestep Guard, Merge Deflect, Merge Blast, Killer's Stride, Core Sentinel, Toe to Toe, Press Forward, Siege Tower, Shield Wall, Battle Square, Encircle, Ember Trail, Giant Leap, Air Mail, Leapfrog Rhythm, Core Boost, Tempering, Toppling, Centerpiece, Roll Call, Core Cannon | Ironhide, Sanguine Rite | Aegis, Field Mending, Field Promotion, Piercing Tips, Hold the Line, Last Push, Clean Slate, Air Drop, Wild Merge, Cornered Fury | Core Deflect, Tactical Reserve |
+| **Common** | Leapfrog Momentum, Leapfrog Step, Leapfrog Relay, High Ground, High Guard, Bloodied Fury, Merge Pulse, Rampage, Placement Guard, Opportunist, Keen Edge, Reinforced Pips, Titan Pips, Recovery Stride, Corner Pocket, Brawler, Concussive Merge, Shoulder to Shoulder, Concussive Shock, Fresh Roll, Mending Edge, Battle Focus | — | Battle Cry, Bulwark, Staggering Blow, Leeching Strike, Backstab, Fresh Edge, Sharpened Pips, Rally, Wind Step, Long Reach, Phalanx | Rack Surge, Loaded Dice, Field Repair, Rack Tune, Field Expansion |
+| **Rare** | Leapfrog Shockwave, Leapfrog Vitality, Formation Doctrine, Leapfrog Mastery, Merge Mastery, Reaper's Doctrine, Inspiring Orders, Reinforcements, Six-Shooter, Lone Wolves, Pack Tactics, Scattered Steps, Executioner's Chain, Counterweight, Soul Harvest, Death Throes, Vengeance, Heavy Pips, Last Stand, Wave Runner, Core Surge, Core Stride, Corner Stride, Corner Cut, Sidestep Guard, Merge Deflect, Merge Blast, Killer's Stride, Core Sentinel, Toe to Toe, Press Forward, Siege Tower, Shield Wall, Battle Square, Encircle, Ember Trail, Giant Leap, Air Mail, Leapfrog Rhythm, Core Boost, Tempering, Toppling, Centerpiece, Roll Call, Core Cannon, Leapfrog Gambit, Cauterizing Pulse, Renewal, Plated Edge, Juggernaut, Slipstream, Brutality, Shatterplate, Thornplate | Ironhide, Sanguine Rite | Aegis, Field Mending, Field Promotion, Piercing Tips, Hold the Line, Last Push, Clean Slate, Air Drop, Wild Merge, Cornered Fury | Core Deflect, Tactical Reserve |
 | **Epic** | Core Plating, Head Start, Kill Chain, Intimidating Kill, Into the Breach, Corner Bastion, Corner Might, Linked Pips, Drill Sergeant | Warpath | — | — |
 
 #### Catalysts
 
 | Catalyst | Effect |
 | --- | --- |
-| **Leapfrog Momentum** | On jump: jumper gains +2 power on its next attack |
-| **Leapfrog Shockwave** | On jump over a friendly die: each hopped die gains +2 power on its next attack |
-| **Leapfrog Vitality** | On jump: heal the jumper and hopped dice 3 HP; Core jumps heal only the jumper |
+| **Leapfrog Momentum** | On jump: jumper gains +2 next-attack power |
+| **Leapfrog Shockwave** | On jump over a friendly die: each hopped die gains +2 next-attack power |
+| **Leapfrog Vitality** | On jump: heal jumper and hopped dice 3 HP; Core jumps heal only jumper |
 | **Leapfrog Step** | On jump: jumper gains 1 Stride charge |
 | **Leapfrog Relay** | On jump over a friendly die: each hopped die gains 1 Stride charge |
 | **High Ground** | Attacks from above: +3 damage per target |
 | **High Guard** | On attack from above: gain Armor 2 |
+| **Formation** | Friendly die in same row, column, or diagonal cell: +2 power |
 | **Formation Doctrine** | Formation catalysts are twice as effective |
 | **Leapfrog Mastery** | Leapfrog catalysts are twice as effective |
 | **Merge Mastery** | Merge catalysts are twice as effective |
 | **Reaper's Doctrine** | Kill and death catalysts are twice as effective |
 | **Inspiring Orders** | Commands grant +1 to each combat buff and ability charge they give |
 | **Reinforcements** | Wave start: if below the field-dice cap, place a level 1 die on a random free deploy tile |
-| **Six-Shooter** | Level 6+ dice: after moving, fire a 2-damage projectile 4 cells in the movement direction; it stops at the first enemy or wall |
-| **Lone Wolves** | While 3 or fewer dice are on the field: every die gets +1 power |
-| **Pack Tactics** | While 6 or more dice are on the field: every die gets +1 power |
-| **Scattered Steps** | While 3 or fewer dice are on the field: every die can move and attack diagonally |
-| **Executioner's Chain** | On kill: killer gains +2 power on its next attack |
-| **Bloodied Fury** | On damage taken: +2 power on the die's next attack |
+| **Supply Drop** | Wave start: care package on a random free tile; reach it for a 3-Command pick |
+| **Six-Shooter** | Level 6+ dice: after moving, fire a 2-damage shot 4 cells in the move direction; stops at first enemy or wall |
+| **Lone Wolves** | 3 or fewer dice on the field: every die gets +1 power |
+| **Pack Tactics** | 6 or more dice on the field: every die gets +1 power |
+| **Scattered Steps** | 3 or fewer dice on the field: every die can move and attack diagonally |
+| **Executioner's Chain** | On kill: killer gains +2 next-attack power |
+| **Bloodied Fury** | On damage taken: +2 next-attack power |
 | **Merge Pulse** | On merge: merged die gains +3 power on its next-turn attack |
 | **Merge Blast** | On merge: deal 3 damage to enemies in the 8 adjacent cells |
-| **Rampage** | Level 1 dice: +1 power for each consecutive attack; resets on a turn without attacking |
-| **Counterweight** | When Block, Armor, or Deflect prevents damage: +2 power on the die's next attack |
-| **Soul Harvest** | On enemy death: dice on the 8 adjacent cells gain +2 power on their next attack |
-| **Death Throes** | On friendly die death: dice on the 8 adjacent cells gain +2 power on their next attack |
-| **Vengeance** | On friendly die death: other dice gain +2 power on their next attack |
+| **Rampage** | Level 1 dice: +1 power per consecutive attack; resets on a turn without attacking |
+| **Combat Experience** | Level 1 dice: first direct kill promotes to level 2 and heals to full |
+| **Counterweight** | When Block, Armor, or Deflect prevents damage: +2 next-attack power |
+| **Soul Harvest** | On enemy death: dice 8-adjacent to it gain +2 next-attack power |
+| **Death Throes** | On friendly die death: dice 8-adjacent to it gain +2 next-attack power |
+| **Vengeance** | On friendly die death: other dice gain +2 next-attack power |
 | **Placement Guard** | On rack placement: Armor 2 |
-| **Opportunist** | Attack from outside the target's path: +2 power on the die's next attack |
-| **Keen Edge** | On attack at full HP: +2 power on the die's next attack |
+| **Opportunist** | Attack from outside the target's path: +2 next-attack power |
+| **Keen Edge** | On attack at full HP: +2 next-attack power |
 | **Core Plating** | On wave clear: Core max HP +1 and heals 3 HP |
 | **Heavy Pips** | Level 3+ dice get +1 power |
 | **Reinforced Pips** | Level 4+ dice get +1 power |
@@ -164,7 +169,7 @@ A catalyst strip under the wave HUD shows owned permanent catalysts and active t
 | **Kill Chain** | On kill: gain 1 extra action |
 | **Core Surge** | On Core damage: gain 2 extra actions |
 | **Core Stride** | Dice adjacent to the Core have Stride 5 |
-| **Corner Stride** | Corner dice have Stride 5 |
+| **Corner Stride** | Corner spaces give dice Stride 5 while on them; it ends when they leave |
 | **Corner Cut** | Corner dice can move 1 cell diagonally |
 | **Sidestep Guard** | Attack from outside the target's path: gain Armor 1 |
 | **Merge Deflect** | On merge: merged die gains Deflect 1 |
@@ -172,38 +177,51 @@ A catalyst strip under the wave HUD shows owned permanent catalysts and active t
 | **Killer's Stride** | On kill: killer gains 1 Stride charge (once per attack) |
 | **Intimidating Kill** | On kill: enemies on the 8 adjacent cells gain Stun 2 |
 | **Core Sentinel** | Wave start: dice adjacent to the Core gain Armor 2 |
-| **Brawler** | Attack from inside the target's path: +2 power on the die's next attack |
+| **Core Retribution** | On Core damage: deal 2 damage to 8-adjacent enemies |
+| **Brawler** | Attack from inside the target's path: +2 next-attack power |
 | **Toe to Toe** | Attack from inside the target's path: gain Armor 2 |
 | **Press Forward** | Attack from inside the target's path: gain 1 Stride charge |
 | **Into the Breach** | Attack from inside the target's path: gain 1 extra action (once per attack) |
-| **Siege Tower** | While 3 dice form a vertical tower: at the start of each enemy phase, deal 2 damage to enemies in orthogonally adjacent tiles |
-| **Shield Wall** | While 3 dice form a horizontal wall: members gain Armor 3, refreshed each turn while intact |
-| **Battle Square** | While 4 dice fill a 2x2 square: members gain +3 power on their next attack, refreshed each turn |
-| **Encircle** | While an enemy is surrounded on all 4 sides: deal 4 damage each enemy phase; an enemy entering a surround during the enemy phase is crushed immediately |
-| **Corner Bastion** | While all 4 board corners hold dice: every die gains Armor 4, refreshed each turn |
-| **Corner Might** | While all 4 board corners hold dice: every die gains +4 power on its next attack, refreshed each turn |
-| **Leapfrog Quake** | On leapfrog: deal 2 damage to enemies in the landing row for a sideways leap or landing column for a vertical leap; walls stop the quake |
-| **Merge Fault** | On merge: deal 2 damage to enemies in the full row or column in the merge direction; walls block it |
+| **Siege Tower** | While 3+ dice form a vertical tower: at enemy-phase start, deal 2 damage to orthogonally adjacent enemies |
+| **Shield Wall** | While 3+ dice form a horizontal wall: members gain Armor 3, refreshed each turn while intact |
+| **Battle Square** | While 4 dice fill a 2x2 square: members gain +3 next-attack power, refreshed each turn while intact |
+| **Encircle** | Enemy surrounded on all 4 sides: takes 4 damage each enemy phase, or immediately if it enters a surround during the enemy phase |
+| **Corner Bastion** | While all 4 corners hold a die: every die gains Armor 4, refreshed each turn |
+| **Corner Might** | While all 4 corners hold a die: every die gains +4 next-attack power, refreshed each turn |
+| **Leapfrog Quake** | On leapfrog: deal 2 damage in the landing row (sideways) or column (vertical), both ways from the landing cell; walls block |
+| **Merge Fault** | On merge: deal 2 damage along the merge row or column; walls block |
 | **Stride-By** | On a Stride move: deal 3 damage to each enemy crossed |
-| **Chain Reaction** | On death of an enemy with max HP 3+: deal 2 damage to enemies in the 8 adjacent cells; this can chain |
-| **Patient Edge** | On wait: one random die on the bottom row gains +2 power on its next attack |
+| **Chain Reaction** | Enemy with max HP 3+ dies: deal 2 damage to 8-adjacent enemies; can chain |
+| **Patient Edge** | On wait: one random bottom-row die gains +2 next-attack power |
+| **Sky Dive** | On wait: one random top-row die gains 1 Stride charge (Stride 3) |
 | **Rack Salvage** | On friendly die death: advance the rack by 3 fill steps |
-| **Ember Trail** | Level 2+ dice leave player-owned fire (1 damage, 2 turns) on the origin and crossed cells, never the landing cell; fire burns enemies entering or standing in it and never harms dice |
-| **Giant Leap** | A 2-cell leap may hop over an enemy as if it were a die; this counts as a Leapfrog |
-| **Air Mail** | Once per wave, the first Leapfrog drops a care package on the tile the die jumped from |
+| **Ember Trail** | Level 2+ dice leave 1-damage fire for 2 turns on spaces they leave or cross (not landing); hurts enemies, not dice |
+| **Giant Leap** | Dice can leapfrog over enemies |
+| **Air Mail** | Once per wave, first leapfrog: drop a care package on the origin tile |
 | **Leapfrog Rhythm** | Every 3rd Leapfrog: a random live die gains 1 Stride charge (Stride 3) |
-| **Core Boost** | Once per wave, the first Leapfrog over the Core raises the jumper by 1 level and sets its HP to the new level |
-| **Concussive Merge** | On merge: enemies in the 4 cardinal adjacent cells are stunned for 1 turn |
+| **Core Boost** | Once per wave, first Core leapfrog: jumper +1 level and HP set to new level |
+| **Leapfrog Gambit** | On leapfrog: jumper's level becomes random 1-6 and HP is set to the new level |
+| **Concussive Merge** | On merge: stun enemies in the 4 cardinal cells for 1 turn |
 | **Tempering** | Every 3rd merge: a random live die gains Armor 3 |
-| **Linked Pips** | Consecutive level 3+ dice in a row or column with no wall between them form a persistent beam over the cells between them; enemies entering it or standing in it at enemy-phase start take 1 damage |
-| **Toppling** | Direct attacks splash half (minimum 1) of damage dealt to enemies in the 8 cells around the attacked enemy; splash does not chain |
-| **Shoulder to Shoulder** | Dice 8-adjacent to another die have Block 1, refreshed at the start of each enemy phase while adjacent |
-| **Centerpiece** | At the start of each player turn, a die on the grid-center tile gains +1 next-attack power and +1 Block, stacking; accumulated middle bonuses clear when it leaves |
-| **Concussive Shock** | Player-caused stuns also deal 1 damage (including re-stuns and the teleporter reaction stun; Rhino self-stuns do not) |
-| **Roll Call** | Whenever no dice remain on the field, place a level 1 die on a free deploy tile |
-| **Core Cannon** | On Wait: the Core fires up its column for 2 damage to the first enemy; walls stop the shot |
-| **Fresh Roll** | Whenever any rack slot becomes ready, a random live die gains +1 next-attack power |
-| **Drill Sergeant** | Commands granting next-attack power, Armor, or Stride charges add +ceil(die level / 2) per affected die |
+| **Linked Pips** | Level 3+ dice in a row or column with no wall between form a beam: enemies between take 1 damage on entry or each enemy phase |
+| **Toppling** | Direct attacks splash half of damage dealt (min 1) to 8-adjacent enemies; no chaining |
+| **Shoulder to Shoulder** | While 8-adjacent to another die: Block 1, refreshed each enemy phase |
+| **Centerpiece** | Grid center: each player turn, a die there gains stacking +1 next-attack power and +1 Block; clears on leaving |
+| **Concussive Shock** | Player-caused stuns also deal 1 damage (re-stuns and teleporter stuns count; Rhino self-stuns do not) |
+| **Roll Call** | When no dice remain: place a level 1 die on a free deploy tile |
+| **Core Cannon** | On Wait: the Core fires up its column for 2 damage to the first enemy; walls stop it |
+| **Fresh Roll** | Rack slot filled: a random live die gains +1 next-attack power |
+| **Drill Sergeant** | Commands granting next-attack power, Armor, or Stride charges give +ceil(die level / 2) per affected die |
+| **Mending Edge** | On healing a die: each healed die gains +1 next-attack power |
+| **Cauterizing Pulse** | On healing a die: deal 1 damage to each enemy 8-adjacent to a healed die (once per heal) |
+| **Renewal** | Every 3rd heal: gain 1 extra action |
+| **Plated Edge** | Attacks gain +1 power for every 2 Armor on the die (rounded down); counts Shield Wall and Corner Bastion Armor |
+| **Juggernaut** | Attacks gain +1 power for every 2 Block on the die (rounded up) |
+| **Slipstream** | When a Stride charge is spent: gain +2 next-attack power |
+| **Brutality** | Attacks against stunned enemies gain +2 power |
+| **Battle Focus** | While the die has next-attack power, it has Resist 1 |
+| **Shatterplate** | When a die's Armor drops to 0 from a hit: gain +3 next-attack power |
+| **Thornplate** | When Armor absorbs a hit: deal 1 damage to each enemy 8-adjacent to the die |
 
 Formation catalysts are conditional on the current board: their Armor and next-attack power charges are granted as soon as a qualifying shape completes, refresh at the end of each real enemy phase while the shape survives, do not refill during extra actions, and lose unused formation Armor and charges immediately when the shape breaks. Siege Tower and Encircle are automatic once-per-turn effects rather than per-die charges; all four tower-adjacent sides use cardinal adjacency, and Encircle requires all four in-bounds neighbor cells to hold player dice. Corner Bastion and Corner Might are separate stacking Epic catalysts whose corner check uses the current arena size, including after expansion.
 
@@ -245,7 +263,7 @@ Commands only affect **live dice currently on the field**; dice placed or create
 | **Cornered Fury** | Only offered while 3 or fewer dice are on the field; all live dice gain +1 power on their next attack and Deflect 1 |
 | **Phalanx** | Only offered while 6 or more dice are on the field; all live dice gain Armor 2 |
 
-Family mastery catalysts double every numeric effect of their family while leaving conditions and thresholds unchanged: Formation Doctrine covers Formation, Siege Tower, Shield Wall, Battle Square, Encircle, Corner Bastion, Corner Might, Linked Pips, and Shoulder to Shoulder; Leapfrog Mastery covers Momentum, Shockwave, Vitality, Step, Relay, Quake, and Rhythm; Merge Mastery covers Pulse, Blast, Fault, Deflect, Tempering, and Concussive Merge; Reaper's Doctrine covers Executioner's Chain, Soul Harvest, Death Throes, Vengeance, Killer's Stride, Intimidating Kill, Chain Reaction, and Kill Chain. Scattered Steps supplies diagonal movement and diagonal strikes without spending stored diagonal charges while active. Six-Shooter resolves its projectile immediately after any legal move, including diagonal, leapfrog, and Stride moves; it passes friendly dice and does not consume attack buffs or provoke return damage. Inspiring Orders also boosts Commands offered by care packages, and applies only to dice that actually receive the Command's buff.
+Family mastery catalysts double every numeric effect of their family while leaving conditions and thresholds unchanged: Formation Doctrine covers Formation, Siege Tower, Shield Wall, Battle Square, Encircle, Corner Bastion, Corner Might, Linked Pips, and Shoulder to Shoulder; Leapfrog Mastery covers Momentum, Shockwave, Vitality, Step, Relay, Quake, and Rhythm; Merge Mastery covers Pulse, Blast, Fault, Deflect, Tempering, and Concussive Merge; Reaper's Doctrine covers Executioner's Chain, Soul Harvest, Death Throes, Vengeance, Killer's Stride, Intimidating Kill, Chain Reaction, and Kill Chain. Merging and leapfrog triggers are interchangeable: either event runs all owned leapfrog and merge catalysts and advances both run counters. Leapfrog Gambit and the healing catalysts (Mending Edge, Cauterizing Pulse, and Renewal) are outside the mastery families. The buff-scaling catalysts (Plated Edge, Juggernaut, Slipstream, Brutality, Battle Focus, Shatterplate, and Thornplate) are also outside the mastery families. Scattered Steps supplies diagonal movement and diagonal strikes without spending stored diagonal charges while active. Six-Shooter resolves its projectile immediately after any legal move, including diagonal, leapfrog, and Stride moves; it passes friendly dice and does not consume attack buffs or provoke return damage. Inspiring Orders also boosts Commands offered by care packages, and applies only to dice that actually receive the Command's buff.
 
 Commands target only dice currently on the field; temporary catalysts are the explicit wave-wide exception.
 
@@ -255,13 +273,13 @@ Every endless die already has **Leapfrog** by default and can jump over an adjac
 
 | Field card | Effect |
 | --- | --- |
-| **Rack Surge** | Advance each empty rack slot by 1 fill step |
+| **Rack Surge** | Fill all empty rack slots |
 | **Loaded Dice** | Fill the first empty rack slot with a 3 |
 | **Core Deflect** | The Core gains Deflect 1 |
 | **Field Repair** | Heal the Core 4 HP |
 | **Tactical Reserve** | Gain 1 extra action for the next wave |
 | **Rack Tune** | Upgrade the first ready rack die below 3 to 3 |
-| **Field Expansion** | Raise the max live dice on the field by 1 (repeatable; starts at 3, offered until the current deploy zone's cell count is reached) |
+| **Field Expansion** | Raise the max live dice on the field by 1 (repeatable; starts at 6, offered until the current deploy zone's cell count is reached) |
 
 Catalysts are excluded once owned. Routine catalyst power bonuses stay at +2 or less per trigger unless a family mastery doubles them; harder setup payoffs can exceed that (High Ground +3 damage, Merge Blast 3 splash damage, Corner Might +4 power), alongside Merge Pulse's next-turn +3 and Rampage's level 1 consecutive-attack growth. Multiple catalysts can still stack with each other. Field Repair, Rack Surge, Loaded Dice, Rack Tune, and Field Mending are filtered when their utility has no valid target; Field Expansion is filtered once the cap reaches the current deploy zone's cell count. Most damage bonuses apply to player-initiated attacks only, not enemy-initiated counterattacks; Heavy Pips, Reinforced Pips, Titan Pips, Last Stand, Corner Pocket, Lone Wolves, and Pack Tactics modify the die's base power. "Above" means the attacker's row is strictly smaller than the target's; Backstab and Sidestep Guard check whether the pre-attack cell lies outside the target enemy's locked attack path, while Brawler, Toe to Toe, Press Forward, and Into the Breach reward attacking inside it. Positional Stride/Cut/Pocket catalysts are evaluated dynamically from the die's current position and end when it leaves that spot. Formation catalysts are derived from live board geometry: Siege Tower pulses adjacent damage each enemy phase, Encircle crushes surrounded enemies, and Shield Wall/Battle Square/Corner Bastion/Corner Might grant refreshed Armor or next-attack power charges that are stripped as soon as the qualifying shape breaks. Old persistent upgrades were converted into catalysts and one-time tactics (Wind Step, Long Reach, Piercing Tips, Bulwark/Aegis, Backstab, Fresh Edge, Sharpened Pips, Rally, Rack Surge, Loaded Dice, Core Plating, and Field Repair), while Leapfrog became a default endless ability.
 
@@ -319,20 +337,19 @@ Puzzles and the lab keep the original fixed, cumulative unlocks by die level (se
 
 ### Endless waves
 
-Waves are deterministic for a run seed. The intro is stretched out so complexity arrives gradually: new enemy types unlock roughly every couple of waves, every third wave is a boss wave with an elite crowned leader, and generated waves from Wave 30 onward are seeded randomized compositions with periodic twists.
+Waves are deterministic for a run seed. The first three waves are a fixed gentle opening; Waves 4–23 use a seeded intro plan where the debut calendar and enemy order vary per run, with 8–11 of the 16 enemy kinds typically appearing by Wave 23 (some kinds are intentionally held back for the generated tail). Every third wave is a boss wave with an elite leader drawn per seed from a tier-appropriate pool. Generated waves from Wave 24 onward are seeded randomized compositions with periodic twists.
 
 | Waves | Arena | Introduction / spike |
 | --- | --- | --- |
-| 1–4 | 3×5 (tiny) | Wave 1 opens with 1 Grunt and 1 Runner; Wave 3 is a Boss elite Grunt; Wave 4 adds more Runners. Clearing Wave 4 grows the arena to 5×6 |
-| 5–8 | 5×6 (small) | Wave 6 is a Boss elite Brute; Wave 8 introduces Dasher. Clearing Wave 8 grows the arena to 7×8 |
-| 9–18 | 7×8 (large) | Wave 9 Boss elite Dasher, Wave 10 Striker, Wave 12 Boss elite Gunner, Wave 14 Launcher, Wave 16 Torch, Wave 18 Boss elite Toxic |
-| 19–27 | 7×8 (large) | Wave 19 Bomb Dropper, Wave 21 Boss elite Trident, Wave 22 Flame Thrower, Wave 24 Boss elite Cross, Wave 25 Mother, Wave 27 Boss elite Mother |
-| 28–29 | 7×8 (large) | Wave 28 introduces Teleporter, Wave 29 introduces Rhino |
-| 30+ | 7×8 (large) | Seeded randomized waves, all enemy types, boss every third wave, twists every couple of non-boss waves |
+| 1–3 | 3×5 (tiny) | Fixed opening: Wave 1 opens with 1 Grunt and 1 Runner; Wave 2 is 3 Grunts; Wave 3 is a Boss elite Grunt |
+| 4 | 3×5 (tiny) | Seeded intro begins; one new kind may debut. Clearing Wave 4 grows the arena to 5×6 |
+| 5–12 | 5×6 (small) | Randomized intro compositions with weighted debuts; bosses on Waves 6, 9, and 12. Clearing the Wave 12 boss grows the arena to 7×8 |
+| 13–23 | 7×8 (large) | Randomized intro continues; bosses on Waves 15, 18, and 21; kinds not yet introduced stay held back for the generated tail |
+| 24+ | 7×8 (large) | Seeded randomized waves using all enemy types, boss every third wave, twists every couple of non-boss waves |
 
-- **Boss waves:** every third wave is a focused difficulty spike with one elite leader (crowned, extra HP/attack, shown as **👑 Boss** in its tooltip). Intro boss waves trim support to at most one fodder enemy (for example, Wave 15 Brute is 10 HP / 8 attack); endless boss waves keep randomized support, start at +2 HP / +1 attack above their base kind, and scale +2 HP per 6-wave tier and +1 attack per two tiers, capped at +16 HP / +5 attack.
+- **Boss waves:** every third wave is a focused difficulty spike with one elite leader (crowned, extra HP/attack, shown as **👑 Boss** in its tooltip). Intro boss leaders are drawn per seed from tier-appropriate pools (early leaders from Grunt, Dasher, Striker, and light kinds; later pools widen to Brutes, gunners, hazards, Tridents/Crosses, Mothers, and Rhinos). Intro elite bonuses rise by wave: Wave 6 +2 HP / +1 attack, Wave 9 +3 / +1, Wave 12 +3 / +2, Waves 15, 18, and 21 +4 / +2; support is capped at 0–1 fodder early and 1–2 later. Endless boss waves keep randomized support, start at +2 HP / +1 attack above their base kind, and scale +2 HP per 6-wave tier and +1 attack per two tiers, capped at +16 HP / +5 attack.
 - **Twists:** later even non-boss waves bias the composition toward a signaled flavor: Ranged lanes, Swarm rush, Hazardous ground, or Heavy column.
-- **Fairness:** generated waves place unique spawns on edge cells outside the place zone, leave at least two edge cells free, cap simultaneous enemies, keep spawns far enough from the Core for an opening action, and stay within a threat budget. At runtime a spawn that would overlap a player die relocates above it first, then beside it, and only below when that die is on the top row. See [src/game/waveDirector.ts](./src/game/waveDirector.ts); tests validate generated waves across many seeds and verify introduction order, boss cadence, twist cadence, and spawn relocation.
+- **Fairness:** generated waves place unique spawns on edge cells outside the place zone, leave at least two edge cells free, cap simultaneous enemies, keep spawns far enough from the Core for an opening action, and stay within a threat budget. At runtime a spawn that would overlap a player die relocates above it first, then beside it, and only below when that die is on the top row. See [src/game/waveDirector.ts](./src/game/waveDirector.ts); tests validate generated waves across many seeds and verify seeded intro debut variation, boss cadence and spikes, twist cadence, arena growth, and spawn relocation.
 
 Existing dice and the Core keep their relative positions through expansion; hazards and projectiles are cleared when a wave ends. During expansion, the old board and tokens zoom out into their new framing, then new outer cells pop in with a slight stagger before the next wave's enemies appear.
 
@@ -363,15 +380,15 @@ All numbers are in [src/game/balance.ts](./src/game/balance.ts), [src/game/tacti
 | Bomb fuse / damage / radius | 3 turns / 2 damage / 2-cell orthogonal cross |
 | Launcher projectile speed | 1 cell per enemy phase |
 | Endless tactic offers | 3 cards side by side per cleared wave, every wave |
-| Catalyst tuning | Momentum/Shockwave 2, Vitality 3, Step/Relay/Wave Runner/Recovery Stride 1 charge, Head Start 2 extra actions, Kill Chain 1 extra action, Core Surge 2 extra actions, Heavy Pips level 3+ +1, Reinforced Pips level 4+ +1, Titan Pips level 5+ +1, Last Stand 1 HP +2, High Ground +3 damage / High Guard Armor 2, family mastery ×2, Inspiring Orders +1 command buff, Reinforcements level 1 at wave start, Six-Shooter level 6+ 2 damage / 4 cells, Lone Wolves/Pack Tactics +1 power at ≤3/≥6 dice, Scattered Steps diagonal at ≤3 dice, Executioner/Bloodied/Death Throes/Counterweight/Opportunist/Keen Edge/Vengeance/Soul Harvest 2, Merge Pulse 3 (next-turn only), Rampage level 1 +1 per consecutive attack (resets on a turn without attacking), Merge Blast 3 splash damage, Merge Fault 2 line damage, Leapfrog Quake 2 line damage, Stride-By 3 per crossed enemy, Chain Reaction 2 blast damage, Patient Edge +2 power, Rack Salvage 3 rack steps, Shield Wall Armor 3, Battle Square +3 power, Siege Tower 2 pulse damage, Encircle 4 damage, Corner Bastion Armor 4, Corner Might +4 power, Placement Guard Armor 2, Core Plating +1 max/3 heal; all triggered attack bonuses are next-attack except Merge Pulse's next-turn bonus |
+| Catalyst tuning | Momentum/Shockwave 2, Vitality 3, Step/Relay/Wave Runner/Recovery Stride 1 charge, Head Start 2 extra actions, Kill Chain 1 extra action, Core Surge 2 extra actions, Heavy Pips level 3+ +1, Reinforced Pips level 4+ +1, Titan Pips level 5+ +1, Last Stand 1 HP +2, High Ground +3 damage / High Guard Armor 2, family mastery ×2, Inspiring Orders +1 command buff, Reinforcements level 1 at wave start, Six-Shooter level 6+ 2 damage / 4 cells, Lone Wolves/Pack Tactics +1 power at ≤3/≥6 dice, Scattered Steps diagonal at ≤3 dice, Executioner/Bloodied/Death Throes/Counterweight/Opportunist/Keen Edge/Vengeance/Soul Harvest 2, Merge Pulse 3 (next-turn only), Rampage level 1 +1 per consecutive attack (resets on a turn without attacking), Merge Blast 3 splash damage, Merge Fault 2 line damage, Leapfrog Quake 2 line damage, Stride-By 3 per crossed enemy, Chain Reaction 2 blast damage, Patient Edge +2 power, Rack Salvage 3 rack steps, Shield Wall Armor 3, Battle Square +3 power, Siege Tower 2 pulse damage, Encircle 4 damage, Corner Bastion Armor 4, Corner Might +4 power, Placement Guard Armor 2, Core Plating +1 max/3 heal, merges and leapfrogs count as triggers for both families and advance both counters, Leapfrog Gambit random level 1-6 with HP set to that level, Mending Edge +1 power per healed die, Cauterizing Pulse 1 damage to 8-adjacent enemies once per heal source, Renewal every 3rd heal +1 extra action, Plated Edge +1 power per 2 total Armor (floor), Juggernaut +1 power per 2 Block (ceil), Slipstream +2 power per Stride charge spent, Brutality +2 power vs stunned enemies, Battle Focus Resist 1 while holding next-attack power, Shatterplate +3 power when Armor drops to 0 from a hit, Thornplate 1 damage to 8-adjacent enemies when Armor absorbs a hit; all triggered attack bonuses are next-attack except Merge Pulse's next-turn bonus |
 | Command tuning | Power commands scale by rarity: Common +2 (Battle Cry, Backstab, Fresh Edge, Sharpened Pips, Rally), Rare +5 (Last Push); Bulwark Armor 4, Aegis Deflect 1, Staggering Blow applies Stun 2, Leeching Strike 4 HP, Field Mending full heal, Clean Slate destroys all live dice and fills every rack slot with a level 3 die. Cornered Fury (≤3 dice) grants all live dice +1 next-attack power and Deflect 1; Phalanx (≥6 dice) grants all live dice Armor 2; Inspiring Orders adds +1 to each combat buff and ability charge they grant. Commands affect live dice currently on the field only. |
 | Temporary catalyst tuning | Warpath (+2 power on every attack), Ironhide (Resist 1 until wave clear), Sanguine Rite (heal 2 HP on every damaging attack). Repeatable; affects all current and later dice; expires on wave clear. |
-| Command/Field tuning | Default endless Leapfrog, Field Promotion cap level 3, Wind Step 3-cell stride, Long Reach power 2+, Piercing Tips power 3+, Field Repair 4 HP, Core Deflect 1 negated hit, Corner Cut one-cell diagonal move, Endless starts with 3 max live dice and Field Expansion adds 1 per pick (3× Common offer weight) |
+| Command/Field tuning | Default endless Leapfrog, Field Promotion cap level 3, Wind Step 3-cell stride, Long Reach power 2+, Piercing Tips power 3+, Field Repair 4 HP, Core Deflect 1 negated hit, Corner Cut one-cell diagonal move, Endless starts with 6 max live dice and Field Expansion adds 1 per pick (3× Common offer weight) |
 | Extra action tuning | One extra action skips the enemy phase (no countdown, enemy action, projectile, or hazard tick); Head Start grants 2 at wave start, Kill Chain grants 1 per player-initiated kill, Core Surge grants 2 per damaging Core hit |
 | Enemy additions | Teleporter (HP 3, attack 2, speed 2; teleports to top rows when damaged and alive), Rhino (base HP 5, attack 3, speed 2; Endless/lab major-threat bonus makes it 6 HP / 4 attack; 1-cell straight charge, rests 1–2 turns on walls and turns) |
 | Endless major-threat bonus | Brute +2 HP / +1 attack, Mother +2 HP / +1 attack, Rhino +1 HP / +1 attack, Gunner/Launcher/Flame Thrower +1 HP; applied to non-elite major spawns in Endless and all lab enemies |
-| Endless boss scaling | Intro leaders: Wave 3 Grunt 5/3, Wave 6 Brute 8/7, Wave 9 Dasher 5/3, Wave 12 Gunner 5/4, Wave 15 Brute 10/8, Wave 18 Toxic 7/4, Wave 21 Trident 7/4, Wave 24 Cross 7/4, Wave 27 Mother 9/5; endless bosses start at +2 HP / +1 attack above their base kind and scale +2 HP per 6-wave tier and +1 attack per two tiers, capped at +16 HP / +5 attack |
-| Endless wave composition | Major-threat costs: Brute 5; Flame Thrower, Mother, Rhino 4; Gunner, Launcher 3; each major capped at 1 per wave. Fodder costs: Grunt/Runner 1, Dasher 2; caps Grunt/Runner 6, Dasher 4. Fodder weights favored over mid-tier and major kinds; support budget = min(16, 7 + floor(0.25 × wave offset)) |
+| Endless boss scaling | Intro boss elites scale from +2 HP / +1 attack (Wave 6) through +4 HP / +2 attack (Waves 15–21), with leaders drawn from tiered seeded pools; generated bosses start at +2 HP / +1 attack above their base kind and scale +2 HP per 6-wave tier and +1 attack per two tiers, capped at +16 HP / +5 attack |
+| Endless wave composition | Intro Waves 4–23: 8–11 kinds by Wave 23, threat budget `min(12, 2 + floor(0.5 × (wave − 4)))`, up to 7 spawns, tier-gated debuts; generated tail support budget = min(16, 7 + floor(0.25 × wave offset)). Major-threat costs: Brute 5; Flame Thrower, Mother, Rhino 4; Gunner, Launcher 3; each major capped at 1 per wave. Fodder costs: Grunt/Runner 1, Dasher 2; caps Grunt/Runner 6, Dasher 4. Fodder weights favored over mid-tier and major kinds |
 | Puzzle / lab unlock thresholds | Jump 2, Diagonal 3, Pierce 4, Resist 1 at 6, Stride 8 |
 | Classic core / die cap | Core 15 HP (no healing); max die level 6; merging two Lv6 dice leaves one Lv6 at full HP |
 | Classic unlock ladder | Leapfrog all; Lv3 Diagonal; Lv4 Stride 2; Lv5 Resist 1; Lv6 Pierce 3 |

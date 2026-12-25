@@ -7,13 +7,30 @@ import { getWaveForRun, INTRO_WAVE_COUNT } from './waveDirector';
 describe('next wave preview', () => {
   it('aggregates identical enemies and keeps an elite boss separate', () => {
     const wave = getWaveForRun(2, 11);
+    expect(wave.isBoss).toBe(true);
     const composition = getWaveEnemyComposition(wave);
 
     expect(composition).toHaveLength(2);
-    expect(composition[0]).toMatchObject({ kind: 'grunt', count: 1, elite: false });
-    expect(composition[1]).toMatchObject({ kind: 'gunner', count: 1, elite: true });
-    expect(composition[1]?.attack).toBeGreaterThan(ENEMY_STATS.gunner.attack);
-    expect(composition[1]?.hp).toBeGreaterThan(ENEMY_STATS.gunner.hp);
+    const eliteEntry = composition.find((entry) => entry.elite);
+    const supportEntry = composition.find((entry) => !entry.elite);
+    expect(eliteEntry).toBeDefined();
+    expect(supportEntry).toBeDefined();
+    if (!eliteEntry || !supportEntry) {
+      return;
+    }
+    const eliteSpawn = wave.spawns.find((spawn) => spawn.elite === true);
+    expect(eliteSpawn).toBeDefined();
+    if (!eliteSpawn) {
+      return;
+    }
+    const base = ENEMY_STATS[eliteSpawn.kind];
+    expect(eliteEntry.count).toBe(1);
+    expect(supportEntry.count).toBe(1);
+    expect(eliteEntry.kind).toBe(eliteSpawn.kind);
+    expect(eliteEntry.hp).toBe(base.hp + (eliteSpawn.hpBonus ?? 0));
+    expect(eliteEntry.attack).toBe(base.attack + (eliteSpawn.attackBonus ?? 0));
+    expect(eliteEntry.hp).toBeGreaterThan(base.hp);
+    expect(eliteEntry.attack).toBeGreaterThan(base.attack);
     expect(composition.reduce((total, entry) => total + entry.count, 0)).toBe(wave.spawns.length);
   });
 

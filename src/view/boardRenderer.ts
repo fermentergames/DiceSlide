@@ -80,6 +80,7 @@ import {
 const EXPAND_ZOOM_MS = 360;
 const EXPAND_POP_MS = 280;
 const EXPAND_STAGGER_MS = 60;
+const ELITE_ENEMY_SCALE = 2;
 export const ARENA_EXPAND_ANIM_MS = 840;
 
 interface IdleConfig {
@@ -249,6 +250,48 @@ interface Layout {
   originY: number;
   slot: number;
   gap: number;
+}
+
+function enemySizeFactor(kind: EnemyKind): number {
+  if (kind === 'brute') {
+    return 0.84;
+  }
+  if (kind === 'runner') {
+    return 0.72;
+  }
+  if (kind === 'launcher') {
+    return 0.8;
+  }
+  if (kind === 'mother') {
+    return 0.86;
+  }
+  if (kind === 'bombDropper') {
+    return 0.82;
+  }
+  if (kind === 'trident' || kind === 'cross') {
+    return 0.76;
+  }
+  return 0.78;
+}
+
+export function enemyVisualScale(baseScale: number, elite: boolean): number {
+  return elite ? baseScale * ELITE_ENEMY_SCALE : baseScale;
+}
+
+export const STUN_SPIN_PERIOD_MS = 1400;
+
+export function stunSpinAngle(now: number, reducedMotion: boolean): number {
+  if (reducedMotion) {
+    return 0;
+  }
+  const phase = ((now % STUN_SPIN_PERIOD_MS) + STUN_SPIN_PERIOD_MS) % STUN_SPIN_PERIOD_MS;
+  return (phase / STUN_SPIN_PERIOD_MS) * Math.PI * 2;
+}
+
+/** Distance from the cell center up to the baseline for the boss crown. */
+function enemyCrownAnchor(kind: EnemyKind, layout: Layout, scale: number): number {
+  const tile = layout.slot - layout.gap;
+  return tile * 0.035 + tile * enemySizeFactor(kind) * scale * 0.44;
 }
 
 interface AttackBump {
@@ -457,6 +500,7 @@ type Ghost =
   | {
       kind: 'enemy';
       enemyKind: EnemyKind;
+      elite: boolean;
       attack: number;
       hp: number;
       maxHp: number;
@@ -1099,6 +1143,7 @@ export class BoardRenderer {
       this.ghosts.push({
         kind: 'enemy',
         enemyKind: enemy.kind,
+        elite: enemy.elite === true,
         attack: enemy.attack,
         hp: enemy.hp,
         maxHp: enemy.maxHp,
@@ -2036,7 +2081,7 @@ export class BoardRenderer {
       if (!visual) {
         continue;
       }
-      const scale = visual.scale * (visual.enemy.elite ? 1.08 : 1);
+      const scale = enemyVisualScale(visual.scale, visual.enemy.elite === true);
       const bump = this.enemyBumpOffset(visual.enemy.id, layout, now);
       const pain = this.enemyPainVisual(visual.enemy.id, layout, now);
       ctx.save();
@@ -2061,8 +2106,8 @@ export class BoardRenderer {
         this.drawEliteCrown(
           ctx,
           visual.center.x + bump.x,
-          visual.center.y + bump.y - tokenLayout.slot * 0.34,
-          tokenLayout.slot,
+          visual.center.y + bump.y - enemyCrownAnchor(visual.enemy.kind, tokenLayout, scale),
+          tokenLayout.slot * scale,
         );
       }
       ctx.restore();
@@ -2093,6 +2138,7 @@ export class BoardRenderer {
         alpha = 1 - fade;
         scale = 1 - 0.18 * fade;
       }
+      scale = enemyVisualScale(scale, staged.enemy.elite === true);
       const pain = this.enemyPainVisual(staged.enemy.id, layout, now);
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -2116,8 +2162,8 @@ export class BoardRenderer {
         this.drawEliteCrown(
           ctx,
           center.x + bump.x,
-          center.y + bump.y - tokenLayout.slot * 0.34,
-          tokenLayout.slot,
+          center.y + bump.y - enemyCrownAnchor(staged.enemy.kind, tokenLayout, scale),
+          tokenLayout.slot * scale,
         );
       }
       ctx.restore();
@@ -4082,9 +4128,7 @@ export class BoardRenderer {
         scale = pulseScale(now, this.animStart, 240, 0.12, this.reducedMotion);
       }
 
-      if (enemy.elite) {
-        scale *= 1.08;
-      }
+      scale = enemyVisualScale(scale, enemy.elite === true);
       const idleConfig = IDLE_ANIM[enemy.kind];
       const idle = idleSquish(
         now,
@@ -4127,13 +4171,28 @@ export class BoardRenderer {
         attacking,
         stunned,
         pain,
+        stunSpinAngle(now, this.reducedMotion),
       );
       if (enemy.elite) {
-        this.drawEliteCrown(ctx, center.x, center.y - tokenLayout.slot * 0.34, tokenLayout.slot);
+        this.drawEliteCrown(
+          ctx,
+          center.x,
+          center.y - enemyCrownAnchor(enemy.kind, tokenLayout, scale),
+          tokenLayout.slot * scale,
+        );
       }
       if (!stunned) {
         const urgent = enemy.countdown === 1 || intent?.actsNextAction === true;
-        this.drawCountdownChip(ctx, center.x, center.y, enemy.countdown, tokenLayout, now, urgent);
+        this.drawCountdownChip(
+          ctx,
+          center.x,
+          center.y,
+          enemy.countdown,
+          tokenLayout,
+          now,
+          urgent,
+          enemy.elite ? ELITE_ENEMY_SCALE : 1,
+        );
       }
     }
   }
@@ -4180,24 +4239,11 @@ export class BoardRenderer {
     attacking: boolean,
     stunned: boolean,
     pain: EnemyPainVisual = NEUTRAL_PAIN,
+    stunSpin = 0,
   ): void {
     const look = ENEMY_LOOKS[kind];
     const tile = layout.slot - layout.gap;
-    const sizeFactor =
-      kind === 'brute'
-        ? 0.84
-        : kind === 'runner'
-          ? 0.72
-          : kind === 'launcher'
-            ? 0.8
-            : kind === 'mother'
-              ? 0.86
-              : kind === 'bombDropper'
-                ? 0.82
-                : kind === 'trident' || kind === 'cross'
-                  ? 0.76
-                  : 0.78;
-    const baseSize = tile * sizeFactor * scale;
+    const baseSize = tile * enemySizeFactor(kind) * scale;
     const bodyCx = cx + pain.shakeX;
     const bodyCy = cy - tile * 0.035 + pain.shakeY;
     const stroke = Math.max(2, layout.slot * 0.048);
@@ -4511,15 +4557,15 @@ export class BoardRenderer {
 
       if (stunned) {
         ctx.strokeStyle = COLORS.ink;
-        ctx.lineWidth = Math.max(1.2, baseSize * 0.045);
+        ctx.lineWidth = Math.max(1.1, eyeR * 0.22);
         ctx.lineCap = 'round';
         for (const eyeX of [leftEyeX, rightEyeX]) {
           ctx.beginPath();
-          const steps = 24;
+          const steps = 32;
           for (let step = 0; step <= steps; step += 1) {
             const t = step / steps;
-            const angle = t * Math.PI * 2 * 1.75;
-            const radius = eyeR * (0.12 + 0.82 * t);
+            const angle = stunSpin + t * Math.PI * 2 * 1.5;
+            const radius = eyeR * (0.16 + 0.64 * t);
             const x = eyeX + Math.cos(angle) * radius;
             const y = eyeY + Math.sin(angle) * radius;
             if (step === 0) {
@@ -4656,12 +4702,13 @@ export class BoardRenderer {
     layout: Layout,
     now: number,
     urgent: boolean,
+    offsetScale = 1,
   ): void {
     const radius = Math.max(7.5, layout.slot * 0.135);
     const pulse = urgent && !this.reducedMotion ? 1 + 0.09 * Math.sin(now / 170) : 1;
     const chipRadius = radius * pulse;
-    const x = cx + layout.slot * 0.3;
-    const y = cy - layout.slot * 0.3;
+    const x = cx + layout.slot * 0.3 * offsetScale;
+    const y = cy - layout.slot * 0.3 * offsetScale;
     ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, chipRadius, 0, Math.PI * 2);
@@ -4726,10 +4773,11 @@ export class BoardRenderer {
       }
       ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - easeOutCubic(p));
-      const scale = 1 - 0.3 * p;
+      const baseScale = 1 - 0.3 * p;
       if (ghost.kind === 'die') {
-        this.drawDie(ctx, x, y, ghost.level, ghost.hp, ghostLayout, scale, false, IDLE_NEUTRAL);
+        this.drawDie(ctx, x, y, ghost.level, ghost.hp, ghostLayout, baseScale, false, IDLE_NEUTRAL);
       } else {
+        const scale = enemyVisualScale(baseScale, ghost.elite);
         this.drawEnemyBody(
           ctx,
           x,
@@ -4745,6 +4793,14 @@ export class BoardRenderer {
           false,
           false,
         );
+        if (ghost.elite) {
+          this.drawEliteCrown(
+            ctx,
+            x,
+            y - enemyCrownAnchor(ghost.enemyKind, ghostLayout, scale),
+            ghostLayout.slot * scale,
+          );
+        }
       }
       ctx.restore();
     }

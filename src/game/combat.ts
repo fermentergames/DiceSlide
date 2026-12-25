@@ -16,7 +16,10 @@ import {
   getNextTurnPower,
   getTempCatalystResist,
   getTimedResist,
+  getTotalArmor,
   hasCatalyst,
+  hasNextAttackPower,
+  isEndless,
   TACTIC_TUNING,
 } from './tactics';
 
@@ -83,6 +86,7 @@ interface DefenseSnapshot {
   abilityResist: number;
   timedResist: number;
   tempCatalystResist: number;
+  catalystResist: number;
 }
 
 export interface IncomingDamageResolution {
@@ -95,9 +99,21 @@ export interface IncomingDamageResolution {
   abilityResistReduced: number;
   timedResistReduced: number;
   tempCatalystReduced: number;
+  catalystResistReduced: number;
 }
 
-function captureDefense(state: GameState, die: PlayerDie): DefenseSnapshot {
+function captureDefense(
+  state: GameState,
+  die: PlayerDie,
+  options: { ignoreBattleFocus?: boolean } = {},
+): DefenseSnapshot {
+  const battleFocus =
+    !options.ignoreBattleFocus &&
+    isEndless(state) &&
+    hasCatalyst(state, 'battleFocus') &&
+    hasNextAttackPower(die)
+      ? TACTIC_TUNING.battleFocusResist
+      : 0;
   return {
     deflectCharges: die.buffs.deflectCharges,
     blockNext: die.buffs.blockNext,
@@ -108,6 +124,7 @@ function captureDefense(state: GameState, die: PlayerDie): DefenseSnapshot {
     abilityResist: getDieAbilities(state, die).resist,
     timedResist: getTimedResist(die),
     tempCatalystResist: getTempCatalystResist(state),
+    catalystResist: battleFocus,
   };
 }
 
@@ -134,6 +151,7 @@ function emptyDefenseResolution(): IncomingDamageResolution {
     abilityResistReduced: 0,
     timedResistReduced: 0,
     tempCatalystReduced: 0,
+    catalystResistReduced: 0,
   };
 }
 
@@ -193,21 +211,34 @@ function resolveDefenseDamage(defense: DefenseSnapshot, raw: number): IncomingDa
     remaining -= tempCatalystReduced;
   }
 
+  let catalystResistReduced = 0;
+  if (remaining > 0) {
+    catalystResistReduced = Math.min(remaining, defense.catalystResist);
+    remaining -= catalystResistReduced;
+  }
+
   return {
     damage: remaining,
     absorbedBy,
     deflectConsumed: false,
     blockAbsorbed,
     armorAbsorbed,
-    resistReduced: abilityResistReduced + timedResistReduced + tempCatalystReduced,
+    resistReduced:
+      abilityResistReduced + timedResistReduced + tempCatalystReduced + catalystResistReduced,
     abilityResistReduced,
     timedResistReduced,
     tempCatalystReduced,
+    catalystResistReduced,
   };
 }
 
-export function getIncomingDamage(state: GameState, die: PlayerDie, raw: number): number {
-  return resolveDefenseDamage(captureDefense(state, die), raw).damage;
+export function getIncomingDamage(
+  state: GameState,
+  die: PlayerDie,
+  raw: number,
+  options: { ignoreBattleFocus?: boolean } = {},
+): number {
+  return resolveDefenseDamage(captureDefense(state, die, options), raw).damage;
 }
 
 /** Final incoming damage plus the defensive layers consumed or reduced. */
@@ -249,6 +280,20 @@ export function getDieAttackDamage(
     enemy.maxHp >= TACTIC_TUNING.giantSlayerMinEnemyMaxHp
   ) {
     damage += TACTIC_TUNING.giantSlayerPower;
+  }
+  if (isEndless(state)) {
+    if (hasCatalyst(state, 'platedEdge')) {
+      damage += Math.floor(getTotalArmor(die) / TACTIC_TUNING.platedEdgeArmorPerPower);
+    }
+    if (hasCatalyst(state, 'juggernaut')) {
+      damage += Math.ceil(
+        (die.buffs.blockNext + die.buffs.shoulderGuardBlock) /
+          TACTIC_TUNING.juggernautBlockPerPower,
+      );
+    }
+    if (hasCatalyst(state, 'brutality') && isEnemyStunned(enemy)) {
+      damage += TACTIC_TUNING.brutalityPower;
+    }
   }
   return damage;
 }
@@ -310,11 +355,16 @@ function isDirectionallySafe(enemy: Enemy, die: PlayerDie): boolean {
   return !isEnemyDueThisTurn(enemy) || !enemyIntentThreatensPos(enemy, die.pos);
 }
 
-function enemyReturnDamage(state: GameState, enemy: Enemy, die: PlayerDie): number {
+function enemyReturnDamage(
+  state: GameState,
+  enemy: Enemy,
+  die: PlayerDie,
+  ignoreBattleFocus = false,
+): number {
   if (COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die)) {
     return 0;
   }
-  return getIncomingDamage(state, die, enemy.attack);
+  return getIncomingDamage(state, die, enemy.attack, { ignoreBattleFocus });
 }
 
 /** Pure single-hit defense simulation used when several counterattacks are previewed. */
@@ -374,7 +424,9 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
         return null;
       }
       const chosenEnemy = findEnemyAt(state.enemies, to);
-      const defense = captureDefense(state, die);
+      // Attacking consumes next-attack power buffs before the counterattack resolves,
+      // so Battle Focus is inactive for return-damage previews.
+      const defense = captureDefense(state, die, { ignoreBattleFocus: true });
       const targets = enemies.map((enemy): PierceTargetPreview => {
         const attackDamage = getDieAttackDamage(state, die, enemy, from);
         const enemyHpAfter = Math.max(0, enemy.hp - attackDamage);
@@ -431,7 +483,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
   }
   const dieAttack = getDieAttackDamage(state, die, enemy, from);
   const enemyHpAfter = Math.max(0, enemy.hp - dieAttack);
-  const returnDamage = enemyReturnDamage(state, enemy, die);
+  const returnDamage = enemyReturnDamage(state, enemy, die, true);
   const dieHpAfter = Math.max(0, die.hp - returnDamage);
   const enemyRemoved = enemyHpAfter <= 0;
   return {

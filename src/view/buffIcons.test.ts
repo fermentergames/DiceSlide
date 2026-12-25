@@ -67,6 +67,22 @@ describe('tactic buff icon metadata', () => {
     ).toEqual([{ word: 'stun 2', icon: 'stun' }]);
   });
 
+  it('tokenizes healing terms and heal amounts with the heal icon', () => {
+    const text = 'On healing a die, the healed die heals 3 HP; every 3rd heal repeats.';
+    const segments = tokenizeTacticDescription(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
+    ).toEqual([
+      { word: 'healing', icon: 'heal' },
+      { word: 'healed', icon: 'heal' },
+      { word: 'heals 3 hp', icon: 'heal' },
+      { word: 'heal', icon: 'heal' },
+    ]);
+  });
+
   it('only icons the capitalized Block game term, not the verb', () => {
     const text =
       'All dice gain 1 Stride charge: move up to 3 cells in a line; only walls block.';
@@ -80,5 +96,19 @@ describe('tactic buff icon metadata', () => {
     expect(
       tokenizeTacticDescription('Block 4').some((segment) => segment.icon === 'block'),
     ).toBe(true);
+  });
+
+  it('tokenizes lowercase and capitalized Leapfrog terms with the jump icon', () => {
+    const text = 'Dice can leapfrog over enemies; Leapfrog effects trigger.';
+    const segments = tokenizeTacticDescription(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text, icon: segment.icon })),
+    ).toEqual([
+      { word: 'leapfrog', icon: 'jump' },
+      { word: 'Leapfrog', icon: 'jump' },
+    ]);
   });
 });

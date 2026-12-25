@@ -406,10 +406,11 @@ describe('commands and field cards', () => {
     });
     const events: GameEvent[] = [];
     applyTactic(state, 'rackSurge', events);
-    expect(state.rack[0]?.fillTurns).toBe(1);
+    expect(state.rack[0]?.die).not.toBeNull();
     expect(state.rack[1]?.die).not.toBeNull();
     expect(state.rack[2]?.die).not.toBeNull();
-    expect(events.filter((event) => event.type === 'rackSlotFilled')).toHaveLength(2);
+    expect(state.rack.every((slot) => slot.fillTurns === 0)).toBe(true);
+    expect(events.filter((event) => event.type === 'rackSlotFilled')).toHaveLength(3);
 
     const loaded = makeState({ rack: [{ die: null, fillTurns: 0 }, { die: 1, fillTurns: 0 }, { die: 2, fillTurns: 0 }] });
     const loadedEvents: GameEvent[] = [];
@@ -421,6 +422,23 @@ describe('commands and field cards', () => {
     expect(state.core.deflectCharges).toBe(1);
     applyTactic(state, 'fieldRepair', []);
     expect(state.core.hp).toBe(8);
+  });
+
+  it('fills every empty rack slot and leaves ready slots untouched', () => {
+    const state = makeState({
+      rack: [
+        { die: null, fillTurns: 0 },
+        { die: 2, fillTurns: 0 },
+        { die: null, fillTurns: 2 },
+      ],
+    });
+    const events: GameEvent[] = [];
+    applyTactic(state, 'rackSurge', events);
+    expect(state.rack[0]?.die).not.toBeNull();
+    expect(state.rack[1]).toEqual({ die: 2, fillTurns: 0 });
+    expect(state.rack[2]?.die).not.toBeNull();
+    expect(state.rack[2]?.fillTurns).toBe(0);
+    expect(events.filter((event) => event.type === 'rackSlotFilled')).toHaveLength(2);
   });
 });
 
@@ -609,6 +627,7 @@ describe('temporary buff lifecycle', () => {
       abilityResistReduced: 0,
       timedResistReduced: 1,
       tempCatalystReduced: 1,
+      catalystResistReduced: 0,
     });
     expect(stacked.buffs).toMatchObject({
       deflectCharges: 0,
@@ -1211,7 +1230,7 @@ describe('new endless power, stride, and extra-action catalysts', () => {
     expect(description).toContain(
       `Corner spaces give dice Stride ${TACTIC_TUNING.positionalStrideDistance} while on them`,
     );
-    expect(description).toContain('goes away when the die leaves the corner space');
+    expect(description).toContain('it ends when they leave');
   });
 
   it('skips the enemy phase while extra actions remain', () => {
@@ -2181,6 +2200,7 @@ describe('temporary catalysts', () => {
       abilityResistReduced: 0,
       timedResistReduced: 0,
       tempCatalystReduced: 1,
+      catalystResistReduced: 0,
     });
     expect(die.buffs.blockNext).toBe(0);
     expect(absorbIncomingDamage(state, die, 5)).toEqual({
@@ -2193,6 +2213,7 @@ describe('temporary catalysts', () => {
       abilityResistReduced: 0,
       timedResistReduced: 0,
       tempCatalystReduced: 1,
+      catalystResistReduced: 0,
     });
 
     const deflected = makeDie(2, { c: 2, r: 3 }, 5, 5, { deflectCharges: 1 });
@@ -2206,6 +2227,7 @@ describe('temporary catalysts', () => {
       abilityResistReduced: 0,
       timedResistReduced: 0,
       tempCatalystReduced: 0,
+      catalystResistReduced: 0,
     });
     expect(deflected.buffs.deflectCharges).toBe(0);
   });

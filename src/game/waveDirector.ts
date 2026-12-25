@@ -79,23 +79,20 @@ interface IntroSpec {
   isBoss: boolean;
   leader?: { kind: EnemyKind; hpBonus: number; attackBonus: number };
   counts: Partial<Record<EnemyKind, number>>;
-  unlocked: EnemyKind[];
 }
 
-const INTRO_SPECS: readonly IntroSpec[] = [
+const OPENING_SPECS: readonly IntroSpec[] = [
   {
     grid: 'tiny',
     expandAfterClear: false,
     isBoss: false,
     counts: { runner: 1, grunt: 1 },
-    unlocked: ['grunt', 'runner'],
   },
   {
     grid: 'tiny',
     expandAfterClear: false,
     isBoss: false,
     counts: { grunt: 3 },
-    unlocked: ['grunt'],
   },
   {
     grid: 'tiny',
@@ -103,380 +100,12 @@ const INTRO_SPECS: readonly IntroSpec[] = [
     isBoss: true,
     leader: { kind: 'grunt', hpBonus: 2, attackBonus: 1 },
     counts: {},
-    unlocked: ['grunt'],
-  },
-  {
-    grid: 'tiny',
-    expandAfterClear: true,
-    isBoss: false,
-    counts: { grunt: 1, runner: 2 },
-    unlocked: ['grunt', 'runner'],
-  },
-  {
-    grid: 'small',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { grunt: 2, runner: 2 },
-    unlocked: ['grunt', 'runner'],
-  },
-  {
-    grid: 'small',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'brute', hpBonus: 2, attackBonus: 1 },
-    counts: {},
-    unlocked: ['grunt', 'runner', 'brute'],
-  },
-  {
-    grid: 'small',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { grunt: 1, runner: 1, brute: 1 },
-    unlocked: ['grunt', 'runner', 'brute'],
-  },
-  {
-    grid: 'small',
-    expandAfterClear: true,
-    isBoss: false,
-    counts: { grunt: 1, runner: 1, dasher: 1 },
-    unlocked: ['grunt', 'runner', 'brute', 'dasher'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'dasher', hpBonus: 3, attackBonus: 1 },
-    counts: {},
-    unlocked: ['grunt', 'runner', 'brute', 'dasher'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { striker: 2, grunt: 2, runner: 1 },
-    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { striker: 1, grunt: 2, runner: 2, dasher: 1 },
-    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'gunner', hpBonus: 3, attackBonus: 2 },
-    counts: { grunt: 1 },
-    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { grunt: 2, runner: 2, dasher: 1, striker: 1 },
-    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { launcher: 2, grunt: 2, runner: 1, dasher: 1 },
-    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner', 'launcher'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'brute', hpBonus: 4, attackBonus: 2 },
-    counts: { grunt: 1 },
-    unlocked: ['grunt', 'runner', 'brute', 'dasher', 'striker', 'gunner', 'launcher'],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { torch: 2, grunt: 2, runner: 1, launcher: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { torch: 1, striker: 1, gunner: 1, runner: 2, grunt: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'toxic', hpBonus: 4, attackBonus: 2 },
-    counts: { runner: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { bombDropper: 2, grunt: 1, runner: 1, dasher: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { bombDropper: 1, torch: 1, launcher: 1, runner: 2 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'trident', hpBonus: 4, attackBonus: 2 },
-    counts: { grunt: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { flameThrower: 2, grunt: 2, runner: 1, bombDropper: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { flameThrower: 1, trident: 1, gunner: 1, runner: 2 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'cross', hpBonus: 4, attackBonus: 2 },
-    counts: { grunt: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-      'cross',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { mother: 1, runner: 2, grunt: 1, bombDropper: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-      'cross',
-      'mother',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { mother: 1, cross: 1, flameThrower: 1, runner: 2 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-      'cross',
-      'mother',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: true,
-    leader: { kind: 'mother', hpBonus: 4, attackBonus: 2 },
-    counts: { runner: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-      'cross',
-      'mother',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { teleporter: 2, grunt: 2, runner: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-      'cross',
-      'mother',
-      'teleporter',
-    ],
-  },
-  {
-    grid: 'large',
-    expandAfterClear: false,
-    isBoss: false,
-    counts: { rhino: 2, grunt: 2, runner: 1 },
-    unlocked: [
-      'grunt',
-      'runner',
-      'brute',
-      'dasher',
-      'striker',
-      'gunner',
-      'launcher',
-      'torch',
-      'toxic',
-      'bombDropper',
-      'trident',
-      'flameThrower',
-      'cross',
-      'mother',
-      'rhino',
-    ],
   },
 ];
 
-export const INTRO_WAVE_COUNT = INTRO_SPECS.length;
+export const INTRO_WAVE_COUNT = 23;
+
+const OPENING_WAVE_COUNT = OPENING_SPECS.length;
 
 interface WaveTwist {
   id: string;
@@ -571,6 +200,235 @@ const ENEMY_BASE_WEIGHT: Record<EnemyKind, number> = {
   rhino: 0.4,
 };
 
+interface BossBonus {
+  hpBonus: number;
+  attackBonus: number;
+}
+
+const INTRO_START_WAVE = OPENING_WAVE_COUNT + 1;
+const INTRO_PLAN_RNG_SALT = 0x6d2b79f5;
+const INTRO_TARGET_UNIQUE_MIN = 8;
+const INTRO_TARGET_UNIQUE_SPREAD = 4;
+const INTRO_OPENING_KINDS: readonly EnemyKind[] = ['grunt', 'runner'];
+const INTRO_DEBUT_CANDIDATES: readonly EnemyKind[] = ENEMY_KINDS.filter(
+  (kind) => !INTRO_OPENING_KINDS.includes(kind),
+);
+const INTRO_MIN_DEBUT_WAVE: Record<EnemyKind, number> = {
+  grunt: 0,
+  runner: 0,
+  dasher: 4,
+  striker: 4,
+  torch: 4,
+  toxic: 4,
+  bombDropper: 4,
+  gunner: 6,
+  launcher: 6,
+  teleporter: 6,
+  trident: 6,
+  cross: 6,
+  brute: 9,
+  flameThrower: 9,
+  mother: 9,
+  rhino: 9,
+};
+const INTRO_EARLY_BOSS_POOL: readonly EnemyKind[] = [
+  'grunt',
+  'dasher',
+  'striker',
+  'torch',
+  'toxic',
+  'bombDropper',
+];
+const INTRO_MID_BOSS_POOL: readonly EnemyKind[] = [
+  'grunt',
+  'dasher',
+  'striker',
+  'torch',
+  'toxic',
+  'bombDropper',
+  'brute',
+  'gunner',
+  'launcher',
+  'teleporter',
+  'trident',
+  'cross',
+];
+const INTRO_LATE_BOSS_POOL: readonly EnemyKind[] = ENEMY_KINDS.filter((kind) => kind !== 'runner');
+const INTRO_FODDER_KINDS: readonly EnemyKind[] = ['grunt', 'runner', 'dasher'];
+const INTRO_BOSS_BONUSES: readonly BossBonus[] = [
+  { hpBonus: 2, attackBonus: 1 },
+  { hpBonus: 2, attackBonus: 1 },
+  { hpBonus: 3, attackBonus: 1 },
+  { hpBonus: 3, attackBonus: 2 },
+  { hpBonus: 4, attackBonus: 2 },
+  { hpBonus: 4, attackBonus: 2 },
+  { hpBonus: 4, attackBonus: 2 },
+];
+const INTRO_BUDGET_BASE = 2;
+const INTRO_BUDGET_PER_WAVE = 0.5;
+const INTRO_BUDGET_CAP = 12;
+const INTRO_SPAWN_BASE = 2;
+const INTRO_SPAWN_CAP = 7;
+
+interface IntroWavePlan {
+  unlocked: readonly EnemyKind[];
+  debutKind: EnemyKind | null;
+  leader: { kind: EnemyKind; hpBonus: number; attackBonus: number } | null;
+  isBoss: boolean;
+  grid: GridPresetName;
+  expandAfterClear: boolean;
+}
+
+function introGridForWave(waveNumber: number): GridPresetName {
+  if (waveNumber <= 4) return 'tiny';
+  if (waveNumber <= 12) return 'small';
+  return 'large';
+}
+
+function introExpandAfterClear(waveNumber: number): boolean {
+  return waveNumber === 4 || waveNumber === 12;
+}
+
+function introBossPool(waveNumber: number): readonly EnemyKind[] {
+  if (waveNumber <= 6) return INTRO_EARLY_BOSS_POOL;
+  if (waveNumber <= 12) return INTRO_MID_BOSS_POOL;
+  return INTRO_LATE_BOSS_POOL;
+}
+
+function introBossBonus(waveNumber: number): BossBonus {
+  const index = Math.max(0, Math.floor(waveNumber / 3) - 1);
+  return (
+    INTRO_BOSS_BONUSES[Math.min(index, INTRO_BOSS_BONUSES.length - 1)] ?? {
+      hpBonus: 2,
+      attackBonus: 1,
+    }
+  );
+}
+
+function introWaveBudget(waveNumber: number): number {
+  return Math.min(
+    INTRO_BUDGET_CAP,
+    INTRO_BUDGET_BASE + Math.floor((waveNumber - INTRO_START_WAVE) * INTRO_BUDGET_PER_WAVE),
+  );
+}
+
+function introTargetCount(waveNumber: number): number {
+  return Math.min(
+    INTRO_SPAWN_CAP,
+    INTRO_SPAWN_BASE + Math.floor((waveNumber - INTRO_START_WAVE) / 3),
+  );
+}
+
+function introCompositionWeight(kind: EnemyKind): number {
+  if (kind === 'grunt' || kind === 'runner') return 1.5;
+  if (kind === 'dasher') return 1.2;
+  return Math.max(0.7, ENEMY_BASE_WEIGHT[kind] * 2.2);
+}
+
+function introDebutWaveWeight(waveNumber: number): number {
+  const progress = (waveNumber - INTRO_START_WAVE) / (INTRO_WAVE_COUNT - INTRO_START_WAVE);
+  return 3 - progress * 1.5 + (waveNumber % 3 === 0 ? 2.5 : 0);
+}
+
+function chooseIntroDebutWaves(rng: WaveRng, count: number): Set<number> {
+  const selected = new Set<number>();
+  if (count <= 0) return selected;
+  const firstWave = rng.next() < 0.6 ? 4 : 5;
+  selected.add(firstWave);
+  const candidates: Array<{ waveNumber: number; weight: number }> = [];
+  for (let waveNumber = INTRO_START_WAVE; waveNumber <= INTRO_WAVE_COUNT; waveNumber += 1) {
+    if (waveNumber === firstWave) continue;
+    candidates.push({ waveNumber, weight: introDebutWaveWeight(waveNumber) });
+  }
+  while (selected.size < count && candidates.length > 0) {
+    const total = candidates.reduce((sum, candidate) => sum + candidate.weight, 0);
+    let roll = rng.next() * total;
+    let chosenIndex = candidates.length - 1;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const candidate = candidates[index];
+      if (!candidate) continue;
+      roll -= candidate.weight;
+      if (roll <= 0) {
+        chosenIndex = index;
+        break;
+      }
+    }
+    const chosen = candidates[chosenIndex];
+    if (!chosen) break;
+    selected.add(chosen.waveNumber);
+    candidates.splice(chosenIndex, 1);
+  }
+  return selected;
+}
+
+function pickWeightedFromPool(
+  rng: WaveRng,
+  pool: readonly EnemyKind[],
+  weight: (kind: EnemyKind) => number = (kind) => ENEMY_BASE_WEIGHT[kind],
+): EnemyKind | null {
+  if (pool.length === 0) return null;
+  const weights = pool.map((kind) => Math.max(0, weight(kind)));
+  const total = weights.reduce((sum, value) => sum + value, 0);
+  if (total <= 0) return rng.pick(pool);
+  let roll = rng.next() * total;
+  for (let index = 0; index < pool.length; index += 1) {
+    roll -= weights[index] ?? 0;
+    if (roll <= 0) return pool[index] ?? null;
+  }
+  return pool[pool.length - 1] ?? null;
+}
+
+function buildIntroPlan(seed: number, throughWaveIndex: number): IntroWavePlan[] {
+  const planRng = makeWaveRng(seed, INTRO_PLAN_RNG_SALT);
+  const targetUnique = INTRO_TARGET_UNIQUE_MIN + planRng.int(INTRO_TARGET_UNIQUE_SPREAD);
+  const debutWaves = chooseIntroDebutWaves(
+    planRng,
+    Math.max(0, targetUnique - INTRO_OPENING_KINDS.length),
+  );
+  const unlocked: EnemyKind[] = [...INTRO_OPENING_KINDS];
+  const plan: IntroWavePlan[] = [];
+  const lastWaveNumber = Math.min(INTRO_WAVE_COUNT, throughWaveIndex + 1);
+  for (let waveNumber = INTRO_START_WAVE; waveNumber <= lastWaveNumber; waveNumber += 1) {
+    const isBoss = waveNumber % 3 === 0;
+    let debutKind: EnemyKind | null = null;
+    if (debutWaves.has(waveNumber)) {
+      const eligible = INTRO_DEBUT_CANDIDATES.filter(
+        (kind) => !unlocked.includes(kind) && INTRO_MIN_DEBUT_WAVE[kind] <= waveNumber,
+      );
+      const bossEligible = eligible.filter((kind) => introBossPool(waveNumber).includes(kind));
+      const pool = isBoss && bossEligible.length > 0 ? bossEligible : eligible;
+      debutKind = pickWeightedFromPool(planRng, pool);
+      if (debutKind) unlocked.push(debutKind);
+    }
+    let leader: IntroWavePlan['leader'] = null;
+    if (isBoss) {
+      const pool = introBossPool(waveNumber);
+      const unlockedBossKinds = pool.filter(
+        (kind) => kind !== 'grunt' && unlocked.includes(kind),
+      );
+      const fallbackKinds = pool.filter((kind) => unlocked.includes(kind));
+      const leaderKind =
+        debutKind ??
+        pickWeightedFromPool(
+          planRng,
+          unlockedBossKinds.length > 0 ? unlockedBossKinds : fallbackKinds,
+          () => 1,
+        ) ??
+        'grunt';
+      leader = { kind: leaderKind, ...introBossBonus(waveNumber) };
+    }
+    plan.push({
+      unlocked: [...unlocked],
+      debutKind,
+      leader,
+      isBoss,
+      grid: introGridForWave(waveNumber),
+      expandAfterClear: introExpandAfterClear(waveNumber),
+    });
+  }
+  return plan;
+}
+
 const ENDLESS_SUPPORT_BUDGET_BASE = 7;
 const ENDLESS_SUPPORT_BUDGET_GROWTH = 0.25;
 const ENDLESS_SUPPORT_BUDGET_CAP = 16;
@@ -627,31 +485,35 @@ function assignPositions(
   return assigned;
 }
 
-function makeIntroWave(seed: number, waveIndex: number, spec: IntroSpec): WaveDef {
+function makeSpawnDef(kind: EnemyKind, elite = false, bonus?: BossBonus): WaveSpawnDef {
+  const def: WaveSpawnDef = { kind, pos: { c: 0, r: 0 } };
+  if (elite) {
+    def.elite = true;
+    if (bonus) {
+      def.hpBonus = bonus.hpBonus;
+      def.attackBonus = bonus.attackBonus;
+    }
+    return def;
+  }
+  const majorBonus = MAJOR_ENEMY_BONUS[kind];
+  if (majorBonus) {
+    def.hpBonus = majorBonus.hpBonus;
+    def.attackBonus = majorBonus.attackBonus;
+  }
+  return def;
+}
+
+function makeOpeningWave(seed: number, waveIndex: number, spec: IntroSpec): WaveDef {
   const rng = makeWaveRng(seed, waveIndex);
   const defs: WaveSpawnDef[] = [];
   if (spec.leader) {
-    defs.push({
-      kind: spec.leader.kind,
-      pos: { c: 0, r: 0 },
-      elite: true,
-      hpBonus: spec.leader.hpBonus,
-      attackBonus: spec.leader.attackBonus,
-    });
+    defs.push(makeSpawnDef(spec.leader.kind, true, spec.leader));
   }
   const entries = Object.entries(spec.counts) as Array<[EnemyKind, number]>;
   for (const [kind, count] of entries) {
     for (let i = 0; i < count; i += 1) {
-      const bonus = MAJOR_ENEMY_BONUS[kind];
-      defs.push(bonus ? { kind, pos: { c: 0, r: 0 }, ...bonus } : { kind, pos: { c: 0, r: 0 } });
+      defs.push(makeSpawnDef(kind));
     }
-  }
-  const extraCap = Math.min(2, Math.max(0, getEdgeSpawnCells(spec.grid).length - 2 - defs.length));
-  const extras = waveIndex >= 3 && !spec.isBoss ? Math.min(extraCap, rng.int(2)) : 0;
-  for (let i = 0; i < extras; i += 1) {
-    const kind = rng.pick(spec.unlocked);
-    const bonus = MAJOR_ENEMY_BONUS[kind];
-    defs.push(bonus ? { kind, pos: { c: 0, r: 0 }, ...bonus } : { kind, pos: { c: 0, r: 0 } });
   }
   const spawns = assignPositions(spec.grid, defs, rng);
   const waveNumber = waveIndex + 1;
@@ -668,17 +530,109 @@ function makeIntroWave(seed: number, waveIndex: number, spec: IntroSpec): WaveDe
   };
 }
 
+function makeSeededIntroWave(seed: number, waveIndex: number, plan: IntroWavePlan): WaveDef {
+  const rng = makeWaveRng(seed, waveIndex);
+  const waveNumber = waveIndex + 1;
+  const defs: WaveSpawnDef[] = [];
+  const counts: Partial<Record<EnemyKind, number>> = {};
+
+  if (plan.isBoss) {
+    const leader = plan.leader ?? { kind: 'grunt' as EnemyKind, ...introBossBonus(waveNumber) };
+    defs.push(makeSpawnDef(leader.kind, true, leader));
+    counts[leader.kind] = 1;
+
+    const maxSupport = waveNumber >= 15 ? 2 : 1;
+    const minSupport = waveNumber >= 9 ? 1 : 0;
+    const supportCount = minSupport + rng.int(maxSupport - minSupport + 1);
+    const supportPool = INTRO_FODDER_KINDS.filter(
+      (kind) => kind !== leader.kind && plan.unlocked.includes(kind),
+    );
+    for (let i = 0; i < supportCount; i += 1) {
+      const kind = pickWeightedKind(rng, counts, null, 99, supportPool);
+      defs.push(makeSpawnDef(kind));
+      counts[kind] = (counts[kind] ?? 0) + 1;
+    }
+  } else {
+    const targetCount = Math.min(
+      introTargetCount(waveNumber),
+      Math.max(1, getEdgeSpawnCells(plan.grid).length - 2),
+    );
+    let remainingBudget = introWaveBudget(waveNumber);
+    if (plan.debutKind) {
+      defs.push(makeSpawnDef(plan.debutKind));
+      counts[plan.debutKind] = 1;
+      remainingBudget -= ENEMY_COST[plan.debutKind];
+    }
+    while (defs.length < targetCount && remainingBudget > 0) {
+      const kind = pickWeightedKind(
+        rng,
+        counts,
+        null,
+        remainingBudget,
+        plan.unlocked,
+        introCompositionWeight,
+      );
+      const cost = ENEMY_COST[kind];
+      if (cost > remainingBudget || (counts[kind] ?? 0) >= ENEMY_KIND_CAP[kind]) break;
+      defs.push(makeSpawnDef(kind));
+      counts[kind] = (counts[kind] ?? 0) + 1;
+      remainingBudget -= cost;
+    }
+    const minimumCount = Math.min(2, targetCount);
+    const fillPool = INTRO_FODDER_KINDS.filter((kind) => plan.unlocked.includes(kind));
+    while (defs.length < minimumCount) {
+      const kind = pickWeightedKind(rng, counts, null, 99, fillPool);
+      if ((counts[kind] ?? 0) >= ENEMY_KIND_CAP[kind]) break;
+      defs.push(makeSpawnDef(kind));
+      counts[kind] = (counts[kind] ?? 0) + 1;
+    }
+  }
+
+  const spawns = assignPositions(plan.grid, defs, rng);
+  const label = plan.leader
+    ? `Wave ${waveNumber} — Boss: ${ENEMY_STATS[plan.leader.kind].name}`
+    : `Wave ${waveNumber}`;
+  return {
+    label,
+    grid: plan.grid,
+    expandAfterClear: plan.expandAfterClear,
+    spawns,
+    isBoss: plan.isBoss,
+    twist: null,
+  };
+}
+
+function fallbackIntroWave(seed: number, waveIndex: number): WaveDef {
+  const rng = makeWaveRng(seed, waveIndex);
+  const waveNumber = waveIndex + 1;
+  const grid = introGridForWave(waveNumber);
+  const isBoss = waveNumber % 3 === 0;
+  const defs: WaveSpawnDef[] = isBoss
+    ? [makeSpawnDef('grunt', true, introBossBonus(waveNumber))]
+    : [makeSpawnDef('grunt'), makeSpawnDef('runner')];
+  return {
+    label: isBoss ? `Wave ${waveNumber} — Boss: ${ENEMY_STATS.grunt.name}` : `Wave ${waveNumber}`,
+    grid,
+    expandAfterClear: introExpandAfterClear(waveNumber),
+    spawns: assignPositions(grid, defs, rng),
+    isBoss,
+    twist: null,
+  };
+}
+
 function pickWeightedKind(
   rng: WaveRng,
   counts: Partial<Record<EnemyKind, number>>,
   twist: WaveTwist | null,
   remainingBudget: number,
+  allowedKinds: readonly EnemyKind[] = ENEMY_KINDS,
+  weightOf?: (kind: EnemyKind) => number,
 ): EnemyKind {
-  const affordable = ENEMY_KINDS.filter((kind) => {
+  const affordable = allowedKinds.filter((kind) => {
     const used = counts[kind] ?? 0;
     return ENEMY_COST[kind] <= remainingBudget && used < ENEMY_KIND_CAP[kind];
   });
-  const fodderFallback = ENEMY_KINDS.filter(
+  const fodderFallback = allowedKinds.filter(
     (kind) =>
       (kind === 'grunt' || kind === 'runner') &&
       (counts[kind] ?? 0) < ENEMY_KIND_CAP[kind],
@@ -688,8 +642,11 @@ function pickWeightedKind(
       ? affordable
       : fodderFallback.length > 0
         ? fodderFallback
-        : ['grunt'];
+        : allowedKinds.length > 0
+          ? [...allowedKinds]
+          : [...ENEMY_KINDS];
   const weights = pool.map((kind) => {
+    if (weightOf) return weightOf(kind);
     const bias = twist?.bias[kind] ?? 0;
     return ENEMY_BASE_WEIGHT[kind] + bias * 2;
   });
@@ -708,7 +665,7 @@ function makeEndlessWave(seed: number, waveIndex: number): WaveDef {
   const rng = makeWaveRng(seed, waveIndex);
   const waveNumber = waveIndex + 1;
   const grid: GridPresetName = 'large';
-  const endlessOffset = Math.max(0, waveNumber - (INTRO_SPECS.length + 1));
+  const endlessOffset = Math.max(0, waveNumber - (INTRO_WAVE_COUNT + 1));
   const isBoss = waveNumber % 3 === 0;
   const twist = !isBoss && waveNumber % 2 === 0 ? rng.pick(WAVE_TWISTS) : null;
   const defs: WaveSpawnDef[] = [];
@@ -825,18 +782,30 @@ function fallbackWave(seed: number, waveIndex: number): WaveDef {
 }
 
 /**
- * Deterministic wave for a run seed and wave index. Early waves are authored
- * introductions; later waves are seeded endless compositions with boss waves
- * every third wave and periodic twists.
+ * Deterministic wave for a run seed and wave index. The first three waves are
+ * a fixed opening; Waves 4–23 use a seeded intro plan with randomized enemy
+ * introductions and boss leaders; later waves are seeded endless compositions
+ * with boss waves every third wave and periodic twists.
  */
 export function getWaveForRun(seed: number, waveIndex: number): WaveDef {
   const normalizedSeed = seed >>> 0;
   const safeIndex = Math.max(0, Math.floor(waveIndex));
-  if (safeIndex < INTRO_SPECS.length) {
-    const spec = INTRO_SPECS[safeIndex];
+  if (safeIndex < OPENING_WAVE_COUNT) {
+    const spec = OPENING_SPECS[safeIndex];
     if (spec) {
-      return makeIntroWave(normalizedSeed, safeIndex, spec);
+      return makeOpeningWave(normalizedSeed, safeIndex, spec);
     }
+  }
+  if (safeIndex < INTRO_WAVE_COUNT) {
+    const plan = buildIntroPlan(normalizedSeed, safeIndex);
+    const decision = plan[safeIndex - OPENING_WAVE_COUNT];
+    if (decision) {
+      const introWave = makeSeededIntroWave(normalizedSeed, safeIndex, decision);
+      if (validateWave(introWave).ok) {
+        return introWave;
+      }
+    }
+    return fallbackIntroWave(normalizedSeed, safeIndex);
   }
   const generated = makeEndlessWave(normalizedSeed, safeIndex);
   if (validateWave(generated).ok) {

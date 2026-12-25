@@ -113,7 +113,7 @@ export function createPuzzleState(def: PuzzleDef): GameState {
     rack,
     catalysts: [],
     tempCatalysts: [],
-    catalystCounters: { leapfrogs: 0, merges: 0 },
+    catalystCounters: { leapfrogs: 0, merges: 0, heals: 0 },
     catalystWaveFlags: { airMailUsed: false, coreBoostUsed: false },
     pickHistory: [],
     pendingTacticOffers: null,

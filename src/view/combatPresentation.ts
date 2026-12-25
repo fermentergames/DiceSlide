@@ -30,6 +30,8 @@ const DAMAGE_TRIGGER_SOURCE_BY_CAUSE: Record<EnemyDamageCause, string> = {
   toppling: 'toppling',
   coreCannon: 'coreCannon',
   concussiveShock: 'concussiveShock',
+  cauterizingPulse: 'cauterizingPulse',
+  thornplate: 'thornplate',
 };
 
 export interface EnemyBattleEnemy {

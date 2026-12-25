@@ -738,6 +738,59 @@ function activeTacticScore(state: GameState, id: TacticId): number {
   );
   const readyRackDice = state.rack.filter((slot) => slot.die !== null).length;
   const enemyCount = state.enemies.length;
+  const armorDice = state.dice.filter(
+    (die) => die.buffs.armor + die.buffs.shieldWallArmor + die.buffs.cornerBastionArmor > 0,
+  ).length;
+  const blockDice = state.dice.filter(
+    (die) => die.buffs.blockNext + die.buffs.shoulderGuardBlock > 0,
+  ).length;
+  const strideChargeDice = state.dice.filter((die) => die.buffs.strideCharges > 0).length;
+  const powerBuffDice = state.dice.filter(
+    (die) =>
+      die.buffs.powerNext > 0 ||
+      die.buffs.powerNextTurn.length > 0 ||
+      die.buffs.backstabNext > 0 ||
+      die.buffs.battleSquarePower > 0 ||
+      die.buffs.cornerMightPower > 0,
+  ).length;
+  const stunnedEnemies = state.enemies.filter((enemy) => isEnemyStunned(enemy)).length;
+  const hasArmorSource =
+    armorDice > 0 ||
+    state.catalysts.some((id) =>
+      [
+        'highGuard',
+        'placementGuard',
+        'sidestepGuard',
+        'toeToToe',
+        'coreSentinel',
+        'shieldWall',
+        'cornerBastion',
+        'tempering',
+      ].includes(id),
+    );
+  const hasBlockSource =
+    blockDice > 0 ||
+    state.catalysts.some((id) => ['shoulderGuard', 'centerpiece'].includes(id));
+  const hasStrideSource =
+    strideChargeDice > 0 ||
+    state.catalysts.some((id) =>
+      [
+        'waveRunner',
+        'leapfrogStep',
+        'leapfrogRelay',
+        'recoveryStride',
+        'killersStride',
+        'pressForward',
+        'skyDive',
+      ].includes(id),
+    ) ||
+    state.pickHistory.includes('windStep');
+  const hasStunSource =
+    stunnedEnemies > 0 ||
+    state.catalysts.some((id) =>
+      ['intimidatingKill', 'concussiveMerge', 'concussiveShock'].includes(id),
+    ) ||
+    state.pickHistory.includes('staggeringBlow');
   switch (id) {
     case 'sidestepGuard':
       return 58 + diceCount * 4;
@@ -779,7 +832,7 @@ function activeTacticScore(state: GameState, id: TacticId): number {
     case 'bulwark':
       return 56 + diceCount * 8 + missingCore * 3;
     case 'battleCry':
-      return 55 + diceCount * 8;
+      return 68 + diceCount * 8;
     case 'sharpenedPips':
       return highDice > 0 ? 50 + highDice * 10 : 12;
     case 'rally':
@@ -985,6 +1038,30 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return 56 + diceCount * 2;
     case 'drillSergeant':
       return state.dice.some((die) => die.level >= 3) ? 54 : 30;
+    case 'leapfrogGambit':
+      return 48 + diceCount * 2;
+    case 'mendingEdge':
+      return missingHp > 0 ? 46 + missingHp * 6 : 14;
+    case 'cauterizingPulse':
+      return enemyCount > 0 ? 48 + Math.min(enemyCount, 4) * 4 : 12;
+    case 'renewal':
+      return missingHp + missingCore > 0 ? 54 + (missingHp + missingCore) * 5 : 16;
+    case 'platedEdge':
+      return hasArmorSource ? 56 + Math.max(armorDice, 1) * 4 : 30 + diceCount;
+    case 'juggernaut':
+      return hasBlockSource ? 52 + Math.max(blockDice, 1) * 4 : 28 + diceCount;
+    case 'slipstream':
+      return hasStrideSource ? 50 + Math.max(strideChargeDice, 1) * 4 : 28 + diceCount;
+    case 'brutality':
+      return hasStunSource ? 50 + enemyCount * 2 : 26 + enemyCount;
+    case 'battleFocus':
+      return powerBuffDice > 0 ? 50 + powerBuffDice * 4 : 28 + diceCount;
+    case 'shatterplate':
+      return hasArmorSource ? 50 + Math.max(armorDice, 1) * 4 : 26 + diceCount;
+    case 'thornplate':
+      return hasArmorSource
+        ? 52 + Math.max(armorDice, 1) * 4 + enemyCount * 2
+        : 28 + diceCount;
     case 'airDrop':
       return 12;
     case 'wildMerge':
