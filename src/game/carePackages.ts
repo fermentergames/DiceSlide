@@ -102,6 +102,7 @@ export function chooseCarePackageCommand(
   commandId: CommandId,
   events: GameEvent[],
   onHeal?: HealingBatchHandler,
+  onArmorGain?: (die: PlayerDie) => void,
 ): boolean {
   const pending = state.pendingCarePackage;
   if (!pending || !pending.offers.includes(commandId)) {
@@ -115,6 +116,6 @@ export function chooseCarePackageCommand(
     dieId: pending.dieId,
     commandId,
   });
-  applyTactic(state, commandId, events, onHeal);
+  applyTactic(state, commandId, events, onHeal, onArmorGain);
   return true;
 }

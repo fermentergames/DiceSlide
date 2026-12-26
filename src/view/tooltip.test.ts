@@ -138,9 +138,9 @@ describe('tooltip content', () => {
       powerNextTurn: [{ amount: 2, expiresOnTurn: 3 }],
       rampageStreak: 2,
       backstabNext: 3,
-      blockNext: 2,
       armor: 3,
       deflectCharges: 1,
+      parryCharges: 2,
       timedResist: [{ amount: 1, expiresOnTurn: 2 }],
       stunNext: 1,
       leechNext: 2,
@@ -155,9 +155,9 @@ describe('tooltip content', () => {
       { icon: 'rampage', text: 'Rampage +2' },
       { icon: 'powerNextTurn', text: 'Next-turn attack +2' },
       { icon: 'backstab', text: 'Backstab +3' },
-      { icon: 'block', text: 'Block 2 (next hit)' },
       { icon: 'armor', text: 'Armor 3' },
       { icon: 'deflect', text: 'Deflect ×1' },
+      { icon: 'parry', text: 'Parry ×2' },
       { icon: 'stun', text: 'Stun 1 (next attack)' },
       { icon: 'leech', text: 'Leech 2' },
       { icon: 'stride', text: `Stride ${TACTIC_TUNING.tempStrideDistance} ×1` },
@@ -178,10 +178,20 @@ describe('tooltip content', () => {
       bare,
       makeDie(1, 4, 4, {
         battleSquarePower: 2,
-        cornerBastionArmor: 2,
+        shoulderGuardArmor: 2,
       }),
     );
     expect(tip.chips).toContainEqual({ icon: 'powerNext', text: 'Formation power +2' });
     expect(tip.chips).toContainEqual({ icon: 'armor', text: 'Formation Armor 2' });
+  });
+
+  it('describes a specialist die by its role and aura', () => {
+    const state = createInitialState(1);
+    const die = { ...makeDie(1, 1, 1), special: 'martyr' as const };
+    const tip = buildDieTooltip(state, die);
+    expect(tip.title).toBe('Martyr');
+    expect(tip.badge).toBe('Specialist');
+    expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['attack0', 'hp1/1']);
+    expect(tip.note?.text).toContain('When it dies');
   });
 });

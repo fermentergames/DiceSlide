@@ -1,4 +1,4 @@
-import { BALANCE } from './balance';
+import { BALANCE, COMBAT_TUNING } from './balance';
 import { dropCarePackage } from './carePackageBoard';
 import { getDeployCells } from './grid';
 import { isClassicMode, isEndlessMode } from './modes';
@@ -8,6 +8,12 @@ import {
   getLegacyDieAbilities,
   type DieAbilities,
 } from './upgrades';
+import {
+  applySpecialCommand,
+  findSpecialTarget,
+  SPECIAL_BY_COMMAND,
+  SPECIAL_TUNING,
+} from './specials';
 import type {
   GameEvent,
   GameState,
@@ -53,12 +59,12 @@ export interface DieBuffs {
   rampageStreak: number;
   /** Power added to the next attack only if it comes from outside the target's locked path. */
   backstabNext: number;
-  /** Flat reduction applied to the next damaging hit, then cleared. */
-  blockNext: number;
   /** Depleting pool that absorbs damage one-for-one and carries the remainder forward. */
   armor: number;
   /** Number of upcoming damaging hits that are fully negated. */
   deflectCharges: number;
+  /** Number of direct enemy attacks that trigger this die's Parry thorns damage. */
+  parryCharges: number;
   /** Temporary per-hit damage reduction that expires on the player-action clock. */
   timedResist: TimedResist[];
   /** Next attack stuns every enemy hit for this many turns. */
@@ -73,13 +79,14 @@ export interface DieBuffs {
   /** Refreshed per-turn formation charges; stripped as soon as their shape breaks. */
   shieldWallArmor: number;
   battleSquarePower: number;
-  cornerBastionArmor: number;
   cornerMightPower: number;
-  /** Centerpiece contributions currently included in powerNext / blockNext. */
+  /** Cumulative Corner Bastion Armor granted to this die; drives the bonus cap. */
+  cornerBastionGranted: number;
+  /** Centerpiece contributions currently included in powerNext / armor. */
   centerPowerStacks: number;
-  centerBlockStacks: number;
-  /** Shoulder to Shoulder block layer, refreshed at the start of each enemy phase while adjacent. */
-  shoulderGuardBlock: number;
+  centerArmorStacks: number;
+  /** Shoulder to Shoulder armor layer, refreshed at the start of each enemy phase while adjacent. */
+  shoulderGuardArmor: number;
 }
 
 export function emptyDieBuffs(): DieBuffs {
@@ -88,9 +95,9 @@ export function emptyDieBuffs(): DieBuffs {
     powerNextTurn: [],
     rampageStreak: 0,
     backstabNext: 0,
-    blockNext: 0,
     armor: 0,
     deflectCharges: 0,
+    parryCharges: 0,
     timedResist: [],
     stunNext: 0,
     leechNext: 0,
@@ -100,11 +107,11 @@ export function emptyDieBuffs(): DieBuffs {
     wildMergeCharges: 0,
     shieldWallArmor: 0,
     battleSquarePower: 0,
-    cornerBastionArmor: 0,
     cornerMightPower: 0,
+    cornerBastionGranted: 0,
     centerPowerStacks: 0,
-    centerBlockStacks: 0,
-    shoulderGuardBlock: 0,
+    centerArmorStacks: 0,
+    shoulderGuardArmor: 0,
   };
 }
 
@@ -205,12 +212,17 @@ export type CatalystId =
   | 'cauterizingPulse'
   | 'renewal'
   | 'platedEdge'
-  | 'juggernaut'
   | 'slipstream'
   | 'brutality'
   | 'battleFocus'
   | 'shatterplate'
-  | 'thornplate';
+  | 'thornplate'
+  | 'doubleTrouble'
+  | 'warDrums'
+  | 'razorPlate'
+  | 'barbedShell'
+  | 'spikedPlating'
+  | 'brambleBurst';
 
 export type CommandId =
   | 'battleCry'
@@ -233,7 +245,15 @@ export type CommandId =
   | 'airDrop'
   | 'wildMerge'
   | 'corneredFury'
-  | 'phalanx';
+  | 'phalanx'
+  | 'barbedParry'
+  | 'cleric'
+  | 'warden'
+  | 'mender'
+  | 'forgemaster'
+  | 'martyr'
+  | 'beacon'
+  | 'timekeeper';
 
 export type FieldId =
   | 'rackSurge'
@@ -272,7 +292,7 @@ export const TACTIC_TUNING = {
   tempStrideDistance: 3,
   positionalStrideDistance: 5,
   battleCryPower: COMMAND_POWER_BY_RARITY.common,
-  bulwarkArmor: 4,
+  bulwarkArmor: 3,
   aegisDeflect: 1,
   leapfrogMomentumPower: 2,
   leapfrogShockwavePower: 2,
@@ -292,7 +312,7 @@ export const TACTIC_TUNING = {
   lastStandMaxHp: 1,
   lastStandPower: 2,
   highGroundBonus: 3,
-  highGuardArmor: 2,
+  highGuardArmor: 1,
   familyMasteryMultiplier: 2,
   smallSquadMaxDice: 3,
   largeSquadMinDice: 6,
@@ -305,7 +325,7 @@ export const TACTIC_TUNING = {
   packTacticsPower: 1,
   corneredFuryPower: 1,
   corneredFuryDeflect: 1,
-  phalanxArmor: 2,
+  phalanxArmor: 1,
   executionersChainPower: 2,
   bloodiedFuryPower: 2,
   mergePulsePower: 3,
@@ -315,7 +335,7 @@ export const TACTIC_TUNING = {
   soulHarvestPower: 2,
   deathThroesPower: 2,
   vengeancePower: 2,
-  placementGuardArmor: 2,
+  placementGuardArmor: 1,
   opportunistPower: 2,
   keenEdgePower: 2,
   backstabPower: COMMAND_POWER_BY_RARITY.common,
@@ -337,16 +357,16 @@ export const TACTIC_TUNING = {
   cornerPocketPower: 1,
   killersStrideCharges: 1,
   intimidatingKillStunTurns: BALANCE.enemyStunTurns,
-  coreSentinelArmor: 2,
+  coreSentinelArmor: 1,
   brawlerPower: 2,
-  toeToToeArmor: 2,
+  toeToToeArmor: 1,
   pressForwardStrideCharges: 1,
   intoTheBreachExtraActions: 1,
-  holdTheLineArmor: 3,
+  holdTheLineArmor: 2,
   holdTheLineDeflect: 1,
   lastPushMaxHp: 1,
   lastPushPower: COMMAND_POWER_BY_RARITY.rare,
-  lastPushArmor: 2,
+  lastPushArmor: 1,
   tacticalReserveExtraActions: 1,
   rackTuneValue: 3,
   cleanSlateRackValue: 3,
@@ -366,10 +386,11 @@ export const TACTIC_TUNING = {
   patientEdgePower: 2,
   skyDiveStrideCharges: 1,
   siegeTowerDamage: 2,
-  shieldWallArmor: 3,
+  shieldWallArmor: 2,
   battleSquarePower: 3,
   encircleDamage: 4,
-  cornerBastionArmor: 4,
+  cornerBastionArmor: 3,
+  cornerBastionArmorCap: 10,
   cornerMightPower: 4,
   combatExperienceTargetLevel: 1,
   wildMergeCharges: 1,
@@ -383,14 +404,14 @@ export const TACTIC_TUNING = {
   coreBoostLevels: 1,
   concussiveMergeStunTurns: 1,
   temperingInterval: 3,
-  temperingArmor: 3,
+  temperingArmor: 2,
   linkedPipsMinLevel: 3,
   linkedPipsDamage: 1,
   topplingDivisor: 2,
   topplingMinDamage: 1,
-  shoulderGuardBlock: 1,
+  shoulderGuardArmor: 1,
   centerpiecePower: 1,
-  centerpieceBlock: 1,
+  centerpieceArmor: 1,
   concussiveShockDamage: 1,
   rollCallLevel: 1,
   coreCannonDamage: 2,
@@ -402,12 +423,19 @@ export const TACTIC_TUNING = {
   renewalInterval: 3,
   renewalExtraActions: 1,
   platedEdgeArmorPerPower: 2,
-  juggernautBlockPerPower: 2,
   slipstreamPower: 2,
   brutalityPower: 2,
   battleFocusResist: 1,
   shatterplatePower: 3,
   thornplateDamage: 1,
+  warDrumsPower: 2,
+  warDrumsRadius: 2,
+  razorPlateDamage: 1,
+  barbedShellDamage: 1,
+  spikedPlatingDamage: 2,
+  brambleBurstDamage: 1,
+  barbedParryCharges: 2,
+  barbedParryDamage: 1,
 } as const;
 
 export const TACTIC_CATEGORY_LABELS: Record<TacticCategory, string> = {
@@ -585,7 +613,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Counterweight',
     icon: '⚖️',
     category: 'catalyst',
-    description: `When Block, Armor, or Deflect prevents damage: +${TACTIC_TUNING.counterweightPower} next-attack power.`,
+    description: `When Armor or Deflect prevents damage: +${TACTIC_TUNING.counterweightPower} next-attack power.`,
   },
   {
     id: 'soulHarvest',
@@ -886,7 +914,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Corner Bastion',
     icon: '🏰',
     category: 'catalyst',
-    description: `While all 4 corners hold a die: every die gains Armor ${TACTIC_TUNING.cornerBastionArmor}, refreshed each turn.`,
+    description: `Once per wave, the first time all 4 corners hold a die: every die gains Armor ${TACTIC_TUNING.cornerBastionArmor}. This Armor persists and the total from Corner Bastion is capped at ${TACTIC_TUNING.cornerBastionArmorCap}.`,
   },
   {
     id: 'cornerMight',
@@ -1005,14 +1033,14 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Shoulder to Shoulder',
     icon: '🛡️',
     category: 'catalyst',
-    description: `While 8-adjacent to another die: Block ${TACTIC_TUNING.shoulderGuardBlock}, refreshed each enemy phase.`,
+    description: `While 4-adjacent to another die: Armor ${TACTIC_TUNING.shoulderGuardArmor}, refreshed each enemy phase.`,
   },
   {
     id: 'centerpiece',
     name: 'Centerpiece',
     icon: '🎯',
     category: 'catalyst',
-    description: `Grid center: each player turn, a die there gains stacking +${TACTIC_TUNING.centerpiecePower} next-attack power and +${TACTIC_TUNING.centerpieceBlock} Block; clears on leaving.`,
+    description: `Grid center: each player turn, a die there gains stacking +${TACTIC_TUNING.centerpiecePower} next-attack power and +${TACTIC_TUNING.centerpieceArmor} Armor; clears on leaving.`,
   },
   {
     id: 'concussiveShock',
@@ -1057,6 +1085,27 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `On leapfrog: jumper's level becomes random ${TACTIC_TUNING.leapfrogGambitMinLevel}-${TACTIC_TUNING.leapfrogGambitMaxLevel} with full HP.`,
   },
   {
+    id: 'doubleTrouble',
+    name: 'Double Trouble',
+    icon: '🔀',
+    category: 'catalyst',
+    description: 'Merges also trigger Leapfrog catalysts and Leapfrogs also trigger Merge catalysts; each advances both counters.',
+  },
+  {
+    id: 'warDrums',
+    name: 'War Drums',
+    icon: '🥁',
+    category: 'catalyst',
+    description: `After a kill: dice within ${TACTIC_TUNING.warDrumsRadius} tiles get +${TACTIC_TUNING.warDrumsPower} power on the next turn.`,
+  },
+  {
+    id: 'razorPlate',
+    name: 'Razor Plate',
+    icon: '🦔',
+    category: 'catalyst',
+    description: `When a die gains Armor: deal ${TACTIC_TUNING.razorPlateDamage} damage to each enemy 8-adjacent to it.`,
+  },
+  {
     id: 'mendingEdge',
     name: 'Mending Edge',
     icon: '✨',
@@ -1082,14 +1131,7 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     name: 'Plated Edge',
     icon: '🛡️',
     category: 'catalyst',
-    description: `Attacks gain +1 power for every ${TACTIC_TUNING.platedEdgeArmorPerPower} Armor on the die (rounded down). Counts Shield Wall and Corner Bastion Armor.`,
-  },
-  {
-    id: 'juggernaut',
-    name: 'Juggernaut',
-    icon: '🏰',
-    category: 'catalyst',
-    description: `Attacks gain +1 power for every ${TACTIC_TUNING.juggernautBlockPerPower} Block on the die (rounded up).`,
+    description: `Attacks gain +1 power for every ${TACTIC_TUNING.platedEdgeArmorPerPower} Armor on the die (rounded down). Counts formation Armor.`,
   },
   {
     id: 'slipstream',
@@ -1125,6 +1167,27 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     icon: '🌵',
     category: 'catalyst',
     description: `When Armor absorbs a hit: deal ${TACTIC_TUNING.thornplateDamage} damage to each enemy 8-adjacent to the die.`,
+  },
+  {
+    id: 'barbedShell',
+    name: 'Barbed Shell',
+    icon: '🐚',
+    category: 'catalyst',
+    description: `When an enemy attacks a die directly: it takes ${TACTIC_TUNING.barbedShellDamage} Thorns damage.`,
+  },
+  {
+    id: 'spikedPlating',
+    name: 'Spiked Plating',
+    icon: '🧱',
+    category: 'catalyst',
+    description: `When an enemy attacks a die directly while the die has Armor: it takes ${TACTIC_TUNING.spikedPlatingDamage} Thorns damage.`,
+  },
+  {
+    id: 'brambleBurst',
+    name: 'Bramble Burst',
+    icon: '🌿',
+    category: 'catalyst',
+    description: `When an enemy attacks a die directly: it takes ${TACTIC_TUNING.brambleBurstDamage} Thorns damage and each other enemy 8-adjacent to it takes ${TACTIC_TUNING.brambleBurstDamage} Thorns damage.`,
   },
   {
     id: 'warpath',
@@ -1295,6 +1358,62 @@ const TACTIC_SEEDS: readonly Omit<TacticDef, 'rarity'>[] = [
     description: `Only offered while ${TACTIC_TUNING.largeSquadMinDice} or more dice are on the field. All live dice gain Armor ${TACTIC_TUNING.phalanxArmor}.`,
   },
   {
+    id: 'barbedParry',
+    name: 'Barbed Parry',
+    icon: '🤺',
+    category: 'command',
+    description: `All live dice gain ${TACTIC_TUNING.barbedParryCharges} Parry charges. When a die defends against a direct enemy attack: spend 1 charge to deal ${TACTIC_TUNING.barbedParryDamage} Thorns damage to the attacker.`,
+  },
+  {
+    id: 'cleric',
+    name: 'Cleric',
+    icon: '✝',
+    category: 'command',
+    description: `The lowest-level die becomes a Cleric: locked to 0 power and cannot attack, but friendly dice in the 5x5 around it get +${SPECIAL_TUNING.clericPower} power.`,
+  },
+  {
+    id: 'warden',
+    name: 'Warden',
+    icon: '🛡️',
+    category: 'command',
+    description: `The lowest-level die becomes a Warden: locked to 0 power and cannot attack, but friendly dice in the 5x5 around it have Resist ${SPECIAL_TUNING.wardenResist}.`,
+  },
+  {
+    id: 'mender',
+    name: 'Mender',
+    icon: '🩹',
+    category: 'command',
+    description: `The lowest-level die becomes a Mender: locked to 0 power and cannot attack, but friendly dice in the 5x5 around it heal ${SPECIAL_TUNING.menderHeal} HP at the start of each wave.`,
+  },
+  {
+    id: 'forgemaster',
+    name: 'Forgemaster',
+    icon: '⚒️',
+    category: 'command',
+    description: `The lowest-level die becomes a Forgemaster: locked to 0 power and cannot attack, but a merge landing in the 5x5 around it raises the merged die by ${SPECIAL_TUNING.forgemasterBonusLevels} extra level.`,
+  },
+  {
+    id: 'martyr',
+    name: 'Martyr',
+    icon: '💀',
+    category: 'command',
+    description: `The lowest-level die becomes a Martyr: locked to 0 power and cannot attack, but when it dies, enemies in the 5x5 around it take ${SPECIAL_TUNING.martyrDamage} damage and are stunned ${SPECIAL_TUNING.martyrStun} turn.`,
+  },
+  {
+    id: 'beacon',
+    name: 'Beacon',
+    icon: '🚩',
+    category: 'command',
+    description: `The lowest-level die becomes a Beacon: locked to 0 power and cannot attack, but friendly dice in the 5x5 around it gain ${SPECIAL_TUNING.beaconStrideCharges} Stride charge at the start of each wave.`,
+  },
+  {
+    id: 'timekeeper',
+    name: 'Timekeeper',
+    icon: '⏳',
+    category: 'command',
+    description: `The lowest-level die becomes a Timekeeper: locked to 0 power and cannot attack, but enemies in the 5x3 around it act 1 turn slower.`,
+  },
+  {
     id: 'rackSurge',
     name: 'Rack Surge',
     icon: '⚡',
@@ -1438,12 +1557,17 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   cauterizingPulse: 'rare',
   renewal: 'rare',
   platedEdge: 'rare',
-  juggernaut: 'rare',
   slipstream: 'rare',
   brutality: 'rare',
   battleFocus: 'common',
   shatterplate: 'rare',
   thornplate: 'rare',
+  doubleTrouble: 'rare',
+  warDrums: 'rare',
+  razorPlate: 'rare',
+  barbedShell: 'common',
+  spikedPlating: 'rare',
+  brambleBurst: 'rare',
   warpath: 'epic',
   ironhide: 'rare',
   sanguineRite: 'rare',
@@ -1468,6 +1592,14 @@ export const TACTIC_RARITY_BY_ID: Record<TacticId, TacticRarity> = {
   wildMerge: 'rare',
   corneredFury: 'rare',
   phalanx: 'common',
+  barbedParry: 'common',
+  cleric: 'rare',
+  warden: 'rare',
+  mender: 'common',
+  forgemaster: 'rare',
+  martyr: 'rare',
+  beacon: 'common',
+  timekeeper: 'rare',
   rackSurge: 'common',
   loadedDice: 'common',
   coreDeflect: 'rare',
@@ -1610,9 +1742,22 @@ function getOfferRng(seed: number, waveIndex: number): () => number {
   };
 }
 
+export const THORNS_UPGRADE_IDS: ReadonlySet<TacticId> = new Set<TacticId>([
+  'barbedShell',
+  'spikedPlating',
+  'brambleBurst',
+  'barbedParry',
+]);
+
 export function isTacticAvailable(state: GameState, def: TacticDef): boolean {
+  if (COMBAT_TUNING.counterattack && THORNS_UPGRADE_IDS.has(def.id)) {
+    return false;
+  }
   if (def.category === 'catalyst') {
     return !state.catalysts.includes(def.id as CatalystId);
+  }
+  if (SPECIAL_BY_COMMAND[def.id as CommandId]) {
+    return findSpecialTarget(state) !== null;
   }
   switch (def.id) {
     case 'fieldRepair':
@@ -1683,6 +1828,13 @@ const EXPANSION_TACTIC_IDS: ReadonlySet<TacticId> = new Set<TacticId>([
   'scatteredSteps',
   'corneredFury',
   'phalanx',
+  'cleric',
+  'warden',
+  'mender',
+  'forgemaster',
+  'martyr',
+  'beacon',
+  'timekeeper',
 ]);
 
 export function getTacticOffers(state: GameState): TacticId[] {
@@ -1785,12 +1937,25 @@ export function getTacticOffers(state: GameState): TacticId[] {
 
 export type HealingBatchHandler = (batch: HealingEventBatch) => void;
 
+/** Commands whose power/attack or level buffs never apply to specialist dice. */
+const SPECIAL_LOCKED_COMMANDS: ReadonlySet<TacticId> = new Set<TacticId>([
+  'battleCry',
+  'backstab',
+  'freshEdge',
+  'sharpenedPips',
+  'rally',
+  'corneredFury',
+  'lastPush',
+  'fieldPromotion',
+]);
+
 /** Applies a drafted tactic to an already-cloned state. */
 export function applyTactic(
   state: GameState,
   tacticId: TacticId,
   events: GameEvent[],
   onHeal?: HealingBatchHandler,
+  onArmorGain?: (die: PlayerDie) => void,
 ): void {
   const def = getTacticDef(tacticId);
   if (def.category === 'catalyst') {
@@ -1821,6 +1986,9 @@ export function applyTactic(
   };
 
   for (const die of state.dice) {
+    if (die.special !== undefined && SPECIAL_LOCKED_COMMANDS.has(tacticId)) {
+      continue;
+    }
     const drillBonus = hasCatalyst(state, 'drillSergeant') ? Math.ceil(die.level / 2) : 0;
     switch (tacticId) {
       case 'battleCry': {
@@ -1833,6 +2001,7 @@ export function applyTactic(
         const amount = getCommandBuffAmount(state, TACTIC_TUNING.bulwarkArmor) + drillBonus;
         die.buffs.armor += amount;
         addTarget('armor', dieTriggerTarget(die, amount));
+        onArmorGain?.(die);
         break;
       }
       case 'aegis': {
@@ -1910,6 +2079,7 @@ export function applyTactic(
           die.buffs.deflectCharges += deflect;
           addTarget('armor', dieTriggerTarget(die, armor));
           addTarget('deflect', dieTriggerTarget(die, deflect));
+          onArmorGain?.(die);
         }
         break;
       case 'lastPush':
@@ -1920,6 +2090,7 @@ export function applyTactic(
           die.buffs.armor += armor;
           addTarget('power', dieTriggerTarget(die, power));
           addTarget('armor', dieTriggerTarget(die, armor));
+          onArmorGain?.(die);
         }
         break;
       case 'windStep': {
@@ -1953,6 +2124,13 @@ export function applyTactic(
         const armor = getCommandBuffAmount(state, TACTIC_TUNING.phalanxArmor) + drillBonus;
         die.buffs.armor += armor;
         addTarget('armor', dieTriggerTarget(die, armor));
+        onArmorGain?.(die);
+        break;
+      }
+      case 'barbedParry': {
+        const amount = getCommandBuffAmount(state, TACTIC_TUNING.barbedParryCharges);
+        die.buffs.parryCharges += amount;
+        addTarget('parry', dieTriggerTarget(die, amount, `Parry ×${amount}`));
         break;
       }
       default:
@@ -2074,8 +2252,16 @@ export function applyTactic(
       }
       break;
     }
-    default:
+    default: {
+      const specialDef = SPECIAL_BY_COMMAND[tacticId as CommandId];
+      if (specialDef) {
+        const target = applySpecialCommand(state, specialDef);
+        if (target) {
+          addTarget('specialize', dieTriggerTarget(target, undefined, specialDef.name));
+        }
+      }
       break;
+    }
   }
 
   if (grouped.size > 0) {
@@ -2134,7 +2320,7 @@ export function getFormationPowerCharge(die: PlayerDie): number {
 }
 
 export function getFormationArmorCharge(die: PlayerDie): number {
-  return die.buffs.shieldWallArmor + die.buffs.cornerBastionArmor;
+  return die.buffs.shieldWallArmor + die.buffs.shoulderGuardArmor;
 }
 
 export function getTotalArmor(die: PlayerDie): number {
@@ -2156,7 +2342,7 @@ export function combineDieBuffs(target: PlayerDie, source: PlayerDie): void {
   const b = source.buffs;
   a.powerNext += b.powerNext;
   a.backstabNext += b.backstabNext;
-  a.blockNext += b.blockNext;
+  a.parryCharges += b.parryCharges;
   a.armor += b.armor;
   a.deflectCharges += b.deflectCharges;
   for (const entry of b.timedResist) {
@@ -2169,8 +2355,12 @@ export function combineDieBuffs(target: PlayerDie, source: PlayerDie): void {
   a.pierceCharges += b.pierceCharges;
   a.wildMergeCharges += b.wildMergeCharges;
   a.centerPowerStacks += b.centerPowerStacks;
-  a.centerBlockStacks += b.centerBlockStacks;
-  a.shoulderGuardBlock += b.shoulderGuardBlock;
+  a.centerArmorStacks += b.centerArmorStacks;
+  a.shoulderGuardArmor += b.shoulderGuardArmor;
+  a.cornerBastionGranted = Math.min(
+    TACTIC_TUNING.cornerBastionArmorCap,
+    a.cornerBastionGranted + b.cornerBastionGranted,
+  );
   for (const entry of b.powerNextTurn) {
     addNextTurnPower(target, entry.amount, entry.expiresOnTurn);
   }
@@ -2305,7 +2495,6 @@ export const QUIET_TRIGGER_CATALYSTS: ReadonlySet<CatalystId> = new Set<Catalyst
   'battleSquare',
   'cornerMight',
   'platedEdge',
-  'juggernaut',
   'brutality',
 ]);
 
@@ -2321,6 +2510,9 @@ export function hasFormationAlly(state: Pick<GameState, 'dice'>, die: PlayerDie)
 }
 
 export function getDieBasePower(state: GameState, die: PlayerDie): number {
+  if (die.special !== undefined) {
+    return 0;
+  }
   if (!isEndless(state)) {
     return die.level;
   }
@@ -2357,7 +2549,7 @@ export function getDieBasePower(state: GameState, die: PlayerDie): number {
 
 /** Base-power bonus from always-on catalysts and temporary wave catalysts, for die badges and tooltips. */
 export function getDiePersistentPowerBonus(state: GameState, die: PlayerDie): number {
-  if (!isEndless(state)) {
+  if (die.special !== undefined || !isEndless(state)) {
     return 0;
   }
   return Math.max(0, getDieBasePower(state, die) - BALANCE.endlessDieBaseDamage);

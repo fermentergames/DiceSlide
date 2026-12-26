@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSIC_BALANCE, ENEMY_STATS, GRID_PRESETS, type ClassicEnemyKind } from './balance';
+import { BALANCE, CLASSIC_BALANCE, ENEMY_STATS, GRID_PRESETS, type ClassicEnemyKind } from './balance';
 import {
   getClassicGridForCycle,
   getClassicLiveCap,
   getClassicSpawnGroup,
   getClassicSpawnInterval,
 } from './classicDirector';
-import { getCorePos, manhattan } from './grid';
+import { getCorePos, getEnemySpawnMaxRow, manhattan } from './grid';
 import { validateWave } from './waveDirector';
 
 describe('classic spawn director', () => {
@@ -87,8 +87,13 @@ describe('classic spawn director', () => {
           ok: true,
         });
         const core = getCorePos(GRID_PRESETS[group.grid]);
+        const size = GRID_PRESETS[group.grid];
+        const forbiddenRow = size.rows - BALANCE.deployRows - 1;
+        const topThirdMaxRow = getEnemySpawnMaxRow(size);
         for (const spawn of group.spawns) {
           expect(manhattan(spawn.pos, core)).toBeGreaterThanOrEqual(3);
+          expect(spawn.pos.r).toBeLessThanOrEqual(topThirdMaxRow);
+          expect(spawn.pos.r).toBeLessThan(forbiddenRow);
           if (ENEMY_STATS[spawn.kind].diagonalMovement) {
             expect((spawn.pos.c + spawn.pos.r) % 2).toBe((core.c + core.r) % 2);
           }

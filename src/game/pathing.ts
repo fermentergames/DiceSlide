@@ -136,6 +136,7 @@ function nextStepToward(
   field: DistanceField,
   preferredTargets: readonly Pos[],
   mode: StepMode = 'orthogonal',
+  avoidEnemies = false,
 ): Pos | null {
   let best: Pos | null = null;
   let bestTotal = Number.POSITIVE_INFINITY;
@@ -145,6 +146,9 @@ function nextStepToward(
   for (const delta of deltas) {
     const neighbor = addPos(from, delta);
     if (!isInBounds(state.grid, neighbor) || blockedForStep(state, neighbor)) {
+      continue;
+    }
+    if (avoidEnemies && findEnemyAt(state.enemies, neighbor)) {
       continue;
     }
     if (mode === 'diagonal' && !canStepDiagonal(state, from, neighbor)) {
@@ -181,6 +185,7 @@ function bestEffortDiagonalStep(
   state: GameState,
   from: Pos,
   goals: readonly Pos[],
+  avoidEnemies = false,
 ): Pos | null {
   let best: Pos | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
@@ -189,7 +194,8 @@ function bestEffortDiagonalStep(
     if (
       !isInBounds(state.grid, neighbor) ||
       blockedForStep(state, neighbor) ||
-      !canStepDiagonal(state, from, neighbor)
+      !canStepDiagonal(state, from, neighbor) ||
+      (avoidEnemies && findEnemyAt(state.enemies, neighbor))
     ) {
       continue;
     }
@@ -206,7 +212,12 @@ function bestEffortDiagonalStep(
  * Picks an enemy's next step. Hunter types first pursue the nearest player die
  * they would strictly beat; otherwise (or for non-hunters) they head for the Core.
  */
-export function chooseEnemyStep(state: GameState, enemy: Enemy, from: Pos = enemy.pos): Pos | null {
+export function chooseEnemyStep(
+  state: GameState,
+  enemy: Enemy,
+  from: Pos = enemy.pos,
+  avoidEnemies = false,
+): Pos | null {
   const stats = ENEMY_STATS[enemy.kind];
   const mode: StepMode = stats.diagonalMovement ? 'diagonal' : 'orthogonal';
   if (stats.huntsDice) {
@@ -214,12 +225,12 @@ export function chooseEnemyStep(state: GameState, enemy: Enemy, from: Pos = enem
     if (prey.length > 0) {
       const goals = prey.map((die) => die.pos);
       const field = buildDistanceField(state, goals, mode);
-      const step = nextStepToward(state, from, field, goals, mode);
+      const step = nextStepToward(state, from, field, goals, mode, avoidEnemies);
       if (step) {
         return step;
       }
       if (mode === 'diagonal') {
-        const fallback = bestEffortDiagonalStep(state, from, goals);
+        const fallback = bestEffortDiagonalStep(state, from, goals, avoidEnemies);
         if (fallback) {
           return fallback;
         }
@@ -236,11 +247,14 @@ export function chooseEnemyStep(state: GameState, enemy: Enemy, from: Pos = enem
     computeDistanceField(state, mode),
     goals,
     mode,
+    avoidEnemies,
   );
   if (step) {
     return step;
   }
-  return mode === 'diagonal' ? bestEffortDiagonalStep(state, from, goals) : null;
+  return mode === 'diagonal'
+    ? bestEffortDiagonalStep(state, from, goals, avoidEnemies)
+    : null;
 }
 
 function chooseDiagonalPrey(state: GameState, enemy: Enemy): Pos | null {
@@ -449,7 +463,12 @@ function planRhinoIntent(state: GameState, enemy: Enemy): EnemyIntentPlan | null
   return { kind: 'move', path: [next] };
 }
 
-function planEnemyMove(state: GameState, enemy: Enemy, maxSteps: number): EnemyIntentPlan | null {
+function planEnemyMove(
+  state: GameState,
+  enemy: Enemy,
+  maxSteps: number,
+  avoidEnemies = false,
+): EnemyIntentPlan | null {
   const stats = ENEMY_STATS[enemy.kind];
   const mode: StepMode = stats.diagonalMovement ? 'diagonal' : 'orthogonal';
   const path: Pos[] = [];
@@ -465,12 +484,13 @@ function planEnemyMove(state: GameState, enemy: Enemy, maxSteps: number): EnemyI
       if (
         !isInBounds(state.grid, step) ||
         blockedForStep(state, step) ||
-        (mode === 'diagonal' && !canStepDiagonal(state, cursor, step))
+        (mode === 'diagonal' && !canStepDiagonal(state, cursor, step)) ||
+        (avoidEnemies && findEnemyAt(state.enemies, step) !== undefined)
       ) {
         break;
       }
     } else {
-      step = chooseEnemyStep(state, enemy, cursor);
+      step = chooseEnemyStep(state, enemy, cursor, avoidEnemies);
       if (!step) {
         break;
       }
@@ -486,7 +506,11 @@ function planEnemyMove(state: GameState, enemy: Enemy, maxSteps: number): EnemyI
 }
 
 /** Locks an enemy's next action. Plans are recomputed only when spawned or after acting. */
-export function planEnemyIntent(state: GameState, enemy: Enemy): EnemyIntentPlan | null {
+export function planEnemyIntent(
+  state: GameState,
+  enemy: Enemy,
+  options: { avoidEnemies?: boolean } = {},
+): EnemyIntentPlan | null {
   if (isEnemyStunned(enemy)) {
     return null;
   }
@@ -538,5 +562,5 @@ export function planEnemyIntent(state: GameState, enemy: Enemy): EnemyIntentPlan
     default:
       break;
   }
-  return planEnemyMove(state, enemy, stats.moveSteps);
+  return planEnemyMove(state, enemy, stats.moveSteps, options.avoidEnemies === true);
 }

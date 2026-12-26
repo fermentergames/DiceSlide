@@ -22,7 +22,6 @@ describe('die buff overlay badges', () => {
       'powerNextTurn',
       'rampage',
       'backstab',
-      'block',
       'armor',
       'deflect',
       'resist',
@@ -61,9 +60,9 @@ describe('die buff overlay badges', () => {
         ],
         rampageStreak: 2,
         backstabNext: 5,
-        blockNext: 4,
         armor: 3,
         deflectCharges: 1,
+        parryCharges: 2,
         timedResist: [{ amount: 1, expiresOnTurn: 3 }],
         stunNext: 2,
         leechNext: 4,
@@ -77,9 +76,9 @@ describe('die buff overlay badges', () => {
       { key: 'powerNextTurn', label: '+7' },
       { key: 'rampage', label: '+2' },
       { key: 'backstab', label: '+5' },
-      { key: 'block', label: '4' },
       { key: 'armor', label: '3' },
       { key: 'deflect', label: '×1' },
+      { key: 'parry', label: '×2' },
       { key: 'resist', label: '1' },
       { key: 'stun', label: '2' },
       { key: 'leech', label: '+4' },
@@ -89,19 +88,17 @@ describe('die buff overlay badges', () => {
     ]);
   });
 
-  it('includes formation power, stateful Block, and Armor in die badges', () => {
+  it('includes formation power and Armor in die badges', () => {
     expect(
       getDieBuffBadges(
         makeDie({
           powerNext: 1,
           battleSquarePower: 2,
-          cornerBastionArmor: 2,
-          blockNext: 1,
+          shoulderGuardArmor: 2,
         }),
       ),
     ).toEqual([
       { key: 'powerNext', label: '+3' },
-      { key: 'block', label: '1' },
       { key: 'armor', label: '2' },
     ]);
   });

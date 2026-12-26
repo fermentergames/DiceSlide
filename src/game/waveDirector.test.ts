@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMY_STATS, FODDER_ENEMY_KINDS, GRID_PRESETS, MAJOR_ENEMY_BONUS, MAJOR_ENEMY_KINDS } from './balance';
-import { getCorePos, keyOf } from './grid';
+import { BALANCE, ENEMY_STATS, FODDER_ENEMY_KINDS, GRID_PRESETS, MAJOR_ENEMY_BONUS, MAJOR_ENEMY_KINDS } from './balance';
+import { getCorePos, getEnemySpawnMaxRow, keyOf } from './grid';
 import type { EnemyKind } from './types';
 import { getEdgeSpawnCells, getWaveForRun, INTRO_WAVE_COUNT, validateWave } from './waveDirector';
 
@@ -201,6 +201,36 @@ describe('endless wave director', () => {
       ],
     });
     expect(check.ok).toBe(false);
+  });
+
+  it('spawns every wave enemy inside the top third and never on the row above the deploy zone', () => {
+    for (const seed of [1, 2, 3, 7, 11]) {
+      for (let waveIndex = 0; waveIndex < 80; waveIndex += 1) {
+        const wave = getWaveForRun(seed, waveIndex);
+        const size = GRID_PRESETS[wave.grid];
+        const forbiddenRow = size.rows - BALANCE.deployRows - 1;
+        const topThirdMaxRow = getEnemySpawnMaxRow(size);
+        for (const spawn of wave.spawns) {
+          expect(
+            spawn.pos.r,
+            `seed ${seed} wave ${waveIndex + 1} ${spawn.kind} at row ${spawn.pos.r}`,
+          ).toBeLessThanOrEqual(topThirdMaxRow);
+          expect(spawn.pos.r).toBeLessThan(forbiddenRow);
+        }
+      }
+    }
+  });
+
+  it('rejects a spawn placed below the top-third spawn zone', () => {
+    const size = GRID_PRESETS.small;
+    const belowTopThird = { c: 0, r: getEnemySpawnMaxRow(size) + 1 };
+    const check = validateWave({
+      label: 'below the zone',
+      grid: 'small',
+      expandAfterClear: false,
+      spawns: [{ kind: 'grunt', pos: belowTopThird }],
+    });
+    expect(check).toEqual({ ok: false, reason: 'spawn outside the top third' });
   });
 
   it('makes boss leaders tougher and harder-hitting than their base kind and scales in the endless tail', () => {

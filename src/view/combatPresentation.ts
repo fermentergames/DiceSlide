@@ -1,10 +1,10 @@
-import type { Enemy, EnemyDamageCause, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos } from '../game/types';
+import type { Enemy, EnemyDamageCause, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos, SpecialDieKind } from '../game/types';
 import { getTriggerBeatMs, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
 export const COMBAT_LUNGE_MS = 150;
 export const COMBAT_IMPACT_HOLD_MS = 130;
 export const COMBAT_RETURN_MS = 160;
-export const COMBAT_ENEMY_DEATH_MS = 190;
+export const COMBAT_ENEMY_DEATH_MS = 320;
 export const COMBAT_BEAT_GAP_MS = 60;
 export const COMBAT_STRIKE_MS = COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS + COMBAT_RETURN_MS;
 /** Let the strike slash lead the enemy's slide by a small beat. */
@@ -32,6 +32,12 @@ const DAMAGE_TRIGGER_SOURCE_BY_CAUSE: Record<EnemyDamageCause, string> = {
   concussiveShock: 'concussiveShock',
   cauterizingPulse: 'cauterizingPulse',
   thornplate: 'thornplate',
+  razorPlate: 'razorPlate',
+  martyrBlast: 'martyr',
+  barbedShell: 'barbedShell',
+  spikedPlating: 'spikedPlating',
+  brambleBurst: 'brambleBurst',
+  barbedParry: 'barbedParry',
 };
 
 export interface EnemyBattleEnemy {
@@ -55,6 +61,7 @@ export interface EnemyBattleDie {
   pos: Pos;
   endPos: Pos;
   killed: boolean;
+  special?: SpecialDieKind;
 }
 
 export interface EnemyBattleBeat {
@@ -374,6 +381,7 @@ export function buildEnemyBattleBeats(
         pos: { ...event.diePos },
         endPos: { ...event.diePos },
         killed: dieKilled,
+        ...(die.special !== undefined ? { special: die.special } : {}),
       },
     });
   }

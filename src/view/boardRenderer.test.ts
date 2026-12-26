@@ -5,7 +5,7 @@ import { planEnemyIntent } from '../game/pathing';
 import { createInitialState } from '../game/rules';
 import { getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import type { Enemy, EnemyKind, GameState, Pos } from '../game/types';
-import { coreLinkFrame, enemyVisualScale, getCornerStrideCueCells, resolveIntentArrow, STUN_SPIN_PERIOD_MS, stunSpinAngle, triggerHighlightFrame } from './boardRenderer';
+import { coreLinkFrame, enemyVisualScale, getCornerStrideCueCells, hpSegmentDividers, resolveIntentArrow, STUN_SPIN_PERIOD_MS, stunSpinAngle, triggerHighlightFrame } from './boardRenderer';
 import {
   CORE_LINK_BEAT_MS,
   CORE_LINK_TRAIL_MS,
@@ -53,11 +53,31 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
 }
 
 describe('boss visual scaling', () => {
-  it('draws boss enemies at twice normal scale', () => {
+  it('draws boss enemies at 1.3x normal scale', () => {
     expect(enemyVisualScale(1, false)).toBe(1);
-    expect(enemyVisualScale(1, true)).toBe(2);
-    expect(enemyVisualScale(0.5, true)).toBe(1);
+    expect(enemyVisualScale(1, true)).toBeCloseTo(1.3);
+    expect(enemyVisualScale(0.5, true)).toBeCloseTo(0.65);
     expect(enemyVisualScale(1.25, false)).toBe(1.25);
+  });
+});
+
+describe('hpSegmentDividers', () => {
+  it('omits dividers when the bar holds a single HP segment', () => {
+    expect(hpSegmentDividers(1, 10, 30)).toEqual([]);
+    expect(hpSegmentDividers(0, 10, 30)).toEqual([]);
+    expect(hpSegmentDividers(4, 10, 0)).toEqual([]);
+  });
+
+  it('places one divider per integer HP boundary', () => {
+    expect(hpSegmentDividers(4, 10, 40)).toEqual([20, 30, 40]);
+    expect(hpSegmentDividers(3, 0, 30)).toEqual([10, 20]);
+  });
+
+  it('steps dividers when single-HP segments would be too narrow to read', () => {
+    // 10 HP across 15px is 1.5px per segment; only every 2nd boundary fits 2px spacing.
+    expect(hpSegmentDividers(10, 0, 15)).toEqual([3, 6, 9, 12]);
+    // Too narrow for even a stepped divider.
+    expect(hpSegmentDividers(2, 0, 1)).toEqual([]);
   });
 });
 

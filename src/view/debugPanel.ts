@@ -30,6 +30,7 @@ export interface DebugPanelCallbacks {
   onSelect: (kind: EnemyKind | null) => void;
   onClear: () => void;
   onToggleCantLose: (enabled: boolean) => void;
+  onToggleCounterattack: (enabled: boolean) => void;
   onChooseUpgrade: () => void;
   onSelectDieLevel: (level: number | null) => void;
   onDieDragStart: (level: number) => void;
@@ -70,6 +71,7 @@ export class DebugPanel {
   private readonly upgradeBtn: HTMLButtonElement;
   private readonly clearBtn: HTMLButtonElement;
   private readonly cantLoseBtn: HTMLButtonElement;
+  private readonly counterattackBtn: HTMLButtonElement;
   private readonly buttons = new Map<EnemyKind, HTMLButtonElement>();
   private readonly diceButtons = new Map<number, HTMLButtonElement>();
   private readonly callbacks: DebugPanelCallbacks;
@@ -77,6 +79,7 @@ export class DebugPanel {
   private selectedDieLevel: number | null = null;
   private dieDrag: DieDrag | null = null;
   private cantLose = true;
+  private counterattack = false;
   private enabled = false;
 
   constructor(callbacks: DebugPanelCallbacks) {
@@ -86,6 +89,7 @@ export class DebugPanel {
     this.upgradeBtn = requireEl<HTMLButtonElement>('debug-upgrade-btn');
     this.clearBtn = requireEl<HTMLButtonElement>('debug-clear-btn');
     this.cantLoseBtn = requireEl<HTMLButtonElement>('debug-cantlose-btn');
+    this.counterattackBtn = requireEl<HTMLButtonElement>('debug-counterattack-btn');
     const enemyList = requireEl('debug-enemy-list');
     const diceList = requireEl('debug-dice-list');
 
@@ -160,6 +164,15 @@ export class DebugPanel {
       this.render();
       this.callbacks.onToggleCantLose(next);
     });
+    this.counterattackBtn.addEventListener('click', () => {
+      if (!this.enabled || (this.callbacks.isBusy?.() ?? false)) {
+        return;
+      }
+      const next = !this.counterattack;
+      this.counterattack = next;
+      this.render();
+      this.callbacks.onToggleCounterattack(next);
+    });
 
     window.addEventListener('pointermove', this.handlePointerMove);
     window.addEventListener('pointerup', this.handlePointerUp);
@@ -199,6 +212,11 @@ export class DebugPanel {
     this.render();
   }
 
+  setCounterattack(enabled: boolean): void {
+    this.counterattack = enabled;
+    this.render();
+  }
+
   private render(): void {
     this.root.hidden = !this.enabled;
     for (const [kind, button] of this.buttons) {
@@ -220,6 +238,9 @@ export class DebugPanel {
     this.cantLoseBtn.disabled = !this.enabled;
     this.cantLoseBtn.classList.toggle('is-active', this.enabled && this.cantLose);
     this.cantLoseBtn.setAttribute('aria-pressed', String(this.enabled && this.cantLose));
+    this.counterattackBtn.disabled = !this.enabled;
+    this.counterattackBtn.classList.toggle('is-active', this.enabled && this.counterattack);
+    this.counterattackBtn.setAttribute('aria-pressed', String(this.enabled && this.counterattack));
     if (this.selected) {
       this.hint.textContent = `Tap a free cell to spawn ${ENEMY_STATS[this.selected].name}.`;
     } else if (this.selectedDieLevel !== null) {

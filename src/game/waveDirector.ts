@@ -1,5 +1,5 @@
-import { ENEMY_STATS, GRID_PRESETS, MAJOR_ENEMY_BONUS } from './balance';
-import { getCorePos, isDeployCell, isInBounds, keyOf, manhattan } from './grid';
+import { ENEMY_STATS, GRID_PRESETS, MAJOR_ENEMY_BONUS, MAJOR_ENEMY_KINDS } from './balance';
+import { getCorePos, getEnemySpawnMaxRow, isDeployCell, isInBounds, keyOf, manhattan } from './grid';
 import { nextRandom } from './rng';
 import type {
   EnemyKind,
@@ -53,12 +53,16 @@ function isEdgeCell(size: GridSize, pos: Pos): boolean {
   return pos.c === 0 || pos.r === 0 || pos.c === size.cols - 1 || pos.r === size.rows - 1;
 }
 
-/** Edge cells that can hold a wave spawn: outside the deploy zone and not the Core. */
+/**
+ * Edge cells that can hold a wave spawn: outside the deploy zone, not the Core,
+ * and inside the top third of the board (never the row just above the deploy zone).
+ */
 export function getEdgeSpawnCells(grid: GridPresetName | GridSize): Pos[] {
   const size = gridSize(grid);
   const core = getCorePos(size);
+  const maxRow = getEnemySpawnMaxRow(size);
   const cells: Pos[] = [];
-  for (let r = 0; r < size.rows; r += 1) {
+  for (let r = 0; r <= maxRow; r += 1) {
     for (let c = 0; c < size.cols; c += 1) {
       const pos = { c, r };
       if (!isEdgeCell(size, pos) || isDeployCell(size, core, pos)) {
@@ -461,26 +465,47 @@ function assignPositions(
   defs: WaveSpawnDef[],
   rng: WaveRng,
 ): WaveSpawnDef[] {
+  const size = GRID_PRESETS[grid];
   const candidates = rng.shuffle([...getEdgeSpawnCells(grid)]);
-  const core = getCorePos(GRID_PRESETS[grid]);
+  const core = getCorePos(size);
   const coreParity = (core.c + core.r) % 2;
   const maxSpawns = Math.max(1, candidates.length - 2);
   const kept = defs.slice(0, maxSpawns);
+  const priorityOf = (def: WaveSpawnDef): number =>
+    def.elite === true ? 0 : MAJOR_ENEMY_KINDS.includes(def.kind) ? 1 : 2;
+  const order = kept
+    .map((def, index) => ({ def, index, priority: priorityOf(def) }))
+    .sort((a, b) => a.priority - b.priority || a.index - b.index);
+  const positions = new Map<number, Pos>();
   const used = new Set<string>();
-  const assigned: WaveSpawnDef[] = [];
-  for (const def of kept) {
-    const needsParity = ENEMY_STATS[def.kind].diagonalMovement;
-    let chosen = candidates.find(
-      (cell) =>
-        !used.has(keyOf(cell)) &&
-        (!needsParity || (cell.c + cell.r) % 2 === coreParity),
-    );
-    chosen ??= candidates.find((cell) => !used.has(keyOf(cell)));
+  for (const entry of order) {
+    const needsParity = ENEMY_STATS[entry.def.kind].diagonalMovement;
+    const available = candidates.filter((cell) => {
+      if (used.has(keyOf(cell))) {
+        return false;
+      }
+      if (needsParity && (cell.c + cell.r) % 2 !== coreParity) {
+        return false;
+      }
+      return true;
+    });
+    const pool =
+      available.length > 0
+        ? available
+        : candidates.filter((cell) => !used.has(keyOf(cell)));
+    const chosen = pool[0];
     if (!chosen) {
-      break;
+      continue;
     }
     used.add(keyOf(chosen));
-    assigned.push({ ...def, pos: { ...chosen } });
+    positions.set(entry.index, chosen);
+  }
+  const assigned: WaveSpawnDef[] = [];
+  for (let index = 0; index < kept.length; index += 1) {
+    const pos = positions.get(index);
+    if (pos) {
+      assigned.push({ ...kept[index]!, pos: { ...pos } });
+    }
   }
   return assigned;
 }
@@ -743,6 +768,9 @@ export function validateWave(wave: WaveDef): WaveValidation {
   }
   const seen = new Set<string>();
   for (const spawn of wave.spawns) {
+    if (spawn.pos.r > getEnemySpawnMaxRow(size)) {
+      return { ok: false, reason: 'spawn outside the top third' };
+    }
     if (!isEdgeCell(size, spawn.pos) || !candidateKeys.has(keyOf(spawn.pos))) {
       return { ok: false, reason: 'spawn is not a valid edge cell' };
     }

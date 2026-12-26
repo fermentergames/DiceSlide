@@ -229,6 +229,14 @@ describe('enemy plans', () => {
     expect(chooseRhinoHeading(state, rhino.pos)).toEqual({ c: -1, r: 0 });
   });
 
+  it('routes around an allied enemy when a blocked replan asks to avoid allies', () => {
+    const enemy = makeEnemy(1, { c: 2, r: 3 }, 'runner');
+    const ally = makeEnemy(2, { c: 2, r: 4 }, 'runner');
+    const state = makeState({ enemies: [enemy, ally] });
+    expect(chooseEnemyStep(state, enemy)).toEqual({ c: 2, r: 4 });
+    expect(chooseEnemyStep(state, enemy, enemy.pos, true)).toEqual({ c: 1, r: 3 });
+  });
+
   it('picks a diagonal strike only for a beatable diagonal die', () => {
     const striker = makeEnemy(1, { c: 1, r: 2 }, 'striker');
     const weakState = makeState({

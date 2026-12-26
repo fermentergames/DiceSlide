@@ -1,7 +1,7 @@
 import '@fontsource-variable/fredoka/index.css';
 import './styles.css';
 import { Sfx, type SfxName } from './audio/sfx';
-import { ENEMY_STATS } from './game/balance';
+import { COMBAT_TUNING, ENEMY_STATS } from './game/balance';
 import { findAttackTargetInDirection, previewPlayerAttack } from './game/combat';
 import { findDieAt, findEnemyAt, isDeployCell, isSamePos } from './game/grid';
 import { canMoveDie, findMoveTargetInDirection } from './game/movement';
@@ -22,10 +22,12 @@ import {
 import { getRackAvailability, hasFieldDiceCapacity, isValidPlacementCell } from './game/supply';
 import { getTacticDef, type CommandId, type TacticId } from './game/tactics';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
-import { ARENA_EXPAND_ANIM_MS, BoardRenderer } from './view/boardRenderer';
+import { ARENA_EXPAND_ANIM_MS, BoardRenderer, EXPAND_ZOOM_MS } from './view/boardRenderer';
 import {
+  COMBAT_LUNGE_MS,
   combatPresentationDurationMs,
   getEnemyBattleEventTimings,
+  getEnemyDamageTimings,
   getTacticTriggerTimings,
 } from './view/combatPresentation';
 import { DebugPanel } from './view/debugPanel';
@@ -406,6 +408,7 @@ function syncDebugUi(enabled: boolean): void {
   }
   debugPanel?.setEnabled(enabled);
   debugPanel?.setCantLose(state.cantLose);
+  debugPanel?.setCounterattack(COMBAT_TUNING.counterattack);
   if (!enabled) {
     debugArmed = null;
     debugDieLevel = null;
@@ -533,6 +536,9 @@ function handleEvents(events: GameEvent[]): void {
   const battleTimingByIndex = new Map(
     battleTimings.map((timing) => [timing.eventIndex, timing]),
   );
+  const damageTimingByIndex = new Map(
+    getEnemyDamageTimings(events).map((timing) => [timing.eventIndex, timing]),
+  );
   const triggerTimings = getTacticTriggerTimings(events);
   hud.pulseTriggers(events, reducedMotion ? [] : triggerTimings, reducedMotion);
   if (reducedMotion) {
@@ -548,6 +554,7 @@ function handleEvents(events: GameEvent[]): void {
   let playedHazard = false;
   let playedBlock = false;
   let playedHazardHit = false;
+  let spawnCount = 0;
   for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
     const event = events[eventIndex];
     if (!event) {
@@ -564,9 +571,22 @@ function handleEvents(events: GameEvent[]): void {
       case 'diceMerged':
         sfx.play('merge');
         break;
-      case 'mergeBlast':
+      case 'mergeBlast': {
         sfx.play('hit');
+        const dead = new Set<number>();
+        let hurtPlayed = false;
+        for (const hit of event.hits) {
+          if (hit.enemyHpBefore > hit.enemyHpAfter && !hurtPlayed) {
+            sfx.play('enemyHurt');
+            hurtPlayed = true;
+          }
+          if (hit.enemyRemoved && !dead.has(hit.enemyId)) {
+            dead.add(hit.enemyId);
+            sfx.play('enemyDeath');
+          }
+        }
         break;
+      }
       case 'diceDestroyed':
         sfx.play('explode');
         break;
@@ -575,19 +595,86 @@ function handleEvents(events: GameEvent[]): void {
         break;
       case 'battle': {
         const timing = battleTimingByIndex.get(eventIndex);
-        if (!timing) {
+        const enemyHurt = event.enemyHpBefore > event.enemyHpAfter;
+        const enemyDied = event.enemyHpAfter <= 0;
+        if (reducedMotion || !timing) {
           sfx.play('hit');
+          if (enemyHurt) {
+            sfx.play('enemyHurt');
+          }
+          if (enemyDied) {
+            sfx.play('enemyDeath');
+          }
           break;
         }
         scheduleSfx(timing.impactMs, 'hit');
+        if (enemyHurt) {
+          scheduleSfx(timing.impactMs, 'enemyHurt');
+        }
         if (timing.enemyDeathMs !== null) {
-          scheduleSfx(timing.enemyDeathMs, 'explode');
+          scheduleSfx(timing.enemyDeathMs, 'enemyDeath');
         }
         break;
       }
-      case 'pierce':
-      case 'enemyMultiAttack':
+      case 'pierce': {
         sfx.play('hit');
+        const dead = new Set<number>();
+        let hurtPlayed = false;
+        for (const target of event.targets) {
+          if (target.enemyHpBefore > target.enemyHpAfter && !hurtPlayed) {
+            sfx.play('enemyHurt');
+            hurtPlayed = true;
+          }
+          if (target.enemyRemoved && !dead.has(target.enemyId)) {
+            dead.add(target.enemyId);
+            sfx.play('enemyDeath');
+          }
+        }
+        break;
+      }
+      case 'enemyMultiAttack': {
+        sfx.play('hit');
+        const impactAt = reducedMotion ? 0 : COMBAT_LUNGE_MS;
+        if (event.enemyHpBefore > event.enemyHpAfter) {
+          scheduleSfx(impactAt, 'enemyHurt');
+        }
+        if (event.enemyRemoved) {
+          scheduleSfx(impactAt, 'enemyDeath');
+        }
+        break;
+      }
+      case 'enemyDamaged': {
+        const timing = damageTimingByIndex.get(eventIndex);
+        const hurtTimes: number[] = [];
+        const deathTimes: number[] = [];
+        const deathIds = new Set<number>();
+        for (const hit of event.hits) {
+          if (hit.enemyHpBefore <= hit.enemyHpAfter) {
+            continue;
+          }
+          const hitTiming = timing?.hits.find((candidate) => candidate.enemyId === hit.enemyId);
+          const at = reducedMotion ? 0 : (hitTiming?.impactMs ?? 0);
+          hurtTimes.push(at);
+          if (hit.enemyRemoved && !deathIds.has(hit.enemyId)) {
+            deathIds.add(hit.enemyId);
+            deathTimes.push(at);
+          }
+        }
+        hurtTimes.sort((a, b) => a - b);
+        let lastHurt = Number.NEGATIVE_INFINITY;
+        for (const at of hurtTimes) {
+          if (at - lastHurt >= 45) {
+            scheduleSfx(at, 'enemyHurt');
+            lastHurt = at;
+          }
+        }
+        for (const at of deathTimes) {
+          scheduleSfx(at, 'enemyDeath');
+        }
+        break;
+      }
+      case 'enemySpawned':
+        spawnCount += 1;
         break;
       case 'enemyShot':
         sfx.play('shoot');
@@ -654,6 +741,14 @@ function handleEvents(events: GameEvent[]): void {
       sfx.play('expand');
       hud.showBanner('The board grows!', 'expand');
     });
+  }
+
+  if (spawnCount > 0) {
+    const spawnDelay = reducedMotion ? 0 : combatMs + (expanded ? EXPAND_ZOOM_MS : 0);
+    const pops = Math.min(3, spawnCount);
+    for (let index = 0; index < pops; index += 1) {
+      scheduleSfx(spawnDelay + index * 45, 'spawn');
+    }
   }
 
   if (victory) {
@@ -1008,6 +1103,12 @@ debugPanel = new DebugPanel({
     if (actual === enabled) {
       saveCantLosePreference(actual);
     }
+  },
+  onToggleCounterattack: (enabled) => {
+    COMBAT_TUNING.counterattack = enabled;
+    debugPanel?.setCounterattack(COMBAT_TUNING.counterattack);
+    updateUi(false);
+    hud.showBanner(enabled ? 'Counterattacks: on' : 'Counterattacks: off', 'expand');
   },
   onChooseUpgrade: () => {
     if (busy || state.phase !== 'playing' || !state.debugMode) {

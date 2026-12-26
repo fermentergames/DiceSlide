@@ -27,9 +27,9 @@ const CORE_BUFF_EFFECT_KINDS: ReadonlySet<TacticTriggerEffectKind> = new Set([
   'nextTurnPower',
   'backstab',
   'leech',
-  'block',
   'armor',
   'deflect',
+  'parry',
   'stride',
   'stun',
   'promote',
@@ -37,6 +37,7 @@ const CORE_BUFF_EFFECT_KINDS: ReadonlySet<TacticTriggerEffectKind> = new Set([
   'diagonal',
   'pierce',
   'resist',
+  'specialize',
 ]);
 
 export interface CoreBuffTarget {

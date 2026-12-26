@@ -6,7 +6,7 @@ import {
   getIncomingDamage,
   previewPlayerAttack,
 } from './combat';
-import { expandArena, getBombBlastCells, getCorePos, isDeployCell } from './grid';
+import { expandArena, getBombBlastCells, getCorePos, getEnemySpawnMaxRow, isDeployCell } from './grid';
 import { findMergeTargetsInDirection, getValidMergeTargets } from './merging';
 import { canMoveDie, findMoveTargetInDirection, getValidMoveTargets } from './movement';
 import { planEnemyIntent } from './pathing';
@@ -110,6 +110,7 @@ function chooseFirstTactic(state: GameState): ReducerResult {
 
 beforeEach(() => {
   COMBAT_TUNING.safeWindow = true;
+  COMBAT_TUNING.counterattack = true;
 });
 
 describe('setup and rolls', () => {
@@ -138,12 +139,16 @@ describe('setup and rolls', () => {
     for (const wave of allWaves) {
       const grid = GRID_PRESETS[wave.grid];
       const corePos = getCorePos(grid);
+      const topThirdMaxRow = getEnemySpawnMaxRow(grid);
+      const forbiddenRow = grid.rows - BALANCE.deployRows - 1;
       const seen = new Set<string>();
       for (const spawn of wave.spawns) {
         const { c, r } = spawn.pos;
         const key = `${c},${r}`;
         expect(c >= 0 && c < grid.cols && r >= 0 && r < grid.rows).toBe(true);
         expect(c === 0 || c === grid.cols - 1 || r === 0 || r === grid.rows - 1).toBe(true);
+        expect(r, `${wave.label} spawn at row ${r}`).toBeLessThanOrEqual(topThirdMaxRow);
+        expect(r, `${wave.label} spawn on the row above the deploy zone`).toBeLessThan(forbiddenRow);
         expect(isDeployCell(grid, corePos, spawn.pos)).toBe(false);
         expect(seen.has(key)).toBe(false);
         seen.add(key);
@@ -846,7 +851,7 @@ describe('combat model and timing', () => {
     COMBAT_TUNING.safeWindow = true;
   });
 
-  it('gates diagonal and pierce charges by level and consumes temporary Block on incoming hits', () => {
+  it('gates diagonal and pierce charges by level and consumes temporary Armor on incoming hits', () => {
     const low = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 1, 1, { diagonalCharges: 1 })],
       enemies: [makeEnemy('grunt', 1, { c: 3, r: 3 }, { countdown: 2 })],
@@ -861,7 +866,7 @@ describe('combat model and timing', () => {
       kind: 'diagonal',
     });
 
-    const armored = makeDie(1, { c: 2, r: 3 }, 6, 6, { blockNext: 1, pierceCharges: 1 });
+    const armored = makeDie(1, { c: 2, r: 3 }, 6, 6, { armor: 1, pierceCharges: 1 });
     const armorState = makeState({
       dice: [armored],
       enemies: [
@@ -1048,6 +1053,29 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
 
     runEnemyPhase(state, events);
     expect(state.enemies.find((enemy) => enemy.id === 1)?.pos).toEqual({ c: 2, r: 1 });
+  });
+
+  it('breaks a mutual move deadlock by replanning the blocked mover around its ally', () => {
+    const first = makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+      countdown: 1,
+      intent: { kind: 'move', path: [{ c: 2, r: 2 }] },
+    });
+    const second = makeEnemy('grunt', 2, { c: 2, r: 2 }, {
+      countdown: 1,
+      intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+    });
+    const state = makeState({ enemies: [first, second] });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+
+    runEnemyPhase(state, events);
+    expect(state.enemies.find((enemy) => enemy.id === 1)?.intent).toEqual({
+      kind: 'move',
+      path: [{ c: 2, r: 4 }],
+    });
+
+    runEnemyPhase(state, events);
+    expect(state.enemies.find((enemy) => enemy.id === 1)?.pos).toEqual({ c: 2, r: 4 });
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.pos).toEqual({ c: 2, r: 3 });
   });
 
   it('treats a move blocked by an ally after a partial move as completed', () => {
@@ -1334,6 +1362,27 @@ describe('enemy phase, projectiles, hazards, and enemy types', () => {
     expect(struck.state.hazards.every((hazard) => hazard.turnsLeft === BALANCE.poisonDuration)).toBe(
       true,
     );
+  });
+
+  it('leaves a poison trail in the cells a toxic vacates when it moves', () => {
+    const grid = { ...GRID_PRESETS.large };
+    const core = getCorePos(grid);
+    const toxic = makeEnemy('toxic', 1, { c: 0, r: 6 }, { countdown: 1 });
+    const state = makeState(
+      {
+        grid,
+        core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
+        enemies: [toxic],
+      },
+      'large',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies[0]?.pos).not.toEqual({ c: 0, r: 6 });
+    const poison = state.hazards.find(
+      (hazard) => hazard.kind === 'poison' && hazard.pos.c === 0 && hazard.pos.r === 6,
+    );
+    expect(poison).toMatchObject({ kind: 'poison', turnsLeft: BALANCE.poisonDuration });
   });
 
   it('ages fire for 2 turns and poison for 4 turns', () => {
@@ -1665,7 +1714,7 @@ describe('terrain and new enemy types', () => {
     }
   });
 
-  it('keeps a trident and cross intent after attacking empty cells and emits strike cells', () => {
+  it('whiffs once and re-plans a move when trident and cross have no target', () => {
     const tridentState = makeState({
       enemies: [
         makeEnemy('trident', 1, { c: 2, r: 2 }, {
@@ -1690,7 +1739,7 @@ describe('terrain and new enemy types', () => {
     expect(tridentEvents.some((event) => event.type === 'enemyWaited' && event.enemyId === 1)).toBe(true);
     expect(tridentState.enemies[0]).toMatchObject({
       countdown: ENEMY_STATS.trident.speed,
-      intent: { kind: 'trident', dir: { c: 0, r: 1 } },
+      intent: { kind: 'move' },
     });
 
     const crossState = makeState({
@@ -1718,7 +1767,7 @@ describe('terrain and new enemy types', () => {
     expect(crossEvents.some((event) => event.type === 'enemyWaited' && event.enemyId === 2)).toBe(true);
     expect(crossState.enemies[0]).toMatchObject({
       countdown: ENEMY_STATS.cross.speed,
-      intent: { kind: 'cross' },
+      intent: { kind: 'move' },
     });
   });
 
@@ -1965,7 +2014,7 @@ describe('waves, expansion, and endless progression', () => {
     ]);
   });
 
-  it('clears hazards and projectiles before the tactic pick and continues endlessly', () => {
+  it('keeps hazards while clearing projectiles before the tactic pick and continues endlessly', () => {
     const state = makeState(
       {
         waveIndex: INTRO_WAVE_COUNT + 3,
@@ -1980,7 +2029,8 @@ describe('waves, expansion, and endless progression', () => {
     );
     const reward = resolveEnemyPhase(state);
     expect(reward.state.phase).toBe('reward');
-    expect(reward.state.hazards).toEqual([]);
+    expect(reward.state.hazards).toHaveLength(1);
+    expect(reward.state.hazards[0]?.kind).toBe('fire');
     expect(reward.state.projectiles).toEqual([]);
     expect(reward.state.tempCatalysts).toEqual([]);
     expect(reward.events.some((event) => event.type === 'victory')).toBe(false);
@@ -2529,60 +2579,49 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
     expect(safe).toEqual({ c: 1, r: 0 });
   });
 
-  it('relocates enemy spawns above first, then beside, and never below unless the die is on the top row', () => {
+  it('keeps relocated enemy spawns in the top third and never on the row above the deploy zone', () => {
     const aboveState = makeState({
       dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
     });
-    expect(findSafeEnemySpawnPos(aboveState, { c: 2, r: 3 })).toEqual({ c: 2, r: 2 });
-
-    const blockedAbove = makeState({
-      grid: GRID_PRESETS.tiny,
-      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, deflectCharges: 0 },
-      dice: [
-        makeDie(1, { c: 1, r: 3 }, 3, 3),
-        makeDie(2, { c: 0, r: 0 }, 1, 1),
-        makeDie(3, { c: 1, r: 0 }, 1, 1),
-        makeDie(4, { c: 2, r: 0 }, 1, 1),
-        makeDie(5, { c: 0, r: 1 }, 1, 1),
-        makeDie(6, { c: 1, r: 1 }, 1, 1),
-        makeDie(7, { c: 2, r: 1 }, 1, 1),
-        makeDie(8, { c: 0, r: 2 }, 1, 1),
-        makeDie(9, { c: 1, r: 2 }, 1, 1),
-        makeDie(10, { c: 2, r: 2 }, 1, 1),
-      ],
-    });
-    expect(findSafeEnemySpawnPos(blockedAbove, { c: 1, r: 3 })).toEqual({ c: 0, r: 3 });
+    expect(findSafeEnemySpawnPos(aboveState, { c: 2, r: 3 })).toEqual({ c: 2, r: 1 });
 
     const topRow = makeState({
       grid: GRID_PRESETS.tiny,
       core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, deflectCharges: 0 },
       dice: [
-        makeDie(1, { c: 1, r: 0 }, 3, 3),
-        makeDie(2, { c: 0, r: 0 }, 1, 1),
+        makeDie(1, { c: 0, r: 0 }, 1, 1),
+        makeDie(2, { c: 1, r: 0 }, 1, 1),
         makeDie(3, { c: 2, r: 0 }, 1, 1),
       ],
     });
     expect(findSafeEnemySpawnPos(topRow, { c: 1, r: 0 })).toEqual({ c: 1, r: 1 });
 
-    const neverBelow = makeState({
-      grid: GRID_PRESETS.tiny,
-      core: { pos: getCorePos(GRID_PRESETS.tiny), hp: 10, maxHp: 10, deflectCharges: 0 },
-      dice: [
-        makeDie(1, { c: 1, r: 3 }, 3, 3),
-        makeDie(2, { c: 0, r: 3 }, 1, 1),
-        makeDie(3, { c: 2, r: 3 }, 1, 1),
-        makeDie(4, { c: 0, r: 0 }, 1, 1),
-        makeDie(5, { c: 1, r: 0 }, 1, 1),
-        makeDie(6, { c: 2, r: 0 }, 1, 1),
-        makeDie(7, { c: 0, r: 1 }, 1, 1),
-        makeDie(8, { c: 1, r: 1 }, 1, 1),
-        makeDie(9, { c: 2, r: 1 }, 1, 1),
-        makeDie(10, { c: 0, r: 2 }, 1, 1),
-        makeDie(11, { c: 1, r: 2 }, 1, 1),
-        makeDie(12, { c: 2, r: 2 }, 1, 1),
-      ],
-    });
-    expect(findSafeEnemySpawnPos(neverBelow, { c: 1, r: 3 })).toBeNull();
+    const fillRows = (preset: GridPresetName, throughRow: number): GameState => {
+      const grid = GRID_PRESETS[preset];
+      const dice: PlayerDie[] = [];
+      let id = 1;
+      for (let r = 0; r <= throughRow; r += 1) {
+        for (let c = 0; c < grid.cols; c += 1) {
+          dice.push(makeDie(id, { c, r }, 1, 1));
+          id += 1;
+        }
+      }
+      return makeState({
+        grid,
+        core: { pos: getCorePos(grid), hp: 10, maxHp: 10, deflectCharges: 0 },
+        dice,
+      });
+    };
+
+    const tinyFull = fillRows('tiny', 1);
+    expect(findSafeEnemySpawnPos(tinyFull, { c: 1, r: 1 })).toBeNull();
+
+    const smallFull = fillRows('small', 1);
+    expect(findSafeEnemySpawnPos(smallFull, { c: 2, r: 1 })).toEqual({ c: 2, r: 2 });
+    expect(findSafeEnemySpawnPos(smallFull, { c: 2, r: 0 }, true)).toEqual({ c: 1, r: 2 });
+
+    const smallBlockedToForbidden = fillRows('small', 2);
+    expect(findSafeEnemySpawnPos(smallBlockedToForbidden, { c: 2, r: 1 })).toBeNull();
   });
 });
 
@@ -2815,5 +2854,401 @@ describe('Classic mode', () => {
     const result = dispatch(state, { type: 'wait' });
     expect(result.state.phase).toBe('defeat');
     expect(result.events.some((event) => event.type === 'defeat')).toBe(true);
+  });
+});
+
+describe('counterattack tuning', () => {
+  it('does not let a die damage an enemy that attacks it when counterattacks are off', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 1,
+          maxHp: 1,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice[0]).toMatchObject({ level: 5, hp: 3 });
+    expect(state.enemies[0]).toMatchObject({ id: 1, hp: 1 });
+    expect(events.find((event) => event.type === 'battle')).toMatchObject({
+      attacker: 'enemy',
+      dieAttack: 0,
+      enemyHpAfter: 1,
+      outcome: 'bothSurvive',
+    });
+  });
+
+  it('keeps a trident at full HP after its multi-attack when counterattacks are off', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState(
+      {
+        enemies: [makeEnemy('trident', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, countdown: 1 })],
+        dice: [
+          makeDie(1, { c: 2, r: 4 }, 2, 2),
+          makeDie(2, { c: 1, r: 4 }, 1, 1),
+          makeDie(3, { c: 3, r: 4 }, 1, 1),
+        ],
+      },
+      'large',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice).toEqual([]);
+    expect(state.enemies[0]).toMatchObject({ hp: 10, pos: { c: 2, r: 3 } });
+    const multi = events.find((event) => event.type === 'enemyMultiAttack');
+    expect(multi).toMatchObject({ enemyHpAfter: 10, enemyRemoved: false });
+    if (multi?.type === 'enemyMultiAttack') {
+      expect(multi.hits.every((hit) => hit.returnDamage === 0)).toBe(true);
+    }
+  });
+
+  it('prevents enemy return damage when a die attacks with counterattacks off', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 4 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 3 }] },
+        }),
+      ],
+    });
+    const preview = previewPlayerAttack(state, { c: 2, r: 3 }, { c: 2, r: 4 });
+    expect(preview).toMatchObject({
+      dieAttack: 1,
+      returnDamage: 0,
+      dieHpAfter: 3,
+      enemyHpAfter: 4,
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 3 },
+      to: { c: 2, r: 4 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice[0]?.hp).toBe(3);
+    expect(result.state.enemies[0]?.hp).toBe(4);
+    expect(result.events[0]).toMatchObject({
+      type: 'battle',
+      attacker: 'die',
+      enemyAttack: 0,
+      dieHpAfter: 3,
+    });
+  });
+
+  it('restores automatic counterattacks when the toggle is turned back on', () => {
+    COMBAT_TUNING.counterattack = true;
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 1,
+          maxHp: 1,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies).toHaveLength(0);
+    expect(state.dice[0]?.hp).toBe(3);
+  });
+
+  it('keeps legacy counterattacks in puzzle mode while the toggle is off', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState({
+      mode: 'puzzle',
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 1,
+          maxHp: 1,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.enemies).toHaveLength(0);
+    expect(state.dice[0]?.hp).toBe(3);
+  });
+});
+
+describe('thorns upgrades', () => {
+  it('deals barbed shell and parry damage to a direct attacker and spends one parry charge', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState({
+      catalysts: ['barbedShell'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { parryCharges: 2 })],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 6,
+          maxHp: 6,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+
+    expect(state.dice[0]).toMatchObject({ hp: 3, buffs: { parryCharges: 1 } });
+    expect(state.enemies[0]).toMatchObject({ hp: 4, pos: { c: 2, r: 3 } });
+    expect(events.find((event) => event.type === 'battle')).toMatchObject({
+      attacker: 'enemy',
+      enemyHpAfter: 4,
+      outcome: 'bothSurvive',
+    });
+    expect(
+      events.filter((event) => event.type === 'enemyDamaged').map((event) => event.cause),
+    ).toEqual(['barbedParry', 'barbedShell']);
+  });
+
+  it('removes an enemy killed by thorns instead of letting it advance', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState({
+      catalysts: ['barbedShell'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 1,
+          maxHp: 1,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+
+    expect(state.enemies).toHaveLength(0);
+    expect(state.dice[0]).toMatchObject({ hp: 3, pos: { c: 2, r: 4 } });
+  });
+
+  it('checks Armor before the hit for Spiked Plating', () => {
+    COMBAT_TUNING.counterattack = false;
+    const makeSpikedState = (armor: number): GameState =>
+      makeState({
+        catalysts: ['spikedPlating'],
+        dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { armor })],
+        enemies: [
+          makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+            hp: 5,
+            maxHp: 5,
+            attack: 2,
+            countdown: 1,
+            intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+          }),
+        ],
+      });
+
+    const armored = makeSpikedState(1);
+    const armoredEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(armored, armoredEvents);
+    expect(armored.dice[0]).toMatchObject({ hp: 4, buffs: { armor: 0 } });
+    expect(armored.enemies[0]?.hp).toBe(3);
+    expect(
+      armoredEvents.some(
+        (event) => event.type === 'enemyDamaged' && event.cause === 'spikedPlating',
+      ),
+    ).toBe(true);
+
+    const unarmored = makeSpikedState(0);
+    const unarmoredEvents: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(unarmored, unarmoredEvents);
+    expect(unarmored.enemies[0]?.hp).toBe(5);
+    expect(unarmoredEvents.some((event) => event.type === 'enemyDamaged')).toBe(false);
+  });
+
+  it('splashes Bramble Burst damage to enemies adjacent to the attacker', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState({
+      catalysts: ['brambleBurst'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+        makeEnemy('grunt', 2, { c: 3, r: 3 }, { hp: 5, maxHp: 5, countdown: 5 }),
+      ],
+    });
+    runEnemyPhase(state, []);
+
+    expect(state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(4);
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(4);
+  });
+
+  it('spends one parry charge per die hit by a multi-attack', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState(
+      {
+        enemies: [makeEnemy('trident', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, countdown: 1 })],
+        dice: [
+          makeDie(1, { c: 2, r: 4 }, 5, 5, { parryCharges: 1 }),
+          makeDie(2, { c: 1, r: 4 }, 5, 5, { parryCharges: 1 }),
+          makeDie(3, { c: 3, r: 4 }, 5, 5, { parryCharges: 1 }),
+        ],
+      },
+      'large',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+
+    expect(state.enemies[0]?.hp).toBe(7);
+    expect(state.dice.every((die) => die.buffs.parryCharges === 0)).toBe(true);
+    expect(state.dice.every((die) => die.hp === 3)).toBe(true);
+    expect(events.find((event) => event.type === 'enemyMultiAttack')).toMatchObject({
+      enemyHpAfter: 7,
+      enemyRemoved: false,
+    });
+  });
+
+  it('does not trigger thorns against ranged shots', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState(
+      {
+        catalysts: ['barbedShell'],
+        dice: [makeDie(1, { c: 3, r: 4 }, 4, 4, { parryCharges: 1 })],
+        enemies: [makeEnemy('gunner', 2, { c: 3, r: 0 }, { countdown: 1 })],
+      },
+      'large',
+    );
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+
+    expect(state.dice[0]).toMatchObject({ hp: 2, buffs: { parryCharges: 1 } });
+    expect(state.enemies[0]?.hp).toBe(ENEMY_STATS.gunner.hp);
+    expect(events.some((event) => event.type === 'enemyDamaged')).toBe(false);
+  });
+});
+
+describe('specialist effects', () => {
+  it('Warden grants Resist 1 to friendly dice in its 5x5', () => {
+    const state = makeState({
+      dice: [
+        { ...makeDie(1, { c: 2, r: 2 }, 1, 1), special: 'warden' },
+        makeDie(2, { c: 4, r: 4 }, 3, 3),
+        makeDie(3, { c: 0, r: 5 }, 3, 3),
+      ],
+    });
+    expect(getIncomingDamage(state, state.dice[1]!, 3)).toBe(2);
+    expect(getIncomingDamage(state, state.dice[2]!, 3)).toBe(3);
+  });
+
+  it('Forgemaster raises a merge landing in its aura by one extra level', () => {
+    const withForge = makeState({
+      dice: [
+        { ...makeDie(1, { c: 2, r: 2 }, 1, 1), special: 'forgemaster' },
+        makeDie(2, { c: 0, r: 0 }, 1, 1),
+        makeDie(3, { c: 1, r: 0 }, 1, 1),
+      ],
+    });
+    const merged = dispatchPlayerAction(withForge, {
+      type: 'swipeMerge',
+      from: { c: 0, r: 0 },
+      to: { c: 1, r: 0 },
+    });
+    expect(merged.changed).toBe(true);
+    expect(merged.state.dice.find((die) => die.id === 3)).toMatchObject({ level: 3, hp: 3 });
+
+    const withoutForge = makeState({
+      dice: [
+        { ...makeDie(1, { c: 4, r: 5 }, 1, 1), special: 'forgemaster' },
+        makeDie(2, { c: 0, r: 0 }, 1, 1),
+        makeDie(3, { c: 1, r: 0 }, 1, 1),
+      ],
+    });
+    const plain = dispatchPlayerAction(withoutForge, {
+      type: 'swipeMerge',
+      from: { c: 0, r: 0 },
+      to: { c: 1, r: 0 },
+    });
+    expect(plain.state.dice.find((die) => die.id === 3)).toMatchObject({ level: 2, hp: 2 });
+  });
+
+  it('Martyr explodes when it dies, damaging and stunning enemies in its aura', () => {
+    const state = makeState({
+      dice: [{ ...makeDie(1, { c: 2, r: 4 }, 1, 1), special: 'martyr' }],
+      enemies: [makeEnemy('grunt', 2, { c: 2, r: 3 }, { countdown: 1, hp: 20, maxHp: 20 })],
+    });
+    const events: Parameters<typeof runEnemyPhase>[1] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice).toHaveLength(0);
+    const grunt = state.enemies.find((enemy) => enemy.id === 2)!;
+    expect(grunt.hp).toBe(18);
+    expect(grunt.stunTurns).toBe(1);
+    expect(
+      events.some((event) => event.type === 'enemyDamaged' && event.cause === 'martyrBlast'),
+    ).toBe(true);
+  });
+
+  it('Timekeeper slows enemy countdown inside its 5x3 aura on alternating phases', () => {
+    const state = makeState({
+      dice: [{ ...makeDie(1, { c: 2, r: 2 }, 1, 1), special: 'timekeeper' }],
+      enemies: [
+        makeEnemy('grunt', 2, { c: 2, r: 3 }, { countdown: 2 }),
+        makeEnemy('grunt', 3, { c: 0, r: 5 }, { countdown: 2 }),
+      ],
+      actionsTaken: 1,
+    });
+    runEnemyPhase(state, []);
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.countdown).toBe(2);
+    expect(state.enemies.find((enemy) => enemy.id === 3)?.countdown).toBe(1);
+  });
+
+  it('Mender heals and Beacon grants a Stride charge in their auras at wave start', () => {
+    const state = makeState({
+      phase: 'reward',
+      pendingTacticOffers: ['aegis'],
+      waveIndex: 0,
+      dice: [
+        { ...makeDie(1, { c: 1, r: 2 }, 1, 1), special: 'mender' },
+        { ...makeDie(2, { c: 3, r: 2 }, 1, 1), special: 'beacon' },
+        makeDie(3, { c: 2, r: 2 }, 3, 1),
+        makeDie(4, { c: 0, r: 5 }, 3, 1),
+      ],
+    });
+    const result = dispatchPlayerAction(state, { type: 'chooseTactic', tacticId: 'aegis' });
+    expect(result.changed).toBe(true);
+    const inside = result.state.dice.find((die) => die.id === 3)!;
+    expect(inside.hp).toBe(2);
+    expect(inside.buffs.strideCharges).toBe(1);
+    const outside = result.state.dice.find((die) => die.id === 4)!;
+    expect(outside.hp).toBe(1);
+    expect(outside.buffs.strideCharges).toBe(0);
+  });
+
+  it('specialist dice cannot merge', () => {
+    const state = makeState({
+      dice: [
+        { ...makeDie(1, { c: 0, r: 0 }, 1, 1), special: 'cleric' },
+        makeDie(2, { c: 1, r: 0 }, 1, 1),
+      ],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'swipeMerge',
+      from: { c: 0, r: 0 },
+      to: { c: 1, r: 0 },
+    });
+    expect(result.changed).toBe(false);
   });
 });

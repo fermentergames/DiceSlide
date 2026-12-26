@@ -14,6 +14,9 @@ export function getMergedLevel(level: number, maxLevel = Number.POSITIVE_INFINIT
 
 /** Equal levels merge normally; a Wild Merge charge on either die allows any unequal pair. */
 export function canMergePair(source: PlayerDie, target: PlayerDie): boolean {
+  if (source.special !== undefined || target.special !== undefined) {
+    return false;
+  }
   return (
     source.level === target.level ||
     source.buffs.wildMergeCharges > 0 ||

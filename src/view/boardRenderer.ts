@@ -23,6 +23,7 @@ import { getEnemyIntentTarget, getEnemyIntents, type EnemyIntent } from '../game
 import { canDebugPlaceDie } from '../game/rules';
 import { getPlacementCells } from '../game/supply';
 import { getDiePersistentPowerBonus, hasCatalyst } from '../game/tactics';
+import { getSpecialDef } from '../game/specials';
 import type {
   EnemyIntentPlan,
   EnemyKind,
@@ -30,6 +31,7 @@ import type {
   GameState,
   GridSize,
   Pos,
+  SpecialDieKind,
   TacticTriggerEffect,
   TacticTriggeredEvent,
   TerrainKind,
@@ -51,6 +53,17 @@ import {
   type EnemyBattleEnemy,
   type EnemyStrikeBeat,
 } from './combatPresentation';
+import {
+  ENEMY_DEATH_FX_MS,
+  ENEMY_SPAWN_FX_MS,
+  enemyDeathFxFrame,
+  enemyDeathShakeAmount,
+  enemyHurtFxFrame,
+  enemySpawnFxFrame,
+  type EnemyDeathFxFrame,
+  type EnemyHurtFxFrame,
+  type EnemySpawnFxFrame,
+} from './enemyVfx';
 import { COLORS, ENEMY_LOOKS, FONT } from './theme';
 import { DieBuffOverlay } from './buffOverlay';
 import { TacticFxOverlay } from './tacticFxOverlay';
@@ -77,10 +90,10 @@ import {
   type IdleSquish,
 } from './tween';
 
-const EXPAND_ZOOM_MS = 360;
+export const EXPAND_ZOOM_MS = 360;
 const EXPAND_POP_MS = 280;
 const EXPAND_STAGGER_MS = 60;
-const ELITE_ENEMY_SCALE = 2;
+const ELITE_ENEMY_SCALE = 1.3;
 export const ARENA_EXPAND_ANIM_MS = 840;
 
 interface IdleConfig {
@@ -278,6 +291,28 @@ export function enemyVisualScale(baseScale: number, elite: boolean): number {
   return elite ? baseScale * ELITE_ENEMY_SCALE : baseScale;
 }
 
+/** X positions of the vertical dividers that split an enemy HP bar into 1-HP segments. */
+export function hpSegmentDividers(
+  maxHp: number,
+  innerX: number,
+  innerWidth: number,
+  minSegmentWidth = 2,
+): number[] {
+  if (maxHp <= 1 || innerWidth <= 0) {
+    return [];
+  }
+  const segmentWidth = innerWidth / maxHp;
+  const step = segmentWidth >= minSegmentWidth ? 1 : Math.ceil(minSegmentWidth / segmentWidth);
+  if (step >= maxHp) {
+    return [];
+  }
+  const dividers: number[] = [];
+  for (let hp = step; hp < maxHp; hp += step) {
+    dividers.push(innerX + (innerWidth * hp) / maxHp);
+  }
+  return dividers;
+}
+
 export const STUN_SPIN_PERIOD_MS = 1400;
 
 export function stunSpinAngle(now: number, reducedMotion: boolean): number {
@@ -356,10 +391,29 @@ type ScheduledEffect =
 
 interface EnemyHitFeedback {
   enemyId: number;
+  pos: Pos;
   start: number;
   dirX: number;
   dirY: number;
   hasDirection: boolean;
+}
+
+interface EnemySpawnFx {
+  enemyId: number;
+  pos: Pos;
+  kind: EnemyKind;
+  elite: boolean;
+  start: number;
+  emitted: boolean;
+}
+
+interface EnemyDeathFx {
+  enemyId: number;
+  pos: Pos;
+  kind: EnemyKind;
+  elite: boolean;
+  start: number;
+  emitted: boolean;
 }
 
 interface EnemyPainVisual {
@@ -511,6 +565,8 @@ type Ghost =
       duration: number;
     };
 
+type ParticleShape = 'circle' | 'shard' | 'star' | 'puff';
+
 interface Particle {
   x: number;
   y: number;
@@ -520,6 +576,10 @@ interface Particle {
   duration: number;
   size: number;
   color: string;
+  shape?: ParticleShape;
+  rotation?: number;
+  spin?: number;
+  alpha?: number;
 }
 
 interface Floater {
@@ -593,6 +653,30 @@ function roundedRectPath(
   ctx.quadraticCurveTo(x, y + height, x, y + height - r);
   ctx.lineTo(x, y + r);
   ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function starPath(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outer: number,
+  inner: number,
+  points: number,
+  rotation = 0,
+): void {
+  ctx.beginPath();
+  for (let index = 0; index < points * 2; index += 1) {
+    const radius = index % 2 === 0 ? outer : inner;
+    const angle = rotation + (Math.PI * index) / points;
+    const x = cx + Math.cos(angle) * radius;
+    const y = cy + Math.sin(angle) * radius;
+    if (index === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
   ctx.closePath();
 }
 
@@ -823,6 +907,9 @@ export class BoardRenderer {
   private pendingEnemyDamage: PendingEnemyDamage[] = [];
   private stagedRemovedEnemies: StagedRemovedEnemy[] = [];
   private enemyHitFeedback: EnemyHitFeedback[] = [];
+  private enemySpawnFx: EnemySpawnFx[] = [];
+  private enemySpawnFxStarted = new Set<number>();
+  private enemyDeathFx: EnemyDeathFx[] = [];
   private areaWaves: AreaWaveEffect[] = [];
 
   private drag: DragVisual | null = null;
@@ -908,6 +995,9 @@ export class BoardRenderer {
     this.pendingEnemyDamage = [];
     this.stagedRemovedEnemies = [];
     this.enemyHitFeedback = [];
+    this.enemySpawnFx = [];
+    this.enemySpawnFxStarted.clear();
+    this.enemyDeathFx = [];
     this.areaWaves = [];
     this.expandedFrom = null;
     this.expansionStart = 0;
@@ -993,6 +1083,9 @@ export class BoardRenderer {
     this.pendingEnemyDamage = [];
     this.stagedRemovedEnemies = [];
     this.enemyHitFeedback = [];
+    this.enemySpawnFx = [];
+    this.enemySpawnFxStarted.clear();
+    this.enemyDeathFx = [];
     this.areaWaves = [];
     this.expandedFrom =
       prev.grid.cols !== next.grid.cols || prev.grid.rows !== next.grid.rows
@@ -1097,6 +1190,43 @@ export class BoardRenderer {
     );
     const stagedDieIds = new Set(this.enemyBattleBeats.map((beat) => beat.die.id));
     const stagedEnemyIds = new Set(this.enemyBattleBeats.map((beat) => beat.enemy.id));
+    for (const staged of this.stagedRemovedEnemies) {
+      this.queueEnemyDeathFx(
+        staged.enemy.id,
+        staged.enemy.kind,
+        staged.enemy.pos,
+        staged.enemy.elite === true,
+        staged.deathAt,
+      );
+    }
+    for (const beat of this.enemyBattleBeats) {
+      if (!beat.enemy.killed) {
+        continue;
+      }
+      this.queueEnemyDeathFx(
+        beat.enemy.id,
+        beat.enemy.kind,
+        beat.enemy.endPos,
+        beat.enemy.elite,
+        beat.returnEndAt,
+      );
+    }
+    for (const event of events) {
+      if (event.type !== 'enemyMultiAttack' || !event.enemyRemoved) {
+        continue;
+      }
+      const prevEnemy = this.prev.enemies.get(event.enemyId);
+      if (!prevEnemy) {
+        continue;
+      }
+      this.queueEnemyDeathFx(
+        event.enemyId,
+        event.enemyKind,
+        event.enemyPos,
+        prevEnemy.elite === true,
+        now + (this.reducedMotion ? 0 : COMBAT_LUNGE_MS),
+      );
+    }
     if (
       this.enemyBattleBeats.length > 0 &&
       events.some((event) => event.type === 'waveSpawned' || event.type === 'arenaExpanded')
@@ -1140,6 +1270,9 @@ export class BoardRenderer {
         (event): event is Extract<GameEvent, { type: 'coreDamaged' }> =>
           event.type === 'coreDamaged' && event.enemyId === enemy.id,
       );
+      if (!coreHit) {
+        this.queueEnemyDeathFx(enemy.id, enemy.kind, enemy.pos, enemy.elite === true, now);
+      }
       this.ghosts.push({
         kind: 'enemy',
         enemyKind: enemy.kind,
@@ -1637,6 +1770,26 @@ export class BoardRenderer {
     });
   }
 
+  private queueEnemyDeathFx(
+    enemyId: number,
+    kind: EnemyKind,
+    pos: Pos,
+    elite: boolean,
+    start: number,
+  ): void {
+    if (this.enemyDeathFx.some((effect) => effect.enemyId === enemyId)) {
+      return;
+    }
+    this.enemyDeathFx.push({
+      enemyId,
+      kind,
+      pos: { ...pos },
+      elite,
+      start,
+      emitted: false,
+    });
+  }
+
   private activateEnemyHit(
     enemyId: number,
     pos: Pos,
@@ -1664,6 +1817,7 @@ export class BoardRenderer {
     const hasDirection = Math.hypot(dirX, dirY) > 0.01;
     this.enemyHitFeedback.push({
       enemyId,
+      pos: { ...pos },
       start: at,
       dirX,
       dirY,
@@ -1686,20 +1840,122 @@ export class BoardRenderer {
     const hasDir = Math.hypot(dirX, dirY) > 0.01;
     const baseAngle = hasDir ? Math.atan2(dirY, dirX) : 0;
     const palette = [COLORS.coral, COLORS.sunny, COLORS.card, COLORS.white] as const;
-    for (let i = 0; i < 9; i += 1) {
+    for (let i = 0; i < 11; i += 1) {
       const angle = hasDir
         ? baseAngle + (Math.random() - 0.5) * 2.2
-        : (Math.PI * 2 * i) / 9 + Math.random() * 0.6;
-      const speed = (0.0016 + Math.random() * 0.0022) * slot;
+        : (Math.PI * 2 * i) / 11 + Math.random() * 0.6;
+      const speed = (0.0018 + Math.random() * 0.0024) * slot;
+      const shape: ParticleShape = i % 4 === 0 ? 'star' : i % 3 === 0 ? 'shard' : 'circle';
       this.particles.push({
         x: origin.x,
         y: origin.y,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - slot * 0.0006,
+        vy: Math.sin(angle) * speed - slot * 0.0007,
         start: now,
         duration: 200 + Math.random() * 140,
         size: Math.max(2, slot * (0.04 + Math.random() * 0.03)),
         color: palette[i % palette.length] ?? COLORS.sunny,
+        shape,
+        rotation: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 0.018,
+      });
+    }
+  }
+
+  private spawnEnemySpawnParticles(
+    origin: { x: number; y: number },
+    slot: number,
+    kind: EnemyKind,
+    elite: boolean,
+    now: number,
+  ): void {
+    const look = ENEMY_LOOKS[kind];
+    const palette = [look.fill, look.dark, COLORS.sunny, COLORS.card, COLORS.white];
+    const count = elite ? 18 : 14;
+    for (let i = 0; i < count; i += 1) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.55;
+      const speed = (0.0015 + Math.random() * 0.0024) * slot * (elite ? 1.12 : 1);
+      const shape: ParticleShape = i % 5 === 0 ? 'star' : i % 3 === 0 ? 'shard' : 'circle';
+      this.particles.push({
+        x: origin.x,
+        y: origin.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - slot * (0.0009 + Math.random() * 0.0005),
+        start: now,
+        duration: 230 + Math.random() * 120,
+        size: Math.max(
+          2,
+          slot * (shape === 'circle' ? 0.035 + Math.random() * 0.025 : 0.05 + Math.random() * 0.025),
+        ),
+        color: palette[i % palette.length] ?? COLORS.sunny,
+        shape,
+        rotation: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 0.02,
+      });
+    }
+    for (let i = 0; i < 5; i += 1) {
+      const angle = (Math.PI * 2 * i) / 5 + 0.2;
+      const distance = slot * (0.18 + Math.random() * 0.08);
+      this.particles.push({
+        x: origin.x + Math.cos(angle) * distance,
+        y: origin.y + Math.sin(angle) * distance * 0.55 + slot * 0.08,
+        vx: Math.cos(angle) * slot * 0.0009,
+        vy: -slot * (0.0002 + Math.random() * 0.0003),
+        start: now,
+        duration: 240 + Math.random() * 80,
+        size: Math.max(3, slot * (0.1 + Math.random() * 0.045)),
+        color: i % 2 === 0 ? COLORS.card : look.fill,
+        shape: 'puff',
+        alpha: 0.55,
+      });
+    }
+  }
+
+  private spawnEnemyDeathParticles(
+    origin: { x: number; y: number },
+    slot: number,
+    kind: EnemyKind,
+    elite: boolean,
+    now: number,
+  ): void {
+    const look = ENEMY_LOOKS[kind];
+    const palette = [look.fill, look.dark, COLORS.sunny, COLORS.coral, COLORS.card, COLORS.white];
+    const count = elite ? 32 : 24;
+    for (let i = 0; i < count; i += 1) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.45;
+      const speed = (0.0016 + Math.random() * 0.0032) * slot * (elite ? 1.12 : 1);
+      const shape: ParticleShape = i % 6 === 0 ? 'star' : i % 2 === 0 ? 'shard' : 'circle';
+      this.particles.push({
+        x: origin.x,
+        y: origin.y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - slot * 0.001,
+        start: now,
+        duration: 220 + Math.random() * 90,
+        size: Math.max(
+          2,
+          slot * (shape === 'circle' ? 0.04 + Math.random() * 0.028 : 0.052 + Math.random() * 0.03),
+        ),
+        color: palette[i % palette.length] ?? COLORS.sunny,
+        shape,
+        rotation: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 0.03,
+      });
+    }
+    for (let i = 0; i < 6; i += 1) {
+      const angle = (Math.PI * 2 * i) / 6 + 0.3;
+      const distance = slot * (0.13 + Math.random() * 0.08);
+      this.particles.push({
+        x: origin.x + Math.cos(angle) * distance,
+        y: origin.y + Math.sin(angle) * distance * 0.6,
+        vx: Math.cos(angle) * slot * 0.0012,
+        vy: -slot * (0.0004 + Math.random() * 0.0005),
+        start: now,
+        duration: 220 + Math.random() * 80,
+        size: Math.max(4, slot * (0.12 + Math.random() * 0.06)),
+        color: i % 2 === 0 ? COLORS.card : look.fill,
+        shape: 'puff',
+        alpha: 0.5,
       });
     }
   }
@@ -1824,15 +2080,6 @@ export class BoardRenderer {
         origin: { kind: 'midpoint', a: beat.enemy.pos, b: beat.die.pos },
         count: 10,
         palette: [COLORS.mint, COLORS.mintSoft, COLORS.card],
-      });
-    }
-    if (beat.enemy.killed) {
-      this.scheduledEffects.push({
-        at: beat.returnEndAt,
-        kind: 'particles',
-        origin: { kind: 'pos', pos: beat.enemy.endPos },
-        count: 18,
-        palette: [COLORS.coral, COLORS.coralDark, COLORS.sunny, COLORS.card],
       });
     }
   }
@@ -2071,6 +2318,7 @@ export class BoardRenderer {
         visual.scale,
         false,
         IDLE_NEUTRAL,
+        visual.die.special,
       );
       ctx.restore();
     }
@@ -2168,6 +2416,239 @@ export class BoardRenderer {
       }
       ctx.restore();
     }
+  }
+
+  private drawEnemyVfx(
+    ctx: CanvasRenderingContext2D,
+    layout: Layout,
+    now: number,
+  ): void {
+    this.enemySpawnFx = this.enemySpawnFx.filter(
+      (effect) => now - effect.start < ENEMY_SPAWN_FX_MS,
+    );
+    this.enemyDeathFx = this.enemyDeathFx.filter(
+      (effect) => now - effect.start < ENEMY_DEATH_FX_MS,
+    );
+    if (this.reducedMotion) {
+      return;
+    }
+
+    for (const effect of this.enemySpawnFx) {
+      if (now < effect.start) {
+        continue;
+      }
+      const center = cellCenter(effect.pos, layout);
+      if (!effect.emitted) {
+        effect.emitted = true;
+        this.spawnEnemySpawnParticles(center, layout.slot, effect.kind, effect.elite, now);
+      }
+      const frame = enemySpawnFxFrame(now - effect.start, effect.elite);
+      if (frame) {
+        this.drawEnemySpawnBurst(ctx, center, layout, effect, frame);
+      }
+    }
+
+    for (const effect of this.enemyDeathFx) {
+      if (now < effect.start) {
+        continue;
+      }
+      const center = cellCenter(effect.pos, layout);
+      if (!effect.emitted) {
+        effect.emitted = true;
+        this.spawnEnemyDeathParticles(center, layout.slot, effect.kind, effect.elite, now);
+      }
+      const frame = enemyDeathFxFrame(now - effect.start, effect.elite);
+      if (frame) {
+        this.drawEnemyDeathBurst(ctx, center, layout, effect, frame);
+      }
+    }
+
+    for (const hit of this.enemyHitFeedback) {
+      const frame = enemyHurtFxFrame(now - hit.start);
+      if (frame) {
+        this.drawEnemyHurtBurst(ctx, cellCenter(hit.pos, layout), layout, hit, frame);
+      }
+    }
+  }
+
+  private drawEnemySpawnBurst(
+    ctx: CanvasRenderingContext2D,
+    center: { x: number; y: number },
+    layout: Layout,
+    effect: EnemySpawnFx,
+    frame: EnemySpawnFxFrame,
+  ): void {
+    const look = ENEMY_LOOKS[effect.kind];
+    const slot = layout.slot;
+    const grow = effect.elite ? 1.15 : 1;
+    ctx.save();
+    for (let i = 0; i < 6; i += 1) {
+      const angle = (Math.PI * 2 * i) / 6 + 0.3;
+      const radius = slot * frame.puffRadius * (0.62 + 0.18 * (i % 2));
+      const x = center.x + Math.cos(angle) * radius * 0.78;
+      const y = center.y + Math.sin(angle) * radius * 0.45 + slot * 0.12;
+      ctx.globalAlpha = frame.puffAlpha;
+      ctx.fillStyle = i % 2 === 0 ? COLORS.card : look.fill;
+      ctx.beginPath();
+      ctx.arc(x, y, slot * (0.11 + 0.04 * (i % 3)) * grow, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (frame.ringAlpha > 0.01) {
+      ctx.globalAlpha = frame.ringAlpha;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(3, slot * 0.075);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, slot * frame.ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = COLORS.card;
+      ctx.lineWidth = Math.max(1.8, slot * 0.035);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, slot * frame.ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (frame.sparkleAlpha > 0.01) {
+      const sparkleCount = effect.elite ? 8 : 6;
+      for (let i = 0; i < sparkleCount; i += 1) {
+        const angle = (Math.PI * 2 * i) / sparkleCount - Math.PI / 2 + 0.2;
+        const radius = slot * frame.sparkleRadius * (0.78 + 0.12 * (i % 2));
+        const x = center.x + Math.cos(angle) * radius;
+        const y = center.y + Math.sin(angle) * radius - slot * frame.hop * 0.6;
+        ctx.globalAlpha = frame.sparkleAlpha;
+        ctx.fillStyle = i % 2 === 0 ? COLORS.sunny : COLORS.card;
+        starPath(ctx, x, y, slot * 0.11 * grow, slot * 0.035 * grow, 4, angle + Math.PI / 4);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawEnemyDeathBurst(
+    ctx: CanvasRenderingContext2D,
+    center: { x: number; y: number },
+    layout: Layout,
+    effect: EnemyDeathFx,
+    frame: EnemyDeathFxFrame,
+  ): void {
+    const look = ENEMY_LOOKS[effect.kind];
+    const slot = layout.slot;
+    ctx.save();
+    ctx.globalAlpha = frame.flashAlpha;
+    ctx.fillStyle = COLORS.white;
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, slot * frame.flashRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = frame.coreAlpha;
+    ctx.fillStyle = look.fill;
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, slot * frame.coreRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.lineCap = 'round';
+    if (frame.ringAlpha > 0.01) {
+      ctx.globalAlpha = frame.ringAlpha;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(3, slot * 0.085);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, slot * frame.ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = COLORS.card;
+      ctx.lineWidth = Math.max(1.8, slot * 0.04);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, slot * frame.ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (frame.ring2Alpha > 0.01) {
+      ctx.globalAlpha = frame.ring2Alpha;
+      ctx.strokeStyle = look.fill;
+      ctx.lineWidth = Math.max(2.5, slot * 0.07);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, slot * frame.ring2Radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (frame.burstAlpha > 0.01) {
+      const outer = slot * frame.burstRadius;
+      const points = effect.elite ? 10 : 8;
+      ctx.globalAlpha = frame.burstAlpha;
+      ctx.lineJoin = 'round';
+      ctx.fillStyle = look.fill;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(3, slot * 0.075);
+      starPath(ctx, center.x, center.y, outer, outer * 0.56, points, frame.burstRotation);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = COLORS.sunny;
+      starPath(
+        ctx,
+        center.x,
+        center.y,
+        outer * 0.55,
+        outer * 0.27,
+        points,
+        frame.burstRotation + Math.PI / points,
+      );
+      ctx.fill();
+      ctx.fillStyle = COLORS.card;
+      starPath(ctx, center.x, center.y, outer * 0.3, outer * 0.13, points, frame.burstRotation);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  private drawEnemyHurtBurst(
+    ctx: CanvasRenderingContext2D,
+    center: { x: number; y: number },
+    layout: Layout,
+    hit: EnemyHitFeedback,
+    frame: EnemyHurtFxFrame,
+  ): void {
+    const slot = layout.slot;
+    ctx.save();
+    ctx.lineCap = 'round';
+    if (frame.ringAlpha > 0.01) {
+      ctx.globalAlpha = frame.ringAlpha;
+      ctx.strokeStyle = COLORS.ink;
+      ctx.lineWidth = Math.max(2.5, slot * 0.06);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, slot * frame.ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = COLORS.card;
+      ctx.lineWidth = Math.max(1.4, slot * 0.028);
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, slot * frame.ringRadius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (frame.sparkAlpha > 0.01) {
+      const hasDir = hit.hasDirection;
+      const baseAngle = hasDir ? Math.atan2(hit.dirY, hit.dirX) : 0;
+      const spikes = hasDir ? 5 : 6;
+      ctx.globalAlpha = frame.sparkAlpha;
+      for (let i = 0; i < spikes; i += 1) {
+        const angle = hasDir
+          ? baseAngle + (i - (spikes - 1) / 2) * 0.42
+          : (Math.PI * 2 * i) / spikes + 0.35;
+        const inner = slot * frame.ringRadius * 0.55;
+        const outer = slot * frame.sparkReach * (i % 2 === 0 ? 1 : 0.8);
+        const x1 = center.x + Math.cos(angle) * inner;
+        const y1 = center.y + Math.sin(angle) * inner;
+        const x2 = center.x + Math.cos(angle) * outer;
+        const y2 = center.y + Math.sin(angle) * outer;
+        ctx.strokeStyle = COLORS.ink;
+        ctx.lineWidth = Math.max(2.2, slot * frame.sparkWidth * 1.5);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.strokeStyle = i % 2 === 0 ? COLORS.sunny : COLORS.card;
+        ctx.lineWidth = Math.max(1.2, slot * frame.sparkWidth * 0.75);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   private drawEnemyStrikes(
@@ -2553,6 +3034,19 @@ export class BoardRenderer {
         shakeY = Math.cos(elapsed * 0.11) * amp;
       }
     }
+    if (!this.reducedMotion) {
+      let deathShakeAmp = 0;
+      for (const effect of this.enemyDeathFx) {
+        const amount = enemyDeathShakeAmount(now - effect.start, effect.elite);
+        if (amount > 0) {
+          deathShakeAmp = Math.max(deathShakeAmp, Math.min(layout.slot * amount, 10));
+        }
+      }
+      if (deathShakeAmp > 0) {
+        shakeX += Math.sin(now * 0.13) * deathShakeAmp;
+        shakeY += Math.cos(now * 0.17) * deathShakeAmp;
+      }
+    }
 
     ctx.save();
     ctx.translate(shakeX, shakeY);
@@ -2595,6 +3089,7 @@ export class BoardRenderer {
     this.drawDangerTargets(ctx, activeState, layout, visibleIntents, now);
     this.drawProjectiles(ctx, activeState, layout, now);
     this.drawGhosts(ctx, activeState, layout, oldLayout, gridChanged, tokenLayout, now);
+    this.drawEnemyVfx(ctx, layout, now);
     this.drawEnemyStrikes(ctx, layout, now);
     this.drawPlacementHover(ctx, layout, now);
     this.drawPlacementDie(ctx, layout, now);
@@ -3479,9 +3974,13 @@ export class BoardRenderer {
         ey = midY + uy * 7;
       }
 
-      const breathe = intent.actsNextAction && !this.reducedMotion
-        ? 0.9 + 0.1 * Math.sin(now / 150)
-        : 1;
+      const pulseWave = intent.actsNextAction && !this.reducedMotion
+        ? Math.sin(now / 150)
+        : 0;
+      const breathe = 0.9 + 0.1 * pulseWave;
+      const lengthPulse = 1.05 + 0.08 * pulseWave;
+      ex = sx + (ex - sx) * lengthPulse;
+      ey = sy + (ey - sy) * lengthPulse;
       const lineWidth = Math.max(4, layout.slot * widthFactor);
       const shaftHalf = lineWidth / 2;
       const head = layout.slot * 0.17;
@@ -3867,6 +4366,7 @@ export class BoardRenderer {
         scale,
         isDragged,
         idle,
+        die.special,
       );
       this.buffOverlay?.place(
         die,
@@ -4005,6 +4505,7 @@ export class BoardRenderer {
     scale: number,
     lifted: boolean,
     idle: IdleSquish,
+    special?: SpecialDieKind,
   ): void {
     const base = (layout.slot - layout.gap) * 0.88 * scale;
     const half = base / 2;
@@ -4033,7 +4534,13 @@ export class BoardRenderer {
     ctx.lineWidth = Math.max(2, layout.slot * 0.05);
     ctx.stroke();
 
-    if (level <= 6) {
+    if (special !== undefined) {
+      const def = getSpecialDef(special);
+      const iconSize = base * 0.52;
+      ctx.fillStyle = COLORS.ink;
+      ctx.font = `${iconSize}px ${FONT}`;
+      fillInkCentered(ctx, def.icon, cx, cy);
+    } else if (level <= 6) {
       const pips = PIP_LAYOUTS[level];
       if (pips) {
         const spread = base * 0.255;
@@ -4129,6 +4636,24 @@ export class BoardRenderer {
       }
 
       scale = enemyVisualScale(scale, enemy.elite === true);
+      if (isNew && !this.enemySpawnFxStarted.has(enemy.id)) {
+        this.enemySpawnFxStarted.add(enemy.id);
+        this.enemySpawnFx.push({
+          enemyId: enemy.id,
+          pos: { ...enemy.pos },
+          kind: enemy.kind,
+          elite: enemy.elite === true,
+          start: now,
+          emitted: false,
+        });
+      }
+      const spawnFx = this.enemySpawnFx.find((effect) => effect.enemyId === enemy.id);
+      if (spawnFx && !this.reducedMotion) {
+        const spawnFrame = enemySpawnFxFrame(now - spawnFx.start, spawnFx.elite);
+        if (spawnFrame) {
+          center.y -= spawnFrame.hop * layout.slot;
+        }
+      }
       const idleConfig = IDLE_ANIM[enemy.kind];
       const idle = idleSquish(
         now,
@@ -4675,21 +5200,36 @@ export class BoardRenderer {
     ctx.lineWidth = Math.max(1.1, layout.slot * 0.022);
     ctx.stroke();
     const ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0;
+    const innerPad = Math.max(1, layout.slot * 0.012);
+    const innerWidth = Math.max(0, hpBarWidth - innerPad * 2);
     if (ratio > 0) {
-      const innerPad = Math.max(1, layout.slot * 0.012);
-      const innerWidth = Math.max(0, (hpBarWidth - innerPad * 2) * ratio);
-      if (innerWidth > 0.5) {
+      const fillWidth = innerWidth * ratio;
+      if (fillWidth > 0.5) {
         roundedRectPath(
           ctx,
           hpBarX + innerPad,
           hpBarY + innerPad,
-          Math.max(innerWidth, hpBarHeight - innerPad * 2),
+          Math.max(fillWidth, hpBarHeight - innerPad * 2),
           hpBarHeight - innerPad * 2,
           (hpBarHeight - innerPad * 2) / 2,
         );
         ctx.fillStyle = COLORS.mint;
         ctx.fill();
       }
+    }
+    const dividers = hpSegmentDividers(maxHp, hpBarX + innerPad, innerWidth);
+    if (dividers.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = COLORS.ink;
+      ctx.globalAlpha = 0.45;
+      ctx.lineWidth = Math.max(2, layout.slot * 0.028);
+      ctx.beginPath();
+      for (const x of dividers) {
+        ctx.moveTo(x, hpBarY + innerPad);
+        ctx.lineTo(x, hpBarY + hpBarHeight - innerPad);
+      }
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -4896,15 +5436,39 @@ export class BoardRenderer {
     }
     for (const particle of this.particles) {
       const elapsed = now - particle.start;
+      if (elapsed < 0) {
+        continue;
+      }
       const p = progressBetween(now, particle.start, particle.duration, false);
       const x = particle.x + particle.vx * elapsed;
       const y = particle.y + particle.vy * elapsed + 0.00018 * elapsed * elapsed;
+      const size = Math.max(1, particle.size * (1 - 0.35 * p));
       ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - easeOutCubic(p));
+      ctx.globalAlpha = Math.max(0, 1 - easeOutCubic(p)) * (particle.alpha ?? 1);
       ctx.fillStyle = particle.color;
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(1, particle.size * (1 - 0.35 * p)), 0, Math.PI * 2);
-      ctx.fill();
+      if (particle.shape === 'puff') {
+        ctx.beginPath();
+        ctx.arc(x, y, size * (1 + 0.65 * p), 0, Math.PI * 2);
+        ctx.fill();
+      } else if (particle.shape === 'shard') {
+        ctx.translate(x, y);
+        ctx.rotate((particle.rotation ?? 0) + (particle.spin ?? 0) * elapsed);
+        ctx.beginPath();
+        ctx.moveTo(0, -size * 1.35);
+        ctx.lineTo(size * 0.55, 0);
+        ctx.lineTo(0, size * 1.35);
+        ctx.lineTo(-size * 0.55, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else if (particle.shape === 'star') {
+        const rotation = (particle.rotation ?? 0) + (particle.spin ?? 0) * elapsed;
+        starPath(ctx, x, y, size * 1.5, size * 0.46, 4, rotation);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }

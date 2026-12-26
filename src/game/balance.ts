@@ -89,10 +89,13 @@ export const BALANCE = {
 export interface CombatTuning {
   /** Return damage only applies when the enemy is due and its locked attack targets the attacking die. */
   safeWindow: boolean;
+  /** Defenders retaliate: dice hit back when attacked, and enemies return damage when attacked. */
+  counterattack: boolean;
 }
 
 export const COMBAT_TUNING: CombatTuning = {
   safeWindow: true,
+  counterattack: false,
 };
 
 export interface EnemyStats {
@@ -110,6 +113,8 @@ export interface EnemyStats {
   projectileSpeed: number;
   /** Leaves fire in every cell it vacates. */
   leavesFire: boolean;
+  /** Leaves a poison hazard in every cell it vacates. */
+  leavesPoison: boolean;
   /** Creates a poison hazard in a Manhattan radius around its death cell; 0 for none. */
   deathPoisonRadius: number;
   /** Moves and attacks only along diagonal steps. */
@@ -135,6 +140,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'walker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -151,6 +157,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'walker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -167,6 +174,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'walker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -183,6 +191,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'walker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -199,6 +208,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'striker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: true,
     deathBombFuse: 0,
@@ -215,6 +225,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'gunner',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -231,6 +242,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'launcher',
     projectileSpeed: 1,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -247,6 +259,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'torch',
     projectileSpeed: 0,
     leavesFire: true,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -263,6 +276,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'toxic',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: true,
     deathPoisonRadius: 1,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -279,6 +293,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'walker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: BALANCE.bombFuse,
@@ -295,6 +310,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'flamer',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -311,6 +327,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'trident',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -327,6 +344,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'cross',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -343,6 +361,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'walker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -359,6 +378,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'walker',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,
@@ -376,6 +396,7 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
     behavior: 'rhino',
     projectileSpeed: 0,
     leavesFire: false,
+    leavesPoison: false,
     deathPoisonRadius: 0,
     diagonalMovement: false,
     deathBombFuse: 0,

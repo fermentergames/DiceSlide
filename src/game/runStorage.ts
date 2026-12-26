@@ -1,5 +1,6 @@
 import { BALANCE } from './balance';
 import { TACTIC_DEFS, type TacticCategory } from './tactics';
+import { SPECIAL_KINDS } from './specials';
 import type { GameState } from './types';
 
 export const RUN_STORAGE_KEY = 'diceslide.run';
@@ -45,9 +46,9 @@ const DIE_BUFF_NUMBER_KEYS = [
   'powerNext',
   'rampageStreak',
   'backstabNext',
-  'blockNext',
   'armor',
   'deflectCharges',
+  'parryCharges',
   'stunNext',
   'leechNext',
   'strideCharges',
@@ -56,11 +57,11 @@ const DIE_BUFF_NUMBER_KEYS = [
   'wildMergeCharges',
   'shieldWallArmor',
   'battleSquarePower',
-  'cornerBastionArmor',
   'cornerMightPower',
+  'cornerBastionGranted',
   'centerPowerStacks',
-  'centerBlockStacks',
-  'shoulderGuardBlock',
+  'centerArmorStacks',
+  'shoulderGuardArmor',
 ] as const;
 
 function tacticIdsFor(category: TacticCategory): ReadonlySet<string> {
@@ -139,7 +140,8 @@ function isPlayerDie(value: unknown): boolean {
     isPosition(value.pos) &&
     isNumber(value.level) &&
     isNumber(value.hp) &&
-    isDieBuffs(value.buffs)
+    isDieBuffs(value.buffs) &&
+    (value.special === undefined || isMember(value.special, SPECIAL_KINDS))
   );
 }
 
@@ -315,7 +317,8 @@ function isGameState(value: unknown): value is GameState {
     !isNumber(value.catalystCounters.heals) ||
     !isRecord(value.catalystWaveFlags) ||
     !isBoolean(value.catalystWaveFlags.airMailUsed) ||
-    !isBoolean(value.catalystWaveFlags.coreBoostUsed)
+    !isBoolean(value.catalystWaveFlags.coreBoostUsed) ||
+    !isBoolean(value.catalystWaveFlags.cornerBastionUsed)
   ) {
     return false;
   }
@@ -346,6 +349,31 @@ function isGameState(value: unknown): value is GameState {
     return false;
   }
   return true;
+}
+
+function normalizeLoadedRunState(state: Record<string, unknown>): void {
+  if (Array.isArray(state.dice)) {
+    for (const die of state.dice) {
+      if (!isRecord(die) || !isRecord(die.buffs)) {
+        continue;
+      }
+      if (die.buffs.parryCharges === undefined) {
+        die.buffs.parryCharges = 0;
+      }
+      if (die.buffs.cornerBastionGranted === undefined) {
+        die.buffs.cornerBastionGranted = isNumber(die.buffs.cornerBastionArmor)
+          ? die.buffs.cornerBastionArmor
+          : 0;
+      }
+      delete die.buffs.cornerBastionArmor;
+    }
+  }
+  if (
+    isRecord(state.catalystWaveFlags) &&
+    state.catalystWaveFlags.cornerBastionUsed === undefined
+  ) {
+    state.catalystWaveFlags.cornerBastionUsed = false;
+  }
 }
 
 export function saveRun(storage: RunStorage | null | undefined, state: GameState): boolean {
@@ -379,10 +407,12 @@ export function loadRun(storage: RunStorage | null | undefined): GameState | nul
     if (
       isRecord(parsed) &&
       parsed.version === RUN_SAVE_VERSION &&
-      isRecord(parsed.state) &&
-      isGameState(parsed.state)
+      isRecord(parsed.state)
     ) {
-      return parsed.state;
+      normalizeLoadedRunState(parsed.state);
+      if (isGameState(parsed.state)) {
+        return parsed.state;
+      }
     }
   } catch {
     // Fall through to clear the unusable payload.

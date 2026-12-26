@@ -9,6 +9,7 @@ import {
   rayCellsUntilWall,
 } from './grid';
 import type { Enemy, GameState, PlayerDie, Pos } from './types';
+import { hasSpecialAura, SPECIAL_TUNING } from './specials';
 import {
   getDieAbilities,
   getDieBasePower,
@@ -78,10 +79,8 @@ export interface AttackTargetStatus {
 
 interface DefenseSnapshot {
   deflectCharges: number;
-  blockNext: number;
-  shoulderGuardBlock: number;
   shieldWallArmor: number;
-  cornerBastionArmor: number;
+  shoulderGuardArmor: number;
   armor: number;
   abilityResist: number;
   timedResist: number;
@@ -91,9 +90,8 @@ interface DefenseSnapshot {
 
 export interface IncomingDamageResolution {
   damage: number;
-  absorbedBy: 'deflect' | 'block' | 'armor' | null;
+  absorbedBy: 'deflect' | 'armor' | null;
   deflectConsumed: boolean;
-  blockAbsorbed: number;
   armorAbsorbed: number;
   resistReduced: number;
   abilityResistReduced: number;
@@ -116,12 +114,12 @@ function captureDefense(
       : 0;
   return {
     deflectCharges: die.buffs.deflectCharges,
-    blockNext: die.buffs.blockNext,
-    shoulderGuardBlock: die.buffs.shoulderGuardBlock,
     shieldWallArmor: die.buffs.shieldWallArmor,
-    cornerBastionArmor: die.buffs.cornerBastionArmor,
+    shoulderGuardArmor: die.buffs.shoulderGuardArmor,
     armor: die.buffs.armor,
-    abilityResist: getDieAbilities(state, die).resist,
+    abilityResist:
+      getDieAbilities(state, die).resist +
+      (hasSpecialAura(state, 'warden', die.pos) ? SPECIAL_TUNING.wardenResist : 0),
     timedResist: getTimedResist(die),
     tempCatalystResist: getTempCatalystResist(state),
     catalystResist: battleFocus,
@@ -130,13 +128,8 @@ function captureDefense(
 
 function applyDefenseToDie(die: PlayerDie, defense: DefenseSnapshot): void {
   die.buffs.deflectCharges = defense.deflectCharges;
-  die.buffs.blockNext = defense.blockNext;
-  if (defense.blockNext === 0) {
-    die.buffs.centerBlockStacks = 0;
-  }
-  die.buffs.shoulderGuardBlock = defense.shoulderGuardBlock;
   die.buffs.shieldWallArmor = defense.shieldWallArmor;
-  die.buffs.cornerBastionArmor = defense.cornerBastionArmor;
+  die.buffs.shoulderGuardArmor = defense.shoulderGuardArmor;
   die.buffs.armor = defense.armor;
 }
 
@@ -145,7 +138,6 @@ function emptyDefenseResolution(): IncomingDamageResolution {
     damage: 0,
     absorbedBy: null,
     deflectConsumed: false,
-    blockAbsorbed: 0,
     armorAbsorbed: 0,
     resistReduced: 0,
     abilityResistReduced: 0,
@@ -155,7 +147,7 @@ function emptyDefenseResolution(): IncomingDamageResolution {
   };
 }
 
-/** Deflect → Block → Armor → Resist; mutates the supplied defense snapshot. */
+/** Deflect → Armor → Resist; mutates the supplied defense snapshot. */
 function resolveDefenseDamage(defense: DefenseSnapshot, raw: number): IncomingDamageResolution {
   if (raw <= 0) {
     return emptyDefenseResolution();
@@ -167,27 +159,18 @@ function resolveDefenseDamage(defense: DefenseSnapshot, raw: number): IncomingDa
 
   let remaining = raw;
   let absorbedBy: IncomingDamageResolution['absorbedBy'] = null;
-  let blockAbsorbed = 0;
-  const totalBlock = defense.blockNext + defense.shoulderGuardBlock;
-  if (totalBlock > 0) {
-    blockAbsorbed = Math.min(remaining, totalBlock);
-    remaining -= blockAbsorbed;
-    defense.blockNext = 0;
-    defense.shoulderGuardBlock = 0;
-    absorbedBy = 'block';
-  }
-
   let armorAbsorbed = 0;
-  const totalArmor = defense.shieldWallArmor + defense.cornerBastionArmor + defense.armor;
+  const totalArmor =
+    defense.shieldWallArmor + defense.shoulderGuardArmor + defense.armor;
   if (remaining > 0 && totalArmor > 0) {
     armorAbsorbed = Math.min(remaining, totalArmor);
     let armorToRemove = armorAbsorbed;
     const fromShieldWall = Math.min(defense.shieldWallArmor, armorToRemove);
     defense.shieldWallArmor -= fromShieldWall;
     armorToRemove -= fromShieldWall;
-    const fromCornerBastion = Math.min(defense.cornerBastionArmor, armorToRemove);
-    defense.cornerBastionArmor -= fromCornerBastion;
-    armorToRemove -= fromCornerBastion;
+    const fromShoulderGuard = Math.min(defense.shoulderGuardArmor, armorToRemove);
+    defense.shoulderGuardArmor -= fromShoulderGuard;
+    armorToRemove -= fromShoulderGuard;
     defense.armor -= armorToRemove;
     remaining -= armorAbsorbed;
     if (absorbedBy === null) {
@@ -221,7 +204,6 @@ function resolveDefenseDamage(defense: DefenseSnapshot, raw: number): IncomingDa
     damage: remaining,
     absorbedBy,
     deflectConsumed: false,
-    blockAbsorbed,
     armorAbsorbed,
     resistReduced:
       abilityResistReduced + timedResistReduced + tempCatalystReduced + catalystResistReduced,
@@ -260,11 +242,17 @@ export function getDieAttackDamage(
   enemy: Enemy,
   fromPos: Pos,
 ): number {
+  if (die.special !== undefined) {
+    return 0;
+  }
   let damage =
     getDieBasePower(state, die) +
     die.buffs.powerNext +
     getNextTurnPower(die) +
     getFormationPowerCharge(die);
+  if (hasSpecialAura(state, 'cleric', die.pos)) {
+    damage += SPECIAL_TUNING.clericPower;
+  }
   if (hasCatalyst(state, 'rampage') && die.level === 1) {
     damage += die.buffs.rampageStreak * TACTIC_TUNING.rampagePower;
   }
@@ -284,12 +272,6 @@ export function getDieAttackDamage(
   if (isEndless(state)) {
     if (hasCatalyst(state, 'platedEdge')) {
       damage += Math.floor(getTotalArmor(die) / TACTIC_TUNING.platedEdgeArmorPerPower);
-    }
-    if (hasCatalyst(state, 'juggernaut')) {
-      damage += Math.ceil(
-        (die.buffs.blockNext + die.buffs.shoulderGuardBlock) /
-          TACTIC_TUNING.juggernautBlockPerPower,
-      );
     }
     if (hasCatalyst(state, 'brutality') && isEnemyStunned(enemy)) {
       damage += TACTIC_TUNING.brutalityPower;
@@ -355,12 +337,20 @@ function isDirectionallySafe(enemy: Enemy, die: PlayerDie): boolean {
   return !isEnemyDueThisTurn(enemy) || !enemyIntentThreatensPos(enemy, die.pos);
 }
 
+/** Whether defenders retaliate in this state. Puzzle keeps legacy rules for its deferred pass. */
+export function counterattacksFor(state: GameState): boolean {
+  return state.mode === 'puzzle' || COMBAT_TUNING.counterattack;
+}
+
 function enemyReturnDamage(
   state: GameState,
   enemy: Enemy,
   die: PlayerDie,
   ignoreBattleFocus = false,
 ): number {
+  if (!counterattacksFor(state)) {
+    return 0;
+  }
   if (COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die)) {
     return 0;
   }
@@ -405,7 +395,7 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
     return null;
   }
   const die = findDieAt(state.dice, from);
-  if (!die || isSamePos(from, to)) {
+  if (!die || die.special !== undefined || isSamePos(from, to)) {
     return null;
   }
   const abilities = getDieAbilities(state, die);
@@ -431,7 +421,10 @@ export function previewPlayerAttack(state: GameState, from: Pos, to: Pos): Attac
         const attackDamage = getDieAttackDamage(state, die, enemy, from);
         const enemyHpAfter = Math.max(0, enemy.hp - attackDamage);
         const returnRaw =
-          COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die) ? 0 : enemy.attack;
+          !counterattacksFor(state) ||
+          (COMBAT_TUNING.safeWindow && isDirectionallySafe(enemy, die))
+            ? 0
+            : enemy.attack;
         return {
           enemyId: enemy.id,
           enemyPos: { ...enemy.pos },
@@ -544,7 +537,7 @@ export function getValidAttackTargets(state: GameState, from: Pos): Pos[] {
     return [];
   }
   const die = findDieAt(state.dice, from);
-  if (!die) {
+  if (!die || die.special !== undefined) {
     return [];
   }
   const abilities = getDieAbilities(state, die);

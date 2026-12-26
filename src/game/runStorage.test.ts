@@ -8,7 +8,7 @@ import {
   saveRun,
   type RunStorage,
 } from './runStorage';
-import { TACTIC_DEFS, type CommandId, type OneTimeTacticId } from './tactics';
+import { TACTIC_DEFS, emptyDieBuffs, type CommandId, type OneTimeTacticId } from './tactics';
 
 class MemoryStorage implements RunStorage {
   private readonly values = new Map<string, string>();
@@ -39,6 +39,49 @@ describe('run storage', () => {
       expect(restored).toEqual(state);
       expect(restored).not.toBe(state);
     }
+  });
+
+  it('defaults parry charges when loading an older die-buff save', () => {
+    const state = createInitialState(4242);
+    state.dice = [
+      { id: 1, pos: { ...state.core.pos }, level: 1, hp: 1, buffs: emptyDieBuffs() },
+    ];
+    const raw = JSON.parse(
+      JSON.stringify({ version: RUN_SAVE_VERSION, state }),
+    ) as { version: number; state: { dice: Array<{ buffs: Record<string, unknown> }> } };
+    delete raw.state.dice[0]!.buffs.parryCharges;
+
+    const storage = new MemoryStorage();
+    storage.setItem(RUN_STORAGE_KEY, JSON.stringify(raw));
+    const restored = loadRun(storage);
+
+    expect(restored?.dice[0]?.buffs.parryCharges).toBe(0);
+  });
+
+  it('round-trips a specialist die and rejects unknown specialist kinds', () => {
+    const state = createInitialState(4242);
+    state.dice = [
+      {
+        id: 1,
+        pos: { ...state.core.pos },
+        level: 1,
+        hp: 1,
+        buffs: emptyDieBuffs(),
+        special: 'cleric',
+      },
+    ];
+    const storage = new MemoryStorage();
+    expect(saveRun(storage, state)).toBe(true);
+    expect(loadRun(storage)?.dice[0]?.special).toBe('cleric');
+
+    const raw = JSON.parse(JSON.stringify({ version: RUN_SAVE_VERSION, state })) as {
+      version: number;
+      state: { dice: Array<{ special?: string }> };
+    };
+    raw.state.dice[0]!.special = 'notASpecialist';
+    const bad = new MemoryStorage();
+    bad.setItem(RUN_STORAGE_KEY, JSON.stringify(raw));
+    expect(loadRun(bad)).toBeNull();
   });
 
   it('round-trips runs waiting on a care package or reward choice', () => {

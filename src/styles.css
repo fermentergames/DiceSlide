@@ -19,7 +19,6 @@
   --buff-power-next-turn: #b45309;
   --buff-rampage: #c2410c;
   --buff-backstab: #7c3aed;
-  --buff-block: #2563eb;
   --buff-ward: #0d9488;
   --buff-stun: #64748b;
   --buff-leech: #dc2626;
@@ -2025,10 +2024,6 @@ button:focus-visible {
   --keyword-color: var(--buff-backstab);
 }
 
-.tactic-keyword[data-key='block'] {
-  --keyword-color: var(--buff-block);
-}
-
 .tactic-keyword[data-key='ward'] {
   --keyword-color: var(--buff-ward);
 }
@@ -2296,10 +2291,6 @@ button:focus-visible {
   --badge-color: var(--buff-backstab);
 }
 
-.die-buff-badge[data-key='block'] {
-  --badge-color: var(--buff-block);
-}
-
 .die-buff-badge[data-key='ward'] {
   --badge-color: var(--buff-ward);
 }
@@ -2327,7 +2318,7 @@ button:focus-visible {
 .hud-catalysts {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   flex: 0 0 auto;
   min-height: 30px;
@@ -2341,16 +2332,12 @@ button:focus-visible {
 
 .catalyst-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  flex: 1 1 auto;
   gap: 5px;
   min-width: 0;
   padding: 2px 1px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.catalyst-strip::-webkit-scrollbar {
-  display: none;
 }
 
 .catalyst-chip {

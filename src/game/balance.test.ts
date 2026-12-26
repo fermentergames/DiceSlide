@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { COMBAT_TUNING } from './balance';
 import {
   runClassicSimulation,
   runSimulation,
@@ -15,6 +16,11 @@ function runSeeds(
 ): SimulationResult[] {
   return seeds.map((seed) => runSimulation(seed, policy, maxActions, maxWave));
 }
+
+// This harness encodes the legacy mutual-retaliation balance baseline.
+beforeEach(() => {
+  COMBAT_TUNING.counterattack = true;
+});
 
 describe('balance harness (scripted bots)', () => {
   it('clears the intro wave sequence with the active policy on a fixed seed', () => {

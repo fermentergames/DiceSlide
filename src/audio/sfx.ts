@@ -12,6 +12,9 @@ export type SfxName =
   | 'hazard'
   | 'wave'
   | 'expand'
+  | 'spawn'
+  | 'enemyHurt'
+  | 'enemyDeath'
   | 'win'
   | 'lose'
   | 'trigger'
@@ -126,6 +129,20 @@ export class Sfx {
         case 'expand':
           this.tone(300, 0, 0.42, 'triangle', 0.055, 900);
           this.tone(450, 0.18, 0.36, 'sine', 0.05, 1180);
+          break;
+        case 'spawn':
+          this.tone(150, 0, 0.09, 'sine', 0.055, 90);
+          this.tone(360, 0.01, 0.12, 'triangle', 0.055, 720);
+          this.tone(720, 0.05, 0.1, 'sine', 0.035, 980);
+          break;
+        case 'enemyHurt':
+          this.tone(250, 0, 0.08, 'square', 0.042, 120);
+          this.tone(430, 0, 0.06, 'triangle', 0.035, 180);
+          break;
+        case 'enemyDeath':
+          this.tone(540, 0, 0.09, 'triangle', 0.045, 900);
+          this.tone(150, 0.01, 0.27, 'square', 0.07, 45);
+          this.tone(320, 0.02, 0.17, 'sawtooth', 0.048, 70);
           break;
         case 'win':
           this.tone(523.25, 0, 0.18, 'triangle', 0.075);

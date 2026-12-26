@@ -48,9 +48,9 @@ describe('trigger metadata', () => {
   });
 
   it('formats target labels and effect colors', () => {
-    expect(formatTriggerTargetLabel({ kind: 'block', targets: [] }, { kind: 'die', amount: 2 })).toBe(
-      'Block 2 (next hit)',
-    );
+    expect(
+      formatTriggerTargetLabel({ kind: 'nextTurnPower', targets: [] }, { kind: 'die', amount: 2 }),
+    ).toBe('+2 next turn');
     expect(
       formatTriggerTargetLabel({ kind: 'extraAction', targets: [] }, { kind: 'action', amount: 1 }),
     ).toBe('+1 action');

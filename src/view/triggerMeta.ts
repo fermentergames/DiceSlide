@@ -78,9 +78,9 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   nextTurnPower: '#B45309',
   backstab: '#7C3AED',
   leech: '#DC2626',
-  block: COLORS.skyDark,
   armor: COLORS.sky,
   deflect: COLORS.mint,
+  parry: COLORS.fire,
   stride: COLORS.sky,
   heal: COLORS.mint,
   stun: COLORS.inkSoft,
@@ -96,6 +96,7 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   diagonal: COLORS.lilacDark,
   pierce: COLORS.fire,
   resist: COLORS.skyDark,
+  specialize: COLORS.lilacDark,
 };
 
 export function getTriggerEffectColor(kind: TacticTriggerEffectKind): string {
@@ -127,12 +128,12 @@ export function formatTriggerTargetLabel(
       return amount !== undefined ? `+${amount} backstab` : 'Backstab';
     case 'leech':
       return amount !== undefined ? `Leech +${amount}` : 'Leech';
-    case 'block':
-      return amount !== undefined ? `Block ${amount} (next hit)` : 'Block (next hit)';
     case 'armor':
       return amount !== undefined ? `Armor ${amount}` : 'Armor';
     case 'deflect':
       return amount !== undefined ? `Deflect ×${amount}` : 'Deflect';
+    case 'parry':
+      return amount !== undefined ? `Parry ×${amount}` : 'Parry';
     case 'stride':
       return amount !== undefined ? `Stride ×${amount}` : 'Stride';
     case 'heal':
@@ -167,6 +168,8 @@ export function formatTriggerTargetLabel(
       return 'Pierce';
     case 'resist':
       return amount !== undefined ? `Resist ${amount}` : 'Resist';
+    case 'specialize':
+      return effect.label ?? 'Specialist';
     default:
       return null;
   }

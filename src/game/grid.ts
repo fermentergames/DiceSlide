@@ -214,6 +214,18 @@ export function isDeployCell(grid: GridSize, corePos: Pos, pos: Pos): boolean {
   return pos.r >= grid.rows - BALANCE.deployRows && !isSamePos(pos, corePos);
 }
 
+/** Highest row a wave enemy may spawn on: top third, and never the row just above the deploy zone. */
+export function getEnemySpawnMaxRow(grid: GridSize): number {
+  const topThirdMaxRow = Math.max(0, Math.ceil(grid.rows / 3) - 1);
+  const forbiddenRow = grid.rows - BALANCE.deployRows - 1;
+  return Math.max(0, Math.min(topThirdMaxRow, forbiddenRow - 1));
+}
+
+/** Highest row a spawn may spill into when the top third is full; never the deploy-adjacent row. */
+export function getEnemySpawnFallbackMaxRow(grid: GridSize): number {
+  return Math.max(0, grid.rows - BALANCE.deployRows - 2);
+}
+
 export function getDeployCells(grid: GridSize, corePos: Pos): Pos[] {
   const cells: Pos[] = [];
   const firstRow = Math.max(0, grid.rows - BALANCE.deployRows);

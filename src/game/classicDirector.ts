@@ -1,7 +1,7 @@
-import { CLASSIC_BALANCE, ENEMY_STATS, GRID_PRESETS, type ClassicEnemyKind } from './balance';
+import { CLASSIC_BALANCE, ENEMY_STATS, GRID_PRESETS, MAJOR_ENEMY_KINDS, type ClassicEnemyKind } from './balance';
 import { getCorePos, keyOf, manhattan } from './grid';
 import { nextRandom } from './rng';
-import type { GridPresetName, GridSize, WaveDef, WaveSpawnDef } from './types';
+import type { GridPresetName, GridSize, Pos, WaveDef, WaveSpawnDef } from './types';
 import { getEdgeSpawnCells } from './waveDirector';
 
 interface ClassicRng {
@@ -71,19 +71,44 @@ function assignPositions(
     getEdgeSpawnCells(grid).filter((pos) => manhattan(pos, core) >= 3),
   );
   const maxSpawns = Math.max(1, candidates.length - 2);
+  const kept = kinds.slice(0, maxSpawns);
+  const order = kept
+    .map((kind, index) => ({
+      kind,
+      index,
+      priority: MAJOR_ENEMY_KINDS.includes(kind) ? 1 : 2,
+    }))
+    .sort((a, b) => a.priority - b.priority || a.index - b.index);
+  const positions = new Map<number, Pos>();
   const used = new Set<string>();
-  const result: WaveSpawnDef[] = [];
-  for (const kind of kinds.slice(0, maxSpawns)) {
-    const needsParity = ENEMY_STATS[kind].diagonalMovement;
-    let chosen = candidates.find(
-      (cell) => !used.has(keyOf(cell)) && (!needsParity || (cell.c + cell.r) % 2 === coreParity),
-    );
-    chosen ??= candidates.find((cell) => !used.has(keyOf(cell)));
+  for (const entry of order) {
+    const needsParity = ENEMY_STATS[entry.kind].diagonalMovement;
+    const available = candidates.filter((cell) => {
+      if (used.has(keyOf(cell))) {
+        return false;
+      }
+      if (needsParity && (cell.c + cell.r) % 2 !== coreParity) {
+        return false;
+      }
+      return true;
+    });
+    const pool =
+      available.length > 0
+        ? available
+        : candidates.filter((cell) => !used.has(keyOf(cell)));
+    const chosen = pool[0];
     if (!chosen) {
-      break;
+      continue;
     }
     used.add(keyOf(chosen));
-    result.push({ kind, pos: { ...chosen } });
+    positions.set(entry.index, chosen);
+  }
+  const result: WaveSpawnDef[] = [];
+  for (let index = 0; index < kept.length; index += 1) {
+    const pos = positions.get(index);
+    if (pos) {
+      result.push({ kind: kept[index]!, pos: { ...pos } });
+    }
   }
   return result;
 }

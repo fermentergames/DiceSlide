@@ -21,6 +21,15 @@ export type GridPresetName = 'tiny' | 'small' | 'large';
 
 export type GameMode = 'endless' | 'classic' | 'puzzle' | 'lab';
 
+export type SpecialDieKind =
+  | 'cleric'
+  | 'warden'
+  | 'mender'
+  | 'forgemaster'
+  | 'martyr'
+  | 'beacon'
+  | 'timekeeper';
+
 export interface PlayerDie {
   id: number;
   pos: Pos;
@@ -29,6 +38,8 @@ export interface PlayerDie {
   hp: number;
   /** Temporary per-die tactics buffs, charges, and defensive effects. */
   buffs: DieBuffs;
+  /** Permanent specialist role: locks power to 0, projects an aura, cannot attack or merge. */
+  special?: SpecialDieKind;
 }
 
 export type EnemyKind =
@@ -229,6 +240,7 @@ export interface GameState {
   catalystWaveFlags: {
     airMailUsed: boolean;
     coreBoostUsed: boolean;
+    cornerBastionUsed: boolean;
   };
   /** Chronological Field card and Command picks for this run. */
   pickHistory: OneTimeTacticId[];
@@ -283,9 +295,9 @@ export type TacticTriggerEffectKind =
   | 'nextTurnPower'
   | 'backstab'
   | 'leech'
-  | 'block'
   | 'armor'
   | 'deflect'
+  | 'parry'
   | 'stride'
   | 'heal'
   | 'stun'
@@ -300,7 +312,8 @@ export type TacticTriggerEffectKind =
   | 'jump'
   | 'diagonal'
   | 'pierce'
-  | 'resist';
+  | 'resist'
+  | 'specialize';
 
 export type TacticTriggerTargetKind = 'die' | 'enemy' | 'core' | 'tile' | 'rack' | 'action';
 
@@ -378,7 +391,13 @@ export type EnemyDamageCause =
   | 'coreCannon'
   | 'concussiveShock'
   | 'cauterizingPulse'
-  | 'thornplate';
+  | 'thornplate'
+  | 'razorPlate'
+  | 'barbedShell'
+  | 'spikedPlating'
+  | 'brambleBurst'
+  | 'barbedParry'
+  | 'martyrBlast';
 
 export type EnemyDamageHit = MergeBlastHit;
 

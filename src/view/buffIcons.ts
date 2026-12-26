@@ -7,9 +7,10 @@ export type BuffIconKey =
   | 'powerNextTurn'
   | 'rampage'
   | 'backstab'
-  | 'block'
   | 'armor'
   | 'deflect'
+  | 'parry'
+  | 'thorns'
   | 'resist'
   | 'stun'
   | 'leech'
@@ -40,11 +41,19 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
   ],
   rampage: ['M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2L12 3Z'],
   backstab: ['M18.5 3.5 20.5 5.5 11 15l-2-2 9.5-9.5Z', 'M7 14l3 3', 'M4 20l4-4'],
-  block: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z'],
   armor: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z', 'M12 7v8', 'M8.5 10h7'],
   deflect: [
     'M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z',
     'M8.5 12l2.4 2.4 4.6-5',
+  ],
+  parry: [
+    'M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z',
+    'M8.5 13l4.8-3.5',
+    'M11 8.5l2.8.8-.8 2.8',
+  ],
+  thorns: [
+    'M12 3l2.3 5.7L20 4l-1.7 6.3L23 12l-4.7 1.7L20 20l-5.7-4.7L12 21l-2.3-5.7L4 20l1.7-6.3L1 12l4.7-1.7L4 4l5.7 4.7L12 3Z',
+    'M12 8v8',
   ],
   resist: ['M12 3l7 3v5c0 4.5-2.8 7.7-7 9-4.2-1.3-7-4.5-7-9V6l7-3Z', 'M8.5 12h7'],
   stun: ['M7 4h10M7 20h10', 'M8 4c0 4 8 4 8 8s-8 4-8 8', 'M16 4c0 4-8 4-8 8s8 4 8 8'],
@@ -159,7 +168,7 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   tempering: 'armor',
   linkedPips: 'pierce',
   toppling: 'rampage',
-  shoulderGuard: 'block',
+  shoulderGuard: 'armor',
   centerpiece: 'powerNext',
   concussiveShock: 'stun',
   rollCall: 'levelUp',
@@ -171,12 +180,17 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   cauterizingPulse: 'rampage',
   renewal: 'extraAction',
   platedEdge: 'armor',
-  juggernaut: 'block',
   slipstream: 'stride',
   brutality: 'stun',
   battleFocus: 'resist',
   shatterplate: 'powerNext',
   thornplate: 'armor',
+  barbedShell: 'thorns',
+  spikedPlating: 'thorns',
+  brambleBurst: 'thorns',
+  doubleTrouble: 'wildMerge',
+  warDrums: 'powerNextTurn',
+  razorPlate: 'armor',
   warpath: 'powerPersistent',
   ironhide: 'resist',
   sanguineRite: 'leech',
@@ -201,6 +215,14 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   wildMerge: 'wildMerge',
   corneredFury: 'powerNext',
   phalanx: 'armor',
+  barbedParry: 'parry',
+  cleric: 'powerPersistent',
+  warden: 'resist',
+  mender: 'heal',
+  forgemaster: 'levelUp',
+  martyr: 'rampage',
+  beacon: 'stride',
+  timekeeper: 'stun',
   rackSurge: 'extraAction',
   loadedDice: 'levelUp',
   coreDeflect: 'deflect',
@@ -230,8 +252,9 @@ const KEYWORD_RULES: readonly KeywordRule[] = [
   { icon: 'stride', pattern: /\b(?:\d+\s+)?Stride(?:\s+(?:\d+|charge|move))?\b/gi },
   { icon: 'diagonal', pattern: /\b(?:\d+\s+)?diagonal(?:-attack)?(?:\s+charge)?\b/gi },
   { icon: 'pierce', pattern: /\b(?:\d+\s+)?Pierce(?:\s+(?:\d+|charge))?\b/gi },
-  { icon: 'block', pattern: /\bBlock(?:\s+\d+)?(?:\s*\(next hit\))?\b/g },
   { icon: 'deflect', pattern: /\b(?:\d+\s+)?Deflect(?:\s+(?:×\s*)?\d+)?\b/gi },
+  { icon: 'parry', pattern: /\b(?:\d+\s+)?Parry(?:\s+charges?)?\b/gi },
+  { icon: 'thorns', pattern: /\bThorns\b/gi },
   { icon: 'powerNext', pattern: /(?:[+-]\d+\s+)?\bpower\b(?:\s+[+-]\d+)?/gi },
   { icon: 'backstab', pattern: /(?:[+-]\d+\s+)?\bbackstab\b/gi },
   { icon: 'stun', pattern: /\bStun(?:\s+\d+)?\b/gi },

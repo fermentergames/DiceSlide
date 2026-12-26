@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALANCE, COMBAT_TUNING, ENEMY_STATS, GRID_PRESETS } from './balance';
-import { absorbIncomingDamage, getDieAttackDamage, getIncomingDamage, previewPlayerAttack } from './combat';
+import { absorbIncomingDamage, getDieAttackDamage, getIncomingDamage, getValidAttackTargets, previewPlayerAttack } from './combat';
 import { getCorePos, getDeployCells } from './grid';
 import { canMoveDie, getValidMoveTargets } from './movement';
 import { createInitialState, dispatch, dispatchPlayerAction, resolveEnemyPhase, runEnemyPhase } from './rules';
@@ -27,6 +27,7 @@ import {
   TACTIC_RARITY_LABELS,
   TACTIC_RARITY_WEIGHTS,
   TACTIC_TUNING,
+  THORNS_UPGRADE_IDS,
   type CatalystId,
   type CommandId,
   type DieBuffs,
@@ -97,6 +98,7 @@ const allCatalystIds = TACTIC_DEFS.filter((def) => def.category === 'catalyst').
 
 beforeEach(() => {
   COMBAT_TUNING.safeWindow = true;
+  COMBAT_TUNING.counterattack = true;
 });
 
 describe('tactic offers', () => {
@@ -512,9 +514,9 @@ describe('temporary buff lifecycle', () => {
     expect(result.state.dice[0]?.buffs.powerNextTurn).toEqual([]);
   });
 
-  it('reduces the next hit with Block and triggers Counterweight', () => {
+  it('reduces the next hit with Armor and triggers Counterweight', () => {
     const state = makeState({
-      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { blockNext: 4 })],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { armor: 4 })],
       enemies: [
         makeEnemy('grunt', 1, { c: 2, r: 3 }, {
           hp: 10,
@@ -527,7 +529,7 @@ describe('temporary buff lifecycle', () => {
       catalysts: ['counterweight', 'bloodiedFury'],
     });
     const result = dispatch(state, { type: 'wait' });
-    expect(result.state.dice[0]).toMatchObject({ hp: 5, buffs: { blockNext: 0, deflectCharges: 0 } });
+    expect(result.state.dice[0]).toMatchObject({ hp: 5, buffs: { armor: 2, deflectCharges: 0 } });
     expect(result.state.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.counterweightPower);
   });
 
@@ -570,7 +572,7 @@ describe('temporary buff lifecycle', () => {
     expect(resisted.state.dice[0]).toMatchObject({ hp: 4, buffs: { powerNext: 0 } });
   });
 
-  it('depletes Armor across hits and applies Deflect, Block, Armor, then Resist in order', () => {
+  it('depletes Armor across hits and applies Deflect, Armor, then Resist in order', () => {
     const state = makeState({ tempCatalysts: ['ironhide'] });
 
     const armoredState = makeState({
@@ -600,7 +602,6 @@ describe('temporary buff lifecycle', () => {
 
     const stacked = makeDie(2, { c: 2, r: 3 }, 5, 5, {
       deflectCharges: 1,
-      blockNext: 2,
       armor: 4,
       timedResist: [{ amount: 1, expiresOnTurn: 3 }],
     });
@@ -608,20 +609,17 @@ describe('temporary buff lifecycle', () => {
       damage: 0,
       absorbedBy: 'deflect',
       deflectConsumed: true,
-      blockAbsorbed: 0,
       armorAbsorbed: 0,
       resistReduced: 0,
     });
     expect(stacked.buffs).toMatchObject({
       deflectCharges: 0,
-      blockNext: 2,
       armor: 4,
     });
     expect(absorbIncomingDamage(state, stacked, 10)).toEqual({
-      damage: 2,
-      absorbedBy: 'block',
+      damage: 4,
+      absorbedBy: 'armor',
       deflectConsumed: false,
-      blockAbsorbed: 2,
       armorAbsorbed: 4,
       resistReduced: 2,
       abilityResistReduced: 0,
@@ -631,7 +629,6 @@ describe('temporary buff lifecycle', () => {
     });
     expect(stacked.buffs).toMatchObject({
       deflectCharges: 0,
-      blockNext: 0,
       armor: 0,
     });
   });
@@ -657,9 +654,9 @@ describe('temporary buff lifecycle', () => {
     expect(getTimedResist(afterThree.dice[0] as PlayerDie)).toBe(0);
   });
 
-  it('uses Deflect before Block and Armor and triggers Bloodied Fury when damage gets through', () => {
+  it('uses Deflect before Armor and triggers Bloodied Fury when damage gets through', () => {
     const deflected = makeState({
-      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { deflectCharges: 1, blockNext: 4, armor: 3 })],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { deflectCharges: 1, armor: 3 })],
       enemies: [
         makeEnemy('grunt', 1, { c: 2, r: 3 }, {
           hp: 10,
@@ -675,7 +672,7 @@ describe('temporary buff lifecycle', () => {
     const deflectResult = dispatch(deflected, { type: 'wait' });
     expect(deflectResult.state.dice[0]).toMatchObject({
       hp: 5,
-      buffs: { deflectCharges: 0, blockNext: 4, armor: 3 },
+      buffs: { deflectCharges: 0, armor: 3 },
     });
 
     const wounded = makeState({
@@ -696,9 +693,9 @@ describe('temporary buff lifecycle', () => {
     expect(woundResult.state.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.bloodiedFuryPower);
   });
 
-  it('consumes Deflect on a hazard tick before Block', () => {
+  it('consumes Deflect on a hazard tick before Armor', () => {
     const state = makeState({
-      dice: [makeDie(1, { c: 2, r: 3 }, 5, 5, { deflectCharges: 1, blockNext: 4 })],
+      dice: [makeDie(1, { c: 2, r: 3 }, 5, 5, { deflectCharges: 1, armor: 4 })],
       enemies: [dummyEnemy()],
       hazards: [
         { id: 50, kind: 'poison', pos: { c: 2, r: 3 }, turnsLeft: 3, damage: 2, createdAtAction: 0 },
@@ -707,7 +704,7 @@ describe('temporary buff lifecycle', () => {
     const result = dispatch(state, { type: 'wait' });
     expect(result.state.dice[0]).toMatchObject({
       hp: 5,
-      buffs: { deflectCharges: 0, blockNext: 4 },
+      buffs: { deflectCharges: 0, armor: 4 },
     });
   });
 
@@ -1920,7 +1917,7 @@ describe('rampage, merge blast, clean slate, and power tuning', () => {
     expect(TACTIC_TUNING.sharpenedPipsPower).toBe(COMMAND_POWER_BY_RARITY.common);
     expect(TACTIC_TUNING.rallyPower).toBe(COMMAND_POWER_BY_RARITY.common);
     expect(TACTIC_TUNING.lastPushPower).toBe(COMMAND_POWER_BY_RARITY.rare);
-    expect(TACTIC_TUNING.bulwarkArmor).toBe(4);
+    expect(TACTIC_TUNING.bulwarkArmor).toBe(3);
     expect(TACTIC_TUNING.leechingStrikeHeal).toBe(4);
   });
 });
@@ -2023,7 +2020,7 @@ describe('structured trigger events', () => {
     expect(firstTriggerIndex).toBeGreaterThan(battleIndex);
 
     const defendState = makeState({
-      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { blockNext: 1 })],
+      dice: [makeDie(1, { c: 2, r: 4 }, 5, 5, { armor: 1 })],
       enemies: [
         makeEnemy('grunt', 1, { c: 2, r: 3 }, {
           hp: 10,
@@ -2183,31 +2180,29 @@ describe('temporary catalysts', () => {
     );
   });
 
-  it('reduces every incoming hit with Ironhide and combines with Block and Deflect', () => {
+  it('reduces every incoming hit with Ironhide and combines with Armor and Deflect', () => {
     const state = makeState({ tempCatalysts: ['ironhide'] });
-    const die = makeDie(1, { c: 1, r: 3 }, 5, 5, { blockNext: 2 });
+    const die = makeDie(1, { c: 1, r: 3 }, 5, 5, { armor: 2 });
     expect(getIncomingDamage(state, die, 5)).toBe(2);
     expect(getIncomingDamage(state, die, 1)).toBe(0);
 
     const first = absorbIncomingDamage(state, die, 5);
     expect(first).toEqual({
       damage: 2,
-      absorbedBy: 'block',
+      absorbedBy: 'armor',
       deflectConsumed: false,
-      blockAbsorbed: 2,
-      armorAbsorbed: 0,
+      armorAbsorbed: 2,
       resistReduced: 1,
       abilityResistReduced: 0,
       timedResistReduced: 0,
       tempCatalystReduced: 1,
       catalystResistReduced: 0,
     });
-    expect(die.buffs.blockNext).toBe(0);
+    expect(die.buffs.armor).toBe(0);
     expect(absorbIncomingDamage(state, die, 5)).toEqual({
       damage: 4,
       absorbedBy: null,
       deflectConsumed: false,
-      blockAbsorbed: 0,
       armorAbsorbed: 0,
       resistReduced: 1,
       abilityResistReduced: 0,
@@ -2221,7 +2216,6 @@ describe('temporary catalysts', () => {
       damage: 0,
       absorbedBy: 'deflect',
       deflectConsumed: true,
-      blockAbsorbed: 0,
       armorAbsorbed: 0,
       resistReduced: 0,
       abilityResistReduced: 0,
@@ -2232,14 +2226,13 @@ describe('temporary catalysts', () => {
     expect(deflected.buffs.deflectCharges).toBe(0);
   });
 
-  it('matches Pierce preview to resolved damage while depleting Deflect, Block, Armor, and Resist', () => {
+  it('matches Pierce preview to resolved damage while depleting Deflect, Armor, and Resist', () => {
     COMBAT_TUNING.safeWindow = false;
     const state = makeState({
       dice: [
         makeDie(1, { c: 0, r: 2 }, 5, 5, {
           pierceCharges: 1,
           deflectCharges: 1,
-          blockNext: 2,
           armor: 4,
           timedResist: [{ amount: 1, expiresOnTurn: 3 }],
         }),
@@ -2271,11 +2264,11 @@ describe('temporary catalysts', () => {
     const preview = previewPlayerAttack(state, { c: 0, r: 2 }, { c: 3, r: 2 });
     expect(preview).toMatchObject({
       kind: 'pierce',
-      totalReturnDamage: 3,
-      dieHpAfter: 2,
+      totalReturnDamage: 4,
+      dieHpAfter: 1,
     });
     if (preview?.kind === 'pierce') {
-      expect(preview.targets.map((target) => target.returnDamage)).toEqual([0, 0, 3]);
+      expect(preview.targets.map((target) => target.returnDamage)).toEqual([0, 0, 4]);
     }
 
     const result = dispatchPlayerAction(state, {
@@ -2285,8 +2278,8 @@ describe('temporary catalysts', () => {
     });
     expect(result.changed).toBe(true);
     expect(result.state.dice[0]).toMatchObject({
-      hp: 2,
-      buffs: { deflectCharges: 0, blockNext: 0, armor: 0 },
+      hp: 1,
+      buffs: { deflectCharges: 0, armor: 0 },
     });
     expect(getTimedResist(result.state.dice[0] as PlayerDie)).toBe(1);
   });
@@ -2420,7 +2413,7 @@ describe('formation catalysts', () => {
       to: { c: 2, r: 2 },
     });
     expect(formed.changed).toBe(true);
-    expect(formed.state.dice.map((die) => die.buffs.shieldWallArmor)).toEqual([3, 3, 3]);
+    expect(formed.state.dice.map((die) => die.buffs.shieldWallArmor)).toEqual([2, 2, 2]);
     const trigger = formed.events.find(
       (event) =>
         event.type === 'tacticTriggered' &&
@@ -2442,9 +2435,9 @@ describe('formation catalysts', () => {
     const state = makeState({
       catalysts: ['shieldWall'],
       dice: [
-        makeDie(1, { c: 0, r: 2 }, 5, 5, { shieldWallArmor: 3, armor: 3 }),
-        makeDie(2, { c: 1, r: 2 }, 5, 5, { shieldWallArmor: 3 }),
-        makeDie(3, { c: 2, r: 2 }, 5, 5, { shieldWallArmor: 3 }),
+        makeDie(1, { c: 0, r: 2 }, 5, 5, { shieldWallArmor: 2, armor: 3 }),
+        makeDie(2, { c: 1, r: 2 }, 5, 5, { shieldWallArmor: 2 }),
+        makeDie(3, { c: 2, r: 2 }, 5, 5, { shieldWallArmor: 2 }),
       ],
       enemies: [makeEnemy('grunt', 99, { c: 4, r: 5 }, { countdown: 5 })],
     });
@@ -2454,12 +2447,12 @@ describe('formation catalysts', () => {
       absorbedBy: 'armor',
       armorAbsorbed: 1,
     });
-    expect(defender.buffs.shieldWallArmor).toBe(2);
+    expect(defender.buffs.shieldWallArmor).toBe(1);
     expect(defender.buffs.armor).toBe(3);
 
     const refreshed = resolveEnemyPhase(state);
     const refreshedDefender = refreshed.state.dice.find((die) => die.id === 1)!;
-    expect(refreshedDefender.buffs.shieldWallArmor).toBe(3);
+    expect(refreshedDefender.buffs.shieldWallArmor).toBe(2);
     expect(refreshedDefender.buffs.armor).toBe(3);
   });
 
@@ -2467,25 +2460,25 @@ describe('formation catalysts', () => {
     const state = makeState({
       catalysts: ['shieldWall'],
       dice: [
-        makeDie(1, { c: 0, r: 2 }, 5, 5, { shieldWallArmor: 3 }),
-        makeDie(2, { c: 1, r: 2 }, 5, 5, { shieldWallArmor: 3 }),
-        makeDie(3, { c: 2, r: 2 }, 5, 5, { shieldWallArmor: 3 }),
+        makeDie(1, { c: 0, r: 2 }, 5, 5, { shieldWallArmor: 2 }),
+        makeDie(2, { c: 1, r: 2 }, 5, 5, { shieldWallArmor: 2 }),
+        makeDie(3, { c: 2, r: 2 }, 5, 5, { shieldWallArmor: 2 }),
       ],
       enemies: [makeEnemy('grunt', 99, { c: 4, r: 5 }, { countdown: 5 })],
     });
     const defender = state.dice[0]!;
-    expect(getIncomingDamage(state, defender, 4)).toBe(1);
+    expect(getIncomingDamage(state, defender, 4)).toBe(2);
     expect(absorbIncomingDamage(state, defender, 4)).toMatchObject({
-      damage: 1,
+      damage: 2,
       absorbedBy: 'armor',
-      armorAbsorbed: 3,
+      armorAbsorbed: 2,
     });
     expect(defender.buffs.shieldWallArmor).toBe(0);
 
     const skipped = resolveEnemyPhase({ ...state, extraActions: 1 });
     expect(skipped.state.dice[0]?.buffs.shieldWallArmor).toBe(0);
     const refreshed = resolveEnemyPhase(state);
-    expect(refreshed.state.dice.every((die) => die.buffs.shieldWallArmor === 3)).toBe(true);
+    expect(refreshed.state.dice.every((die) => die.buffs.shieldWallArmor === 2)).toBe(true);
   });
 
   it('grants Battle Square power to four dice, uses it in previews and attacks, and refreshes it', () => {
@@ -2622,7 +2615,14 @@ describe('formation catalysts', () => {
     ).toHaveLength(1);
   });
 
-  it('grants and strips global corner charges when all four corners are occupied', () => {
+  it('applies Corner Bastion once per wave as persistent Armor while Corner Might stays a refreshed charge', () => {
+    const cornerBastionEvents = (events: GameEvent[]) =>
+      events.filter(
+        (event) =>
+          event.type === 'tacticTriggered' &&
+          event.source.kind === 'catalyst' &&
+          event.source.id === 'cornerBastion',
+      );
     const state = makeState({
       catalysts: ['cornerBastion', 'cornerMight'],
       dice: [
@@ -2638,59 +2638,94 @@ describe('formation catalysts', () => {
       from: { c: 3, r: 5 },
       to: { c: 4, r: 5 },
     });
-    expect(formed.state.dice.every((die) => die.buffs.cornerBastionArmor === 4)).toBe(true);
+    expect(formed.state.dice.every((die) => die.buffs.armor === 3)).toBe(true);
+    expect(formed.state.dice.every((die) => die.buffs.cornerBastionGranted === 3)).toBe(true);
+    expect(formed.state.catalystWaveFlags.cornerBastionUsed).toBe(true);
     expect(formed.state.dice.every((die) => die.buffs.cornerMightPower === 4)).toBe(true);
+    expect(cornerBastionEvents(formed.events)).toHaveLength(1);
     expect(
       formed.events.filter(
         (event) =>
           event.type === 'tacticTriggered' &&
           event.source.kind === 'catalyst' &&
-          (event.source.id === 'cornerBastion' || event.source.id === 'cornerMight'),
+          event.source.id === 'cornerMight',
       ),
-    ).toHaveLength(2);
-
-    const placed = dispatchPlayerAction(
-      makeState({
-        nextId: 100,
-        maxFieldDice: 5,
-        catalysts: ['cornerBastion', 'cornerMight'],
-        dice: [
-          makeDie(1, { c: 0, r: 0 }, 1, 1, { cornerBastionArmor: 4, cornerMightPower: 4 }),
-          makeDie(2, { c: 4, r: 0 }, 1, 1, { cornerBastionArmor: 4, cornerMightPower: 4 }),
-          makeDie(3, { c: 0, r: 5 }, 1, 1, { cornerBastionArmor: 4, cornerMightPower: 4 }),
-          makeDie(4, { c: 4, r: 5 }, 1, 1, { cornerBastionArmor: 4, cornerMightPower: 4 }),
-        ],
-        rack: [
-          { die: 1, fillTurns: 0 },
-          { die: null, fillTurns: 0 },
-          { die: null, fillTurns: 0 },
-        ],
-      }),
-      { type: 'placeRackDie', slot: 0, pos: { c: 1, r: 4 } },
-    );
-    const placedDie = placed.state.dice.find((die) => die.pos.c === 1 && die.pos.r === 4);
-    expect(placedDie?.buffs.cornerBastionArmor).toBe(4);
-    expect(placedDie?.buffs.cornerMightPower).toBe(4);
-    const grants = placed.events.filter(
-      (event) =>
-        event.type === 'tacticTriggered' &&
-        event.source.kind === 'catalyst' &&
-        (event.source.id === 'cornerBastion' || event.source.id === 'cornerMight'),
-    );
-    expect(grants).toHaveLength(2);
-    for (const event of grants) {
-      if (event.type === 'tacticTriggered') {
-        expect(event.effects[0]?.targets).toHaveLength(1);
-      }
-    }
+    ).toHaveLength(1);
 
     const broken = dispatchPlayerAction(formed.state, {
       type: 'moveDie',
       from: { c: 0, r: 0 },
       to: { c: 1, r: 0 },
     });
-    expect(broken.state.dice.every((die) => die.buffs.cornerBastionArmor === 0)).toBe(true);
+    expect(broken.state.dice.every((die) => die.buffs.armor === 3)).toBe(true);
+    expect(broken.state.dice.every((die) => die.buffs.cornerBastionGranted === 3)).toBe(true);
     expect(broken.state.dice.every((die) => die.buffs.cornerMightPower === 0)).toBe(true);
+
+    const reformed = dispatchPlayerAction(broken.state, {
+      type: 'moveDie',
+      from: { c: 1, r: 0 },
+      to: { c: 0, r: 0 },
+    });
+    expect(reformed.state.dice.every((die) => die.buffs.armor === 3)).toBe(true);
+    expect(cornerBastionEvents(reformed.events)).toHaveLength(0);
+  });
+
+  it('caps Corner Bastion Armor at 10 total per die and lets Formation Doctrine push toward the cap', () => {
+    const makeCorners = (
+      catalysts: GameState['catalysts'],
+      armor: number,
+      granted: number,
+    ) =>
+      makeState({
+        catalysts,
+        dice: [
+          makeDie(1, { c: 0, r: 0 }, 1, 1, { armor, cornerBastionGranted: granted }),
+          makeDie(2, { c: 4, r: 0 }, 1, 1, { armor, cornerBastionGranted: granted }),
+          makeDie(3, { c: 0, r: 5 }, 1, 1, { armor, cornerBastionGranted: granted }),
+          makeDie(4, { c: 3, r: 5 }, 1, 1, { armor, cornerBastionGranted: granted }),
+        ],
+      });
+    const capped = dispatchPlayerAction(makeCorners(['cornerBastion'], 8, 8), {
+      type: 'moveDie',
+      from: { c: 3, r: 5 },
+      to: { c: 4, r: 5 },
+    });
+    expect(capped.state.dice.every((die) => die.buffs.armor === 10)).toBe(true);
+    expect(capped.state.dice.every((die) => die.buffs.cornerBastionGranted === 10)).toBe(true);
+
+    const boosted = dispatchPlayerAction(
+      makeCorners(['cornerBastion', 'formationDoctrine'], 6, 6),
+      {
+        type: 'moveDie',
+        from: { c: 3, r: 5 },
+        to: { c: 4, r: 5 },
+      },
+    );
+    expect(boosted.state.dice.every((die) => die.buffs.armor === 10)).toBe(true);
+    expect(boosted.state.dice.every((die) => die.buffs.cornerBastionGranted === 10)).toBe(true);
+  });
+
+  it('re-arms Corner Bastion on the next wave', () => {
+    const state = makeState({
+      phase: 'reward',
+      pendingTacticOffers: ['battleCry'],
+      catalysts: ['cornerBastion'],
+      catalystWaveFlags: { airMailUsed: false, coreBoostUsed: false, cornerBastionUsed: true },
+      dice: [
+        makeDie(1, { c: 0, r: 0 }, 1, 1, { armor: 3, cornerBastionGranted: 3 }),
+        makeDie(2, { c: 4, r: 0 }, 1, 1, { armor: 3, cornerBastionGranted: 3 }),
+        makeDie(3, { c: 0, r: 5 }, 1, 1, { armor: 3, cornerBastionGranted: 3 }),
+        makeDie(4, { c: 4, r: 5 }, 1, 1, { armor: 3, cornerBastionGranted: 3 }),
+      ],
+      waveIndex: 0,
+      seed: 1,
+    });
+    const result = dispatch(state, { type: 'chooseTactic', tacticId: 'battleCry' });
+    expect(result.changed).toBe(true);
+    expect(result.state.waveIndex).toBe(1);
+    expect(result.state.catalystWaveFlags.cornerBastionUsed).toBe(true);
+    expect(result.state.dice.every((die) => die.buffs.armor === 6)).toBe(true);
+    expect(result.state.dice.every((die) => die.buffs.cornerBastionGranted === 6)).toBe(true);
   });
 
   it('defines the six formation catalysts with their rarity metadata', () => {
@@ -2914,7 +2949,7 @@ describe('new catalyst batch', () => {
     ).toBe(3);
 
     const cases: Array<[CommandId, (die: PlayerDie) => number, number]> = [
-      ['bulwark', (die) => die.buffs.armor, 5],
+      ['bulwark', (die) => die.buffs.armor, 4],
       ['aegis', (die) => die.buffs.deflectCharges, 2],
       ['staggeringBlow', (die) => die.buffs.stunNext, 3],
       ['leechingStrike', (die) => die.buffs.leechNext, 5],
@@ -2989,6 +3024,35 @@ describe('new catalyst batch', () => {
     const plainPhalanx = makeState({ dice: makeDice(6) });
     applyTactic(plainPhalanx, 'phalanx', []);
     expect(plainPhalanx.dice[0]?.buffs.armor).toBe(TACTIC_TUNING.phalanxArmor);
+  });
+
+  it('gates thorns upgrades behind counterattack being off', () => {
+    const state = makeState();
+    COMBAT_TUNING.counterattack = true;
+    for (const id of THORNS_UPGRADE_IDS) {
+      expect(isTacticAvailable(state, getTacticDef(id))).toBe(false);
+    }
+    COMBAT_TUNING.counterattack = false;
+    for (const id of THORNS_UPGRADE_IDS) {
+      expect(isTacticAvailable(state, getTacticDef(id))).toBe(true);
+    }
+  });
+
+  it('applies Barbed Parry charges to every live die', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 }), makeDie(2, { c: 3, r: 2 })],
+    });
+    applyTactic(state, 'barbedParry', []);
+    for (const die of state.dice) {
+      expect(die.buffs.parryCharges).toBe(TACTIC_TUNING.barbedParryCharges);
+    }
+
+    const inspired = makeState({
+      dice: [makeDie(1, { c: 2, r: 2 })],
+      catalysts: ['inspiringOrders'],
+    });
+    applyTactic(inspired, 'barbedParry', []);
+    expect(inspired.dice[0]?.buffs.parryCharges).toBe(TACTIC_TUNING.barbedParryCharges + 1);
   });
 
   it('applies Lone Wolves and Pack Tactics only at their dice-count thresholds', () => {
@@ -3258,5 +3322,89 @@ describe('new catalyst batch', () => {
     const capped = dispatch(full, { type: 'chooseTactic', tacticId: 'battleCry' });
     expect(capped.state.dice).toHaveLength(3);
     expect(capped.events.some((event) => event.type === 'diePlaced')).toBe(false);
+  });
+});
+
+describe('specialist commands', () => {
+  it('transforms the lowest-level non-special die and locks it to 1/1 with no power buffs', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 0, r: 0 }, 3, 3),
+        makeDie(2, { c: 1, r: 0 }, 1, 1, {
+          powerNext: 4,
+          backstabNext: 2,
+          rampageStreak: 3,
+          armor: 2,
+        }),
+        makeDie(3, { c: 2, r: 0 }, 2, 2),
+      ],
+    });
+    applyTactic(state, 'cleric', []);
+    const target = state.dice.find((die) => die.id === 2)!;
+    expect(target.special).toBe('cleric');
+    expect(target.level).toBe(1);
+    expect(target.hp).toBe(1);
+    expect(target.buffs.powerNext).toBe(0);
+    expect(target.buffs.backstabNext).toBe(0);
+    expect(target.buffs.rampageStreak).toBe(0);
+    expect(target.buffs.armor).toBe(2);
+    expect(state.dice.find((die) => die.id === 1)!.special).toBeUndefined();
+  });
+
+  it('skips dice that are already specialists when choosing a target', () => {
+    const state = makeState({
+      dice: [
+        { ...makeDie(1, { c: 0, r: 0 }, 1, 1), special: 'cleric' },
+        makeDie(2, { c: 1, r: 0 }, 2, 2),
+      ],
+    });
+    applyTactic(state, 'warden', []);
+    expect(state.dice.find((die) => die.id === 1)!.special).toBe('cleric');
+    expect(state.dice.find((die) => die.id === 2)!.special).toBe('warden');
+  });
+
+  it('is only offered while a non-special die is on the field', () => {
+    expect(isTacticAvailable(makeState({ dice: [] }), getTacticDef('cleric'))).toBe(false);
+    expect(
+      isTacticAvailable(makeState({ dice: [makeDie(1, { c: 0, r: 0 })] }), getTacticDef('cleric')),
+    ).toBe(true);
+    const allSpecial = makeState({
+      dice: [{ ...makeDie(1, { c: 0, r: 0 }, 1, 1), special: 'cleric' }],
+    });
+    expect(isTacticAvailable(allSpecial, getTacticDef('warden'))).toBe(false);
+  });
+
+  it('Cleric grants +2 power to friendly dice inside its 5x5 only', () => {
+    const cleric = { ...makeDie(1, { c: 2, r: 2 }, 1, 1), special: 'cleric' as const };
+    const inside = makeDie(2, { c: 4, r: 4 }, 1, 1);
+    const outside = makeDie(3, { c: 0, r: 5 }, 1, 1);
+    const state = makeState({ dice: [cleric, inside, outside] });
+    const enemy = makeEnemy('grunt', 9, { c: 0, r: 0 }, { hp: 99, maxHp: 99, attack: 0 });
+    expect(getDieAttackDamage(state, inside, enemy, inside.pos)).toBe(
+      BALANCE.endlessDieBaseDamage + 2,
+    );
+    expect(getDieAttackDamage(state, outside, enemy, outside.pos)).toBe(
+      BALANCE.endlessDieBaseDamage,
+    );
+  });
+
+  it('keeps specialists at 0 power and ignores power/level buff commands', () => {
+    const state = makeState({
+      dice: [{ ...makeDie(1, { c: 0, r: 0 }, 1, 1), special: 'cleric' }],
+    });
+    const die = state.dice[0]!;
+    expect(getDieBasePower(state, die)).toBe(0);
+    applyTactic(state, 'battleCry', []);
+    expect(die.buffs.powerNext).toBe(0);
+    applyTactic(state, 'fieldPromotion', []);
+    expect(die.level).toBe(1);
+  });
+
+  it('specialists cannot attack', () => {
+    const die = { ...makeDie(1, { c: 1, r: 1 }, 1, 1), special: 'cleric' as const };
+    const enemy = makeEnemy('grunt', 50, { c: 2, r: 1 }, { hp: 5 });
+    const state = makeState({ dice: [die], enemies: [enemy] });
+    expect(getValidAttackTargets(state, die.pos)).toEqual([]);
+    expect(previewPlayerAttack(state, die.pos, enemy.pos)).toBeNull();
   });
 });

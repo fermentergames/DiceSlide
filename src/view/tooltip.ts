@@ -1,5 +1,6 @@
 import { ENEMY_STATS } from '../game/balance';
 import { isClassicMode, usesAutomaticAbilities } from '../game/modes';
+import { getSpecialDef } from '../game/specials';
 import {
   getDieAbilities,
   getDieBasePower,
@@ -120,6 +121,22 @@ export function buildEnemyKindTooltip(
 }
 
 export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipContent {
+  if (die.special !== undefined) {
+    const special = getSpecialDef(die.special);
+    const attackPower = getDieBasePower(state, die);
+    return {
+      titleIcon: 'die',
+      title: special.name,
+      badge: 'Specialist',
+      stats: [
+        { icon: 'attack', text: String(attackPower), label: `Attack ${attackPower}` },
+        { icon: 'hp', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
+      ],
+      note: { text: special.description },
+      chipsTitle: null,
+      chips: [],
+    };
+  }
   const abilities = getDieAbilities(state, die);
   const attackPower = getDieBasePower(state, die);
   const persistentPower = getDiePersistentPowerBonus(state, die);
@@ -165,16 +182,15 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     if (buffs.backstabNext > 0) {
       chips.push({ icon: 'backstab', text: `Backstab +${buffs.backstabNext}` });
     }
-    const blockTotal = buffs.blockNext + buffs.shoulderGuardBlock;
-    if (blockTotal > 0) {
-      chips.push({ icon: 'block', text: `Block ${blockTotal} (next hit)` });
-    }
     if (buffs.armor > 0) chips.push({ icon: 'armor', text: `Armor ${buffs.armor}` });
     if (formationArmor > 0) {
       chips.push({ icon: 'armor', text: `Formation Armor ${formationArmor}` });
     }
     if (buffs.deflectCharges > 0) {
       chips.push({ icon: 'deflect', text: `Deflect ×${buffs.deflectCharges}` });
+    }
+    if (buffs.parryCharges > 0) {
+      chips.push({ icon: 'parry', text: `Parry ×${buffs.parryCharges}` });
     }
     if (buffs.stunNext > 0) {
       chips.push({ icon: 'stun', text: `Stun ${buffs.stunNext} (next attack)` });

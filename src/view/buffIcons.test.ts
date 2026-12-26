@@ -18,7 +18,7 @@ describe('tactic buff icon metadata', () => {
 
   it('tokenizes recognized keyword phrases inline without changing the text', () => {
     const text =
-      'All live dice gain Block 4 and 1 Stride charge; gain +6 power, 1 diagonal-attack charge, and Pierce.';
+      'All live dice gain Armor 4 and 1 Stride charge; gain +6 power, 1 diagonal-attack charge, and Pierce.';
     const segments = tokenizeTacticDescription(text);
 
     expect(segments.map((segment) => segment.text).join('')).toBe(text);
@@ -27,7 +27,7 @@ describe('tactic buff icon metadata', () => {
         .filter((segment) => segment.icon !== undefined)
         .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
     ).toEqual([
-      { word: 'block 4', icon: 'block' },
+      { word: 'armor 4', icon: 'armor' },
       { word: '1 stride charge', icon: 'stride' },
       { word: '+6 power', icon: 'powerNext' },
       { word: '1 diagonal-attack charge', icon: 'diagonal' },
@@ -53,6 +53,20 @@ describe('tactic buff icon metadata', () => {
       { word: 'armor 4', icon: 'armor' },
       { word: 'deflect 1', icon: 'deflect' },
       { word: 'resist 1', icon: 'resist' },
+    ]);
+  });
+
+  it('tokenizes Thorns and Parry game terms', () => {
+    const text = 'Gain 2 Parry charges; Thorns damage hits the attacker.';
+    const segments = tokenizeTacticDescription(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text, icon: segment.icon })),
+    ).toEqual([
+      { word: '2 Parry charges', icon: 'parry' },
+      { word: 'Thorns', icon: 'thorns' },
     ]);
   });
 
@@ -83,7 +97,7 @@ describe('tactic buff icon metadata', () => {
     ]);
   });
 
-  it('only icons the capitalized Block game term, not the verb', () => {
+  it('does not icon the verb block', () => {
     const text =
       'All dice gain 1 Stride charge: move up to 3 cells in a line; only walls block.';
     const segments = tokenizeTacticDescription(text);
@@ -93,9 +107,6 @@ describe('tactic buff icon metadata', () => {
         .filter((segment) => segment.icon !== undefined)
         .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
     ).toEqual([{ word: '1 stride charge', icon: 'stride' }]);
-    expect(
-      tokenizeTacticDescription('Block 4').some((segment) => segment.icon === 'block'),
-    ).toBe(true);
   });
 
   it('tokenizes lowercase and capitalized Leapfrog terms with the jump icon', () => {

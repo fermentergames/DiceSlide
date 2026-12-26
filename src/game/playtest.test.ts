@@ -207,7 +207,7 @@ describe('natural runs and late-build fixtures', () => {
     const options = {
       policy: 'tactician' as const,
       seeds: [2],
-      actions: 300,
+      actions: 400,
     };
     const first = runNaturalRunExperiment(options);
     const second = runNaturalRunExperiment(options);
