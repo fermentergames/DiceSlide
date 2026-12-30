@@ -280,5 +280,13 @@ export function expandArena(state: GameState, newGrid: GridSize): { dc: number; 
   for (const tile of state.terrain) {
     tile.pos = addPos(tile.pos, { c: dc, r: dr });
   }
+  for (const spot of state.deploySpots) {
+    spot.c += dc;
+    spot.r += dr;
+  }
+  for (const cell of state.defeatedDiceCells) {
+    cell.c += dc;
+    cell.r += dr;
+  }
   return { dc, dr };
 }

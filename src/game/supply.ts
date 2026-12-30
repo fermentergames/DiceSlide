@@ -17,7 +17,18 @@ export interface RackAvailability {
 }
 
 export function getDeployCellsForState(state: GameState): Pos[] {
-  return getDeployCells(state.grid, state.core.pos);
+  const cells: Pos[] = getDeployCells(state.grid, state.core.pos);
+  for (const spot of state.deploySpots) {
+    if (!cells.some((cell) => isSamePos(cell, spot))) {
+      cells.push({ ...spot });
+    }
+  }
+  return cells;
+}
+
+/** An extra deploy tile granted by the Outpost Command. */
+export function isOutpostCell(state: Pick<GameState, 'deploySpots'>, pos: Pos): boolean {
+  return state.deploySpots.some((spot) => isSamePos(spot, pos));
 }
 
 /** Deploy-zone cells that are completely free of dice, enemies, projectiles, and hazards. */
@@ -79,7 +90,10 @@ export function isValidPlacementCell(state: GameState, pos: Pos): boolean {
   if (state.phase !== 'playing') {
     return false;
   }
-  if (!isDeployCell(state.grid, state.core.pos, pos) || isSamePos(pos, state.core.pos)) {
+  if (
+    (!isDeployCell(state.grid, state.core.pos, pos) && !isOutpostCell(state, pos)) ||
+    isSamePos(pos, state.core.pos)
+  ) {
     return false;
   }
   return (

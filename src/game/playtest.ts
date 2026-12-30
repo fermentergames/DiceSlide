@@ -1,5 +1,5 @@
 import { ENEMY_STATS } from './balance';
-import { previewPlayerAttack } from './combat';
+import { isMultiAttackPreview, previewPlayerAttack } from './combat';
 import {
   createInitialState,
   createLabState,
@@ -59,7 +59,6 @@ export interface TrialMetrics {
   actionCounts: ActionCounts;
   safeAttacks: number;
   exposedAttacks: number;
-  extraActionsSpent: number;
   maxDieLevel: number;
   enemyLifetimeActionsTotal: number;
   enemyLifetimeSamples: number;
@@ -128,7 +127,6 @@ export function createTrialMetricsCollector(initialState: GameState): TrialMetri
   let damageDealtToEnemies = 0;
   let safeAttacks = 0;
   let exposedAttacks = 0;
-  let extraActionsSpent = 0;
   let maxDieLevel = 0;
   let enemyLifetimeActionsTotal = 0;
   let enemyLifetimeSamples = 0;
@@ -197,10 +195,9 @@ export function createTrialMetricsCollector(initialState: GameState): TrialMetri
         actionCounts.attackEnemy += 1;
         const preview = previewPlayerAttack(state, action.from, action.to);
         if (preview) {
-          const exposesDie =
-            preview.kind === 'pierce'
-              ? preview.totalReturnDamage > 0
-              : preview.returnDamage > 0;
+          const exposesDie = isMultiAttackPreview(preview)
+            ? preview.totalReturnDamage > 0
+            : preview.returnDamage > 0;
           if (exposesDie) {
             exposedAttacks += 1;
           } else {
@@ -231,9 +228,6 @@ export function createTrialMetricsCollector(initialState: GameState): TrialMetri
         case 'tacticTriggered':
           recordTacticTrigger(event, actionNumber);
           break;
-        case 'extraActionSpent':
-          extraActionsSpent += 1;
-          break;
         case 'enemySpawned':
           if (!activeEnemies.has(event.enemyId)) {
             activeEnemies.set(event.enemyId, actionNumber);
@@ -259,7 +253,8 @@ export function createTrialMetricsCollector(initialState: GameState): TrialMetri
           }
           break;
         }
-        case 'pierce': {
+        case 'pierce':
+        case 'areaAttack': {
           const dieDamage = event.dieHpBefore - event.dieHpAfter;
           if (dieDamage > 0) {
             diceDamageTaken += dieDamage;
@@ -438,7 +433,6 @@ export function createTrialMetricsCollector(initialState: GameState): TrialMetri
       actionCounts: { ...actionCounts },
       safeAttacks,
       exposedAttacks,
-      extraActionsSpent,
       maxDieLevel,
       enemyLifetimeActionsTotal,
       enemyLifetimeSamples,
@@ -691,6 +685,7 @@ export function runTacticExperiment(options: TacticExperimentOptions): TacticExp
 const ENEMY_KIND_ORDER: readonly EnemyKind[] = [
   'grunt',
   'runner',
+  'crawler',
   'brute',
   'dasher',
   'striker',

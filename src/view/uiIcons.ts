@@ -23,3 +23,7 @@ export const UI_ICON_PATHS: Record<UiIconKey, readonly string[]> = {
 export function createUiIcon(key: UiIconKey, className?: string): SVGSVGElement {
   return createSvgIcon(UI_ICON_PATHS[key], className);
 }
+
+export function isUiIconKey(key: string): key is UiIconKey {
+  return Object.prototype.hasOwnProperty.call(UI_ICON_PATHS, key);
+}

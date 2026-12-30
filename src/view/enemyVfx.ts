@@ -1,10 +1,10 @@
 import { COMBAT_ENEMY_DEATH_MS } from './combatPresentation';
 import { clamp01, easeOutCubic, lerp } from './tween';
 
-export const ENEMY_HURT_FX_MS = 190;
-export const ENEMY_SPAWN_FX_MS = 360;
+export const ENEMY_HURT_FX_MS = 280;
+export const ENEMY_SPAWN_FX_MS = 480;
 export const ENEMY_DEATH_FX_MS = COMBAT_ENEMY_DEATH_MS;
-export const ENEMY_DEATH_SHAKE_MS = 230;
+export const ENEMY_DEATH_SHAKE_MS = 300;
 
 export interface EnemyHurtFxFrame {
   ringRadius: number;
@@ -45,10 +45,10 @@ export function enemySpawnFxFrame(elapsed: number, elite = false): EnemySpawnFxF
   }
   const p = elapsed / ENEMY_SPAWN_FX_MS;
   const out = easeOutCubic(p);
-  const hopWindow = clamp01(elapsed / 260);
+  const hopWindow = clamp01(elapsed / 340);
   const grow = elite ? 1.15 : 1;
   return {
-    ringRadius: lerp(0.2, 0.72, easeOutCubic(clamp01(elapsed / 300))) * grow,
+    ringRadius: lerp(0.2, 0.72, easeOutCubic(clamp01(elapsed / 400))) * grow,
     ringAlpha: Math.pow(1 - clamp01(p * 1.1), 1.5),
     puffRadius: lerp(0.2, 0.55, out) * grow,
     puffAlpha: (1 - out) * 0.55,
@@ -77,13 +77,13 @@ export function enemyDeathFxFrame(elapsed: number, elite = false): EnemyDeathFxF
     return null;
   }
   const scale = elite ? 1.12 : 1;
-  const flashOut = easeOutCubic(clamp01(elapsed / 95));
+  const flashOut = easeOutCubic(clamp01(elapsed / 130));
   const burstP = clamp01(elapsed / ENEMY_DEATH_FX_MS);
   const burstOut = easeOutCubic(clamp01(burstP * 1.55));
   const burstAlpha = 1 - easeOutCubic(clamp01((burstP - 0.3) / 0.7));
-  const ringP = easeOutCubic(clamp01(elapsed / 270));
-  const ring2P = easeOutCubic(clamp01((elapsed - 35) / 250));
-  const coreOut = easeOutCubic(clamp01(elapsed / 120));
+  const ringP = easeOutCubic(clamp01(elapsed / 360));
+  const ring2P = easeOutCubic(clamp01((elapsed - 45) / 330));
+  const coreOut = easeOutCubic(clamp01(elapsed / 160));
   return {
     flashRadius: lerp(0.16, 0.56, flashOut) * scale,
     flashAlpha: (1 - flashOut) * 0.95,

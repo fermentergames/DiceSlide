@@ -1,17 +1,26 @@
 import {
   getTacticDef,
+  TACTIC_TUNING,
   type CatalystId,
   type OneTimeTacticId,
   type TempCatalystId,
   type TacticCategory,
   type TacticId,
 } from '../game/tactics';
-import type { GameEvent } from '../game/types';
+import type { GameEvent, GameState } from '../game/types';
 import { createBuffIcon, type BuffIconKey } from './buffIcons';
 import { buildTacticDescription } from './richText';
 import { getTriggerSourceMeta, getTriggerSummary } from './triggerMeta';
+import { TRIGGER_STATUS_MS } from './triggerPresentation';
 
 export type ActiveCatalystId = CatalystId | TempCatalystId;
+
+export interface StripBadge {
+  kind: 'progress' | 'check';
+  label: string;
+  value?: number;
+  max?: number;
+}
 
 interface BaseStripItem {
   key: string;
@@ -25,6 +34,7 @@ interface BaseStripItem {
   glyph: string;
   iconKey: BuffIconKey | null;
   temporary: boolean;
+  badge?: StripBadge;
 }
 
 export interface CatalystStripItem extends BaseStripItem {
@@ -61,36 +71,126 @@ function createBaseItem(id: TacticId): BaseStripItem {
   };
 }
 
+function createCatalystStripItem(
+  id: ActiveCatalystId,
+  badge?: StripBadge,
+): CatalystStripItem {
+  const base = createBaseItem(id);
+  return {
+    ...base,
+    key: `catalyst:${id}`,
+    kind: 'catalyst',
+    id,
+    category: base.category === 'tempCatalyst' ? 'tempCatalyst' : 'catalyst',
+    temporary: base.category === 'tempCatalyst',
+    ...(badge ? { badge } : {}),
+  };
+}
+
+function createPickStripItem(id: OneTimeTacticId, index: number): PickHistoryStripItem {
+  const base = createBaseItem(id);
+  return {
+    ...base,
+    key: `pick:${index}:${id}`,
+    kind: 'pick',
+    id,
+    category: base.category === 'field' ? 'field' : 'command',
+    temporary: false,
+  };
+}
+
 export function getCatalystStripItems(
   catalysts: readonly ActiveCatalystId[],
+  badgeFor?: (id: ActiveCatalystId) => StripBadge | undefined,
 ): CatalystStripItem[] {
-  return catalysts.map((id) => {
-    const base = createBaseItem(id);
-    return {
-      ...base,
-      key: `catalyst:${id}`,
-      kind: 'catalyst',
-      id,
-      category: base.category === 'tempCatalyst' ? 'tempCatalyst' : 'catalyst',
-      temporary: base.category === 'tempCatalyst',
-    };
-  });
+  return catalysts.map((id) => createCatalystStripItem(id, badgeFor?.(id)));
 }
 
 export function getPickHistoryStripItems(
   picks: readonly OneTimeTacticId[],
 ): PickHistoryStripItem[] {
-  return picks.map((id, index) => {
-    const base = createBaseItem(id);
-    return {
-      ...base,
-      key: `pick:${index}:${id}`,
-      kind: 'pick',
-      id,
-      category: base.category === 'field' ? 'field' : 'command',
-      temporary: false,
-    };
-  });
+  return picks.map((id, index) => createPickStripItem(id, index));
+}
+
+function progressBadge(count: number, interval: number): StripBadge {
+  const value = ((count % interval) + interval) % interval;
+  return { kind: 'progress', label: `${value}/${interval}`, value, max: interval };
+}
+
+function makeBadgeLookup(
+  counters: GameState['catalystCounters'],
+  waveFlags: GameState['catalystWaveFlags'],
+): (id: ActiveCatalystId) => StripBadge | undefined {
+  return (id) => {
+    switch (id) {
+      case 'leapfrogRhythm':
+        return progressBadge(counters.leapfrogs, TACTIC_TUNING.leapfrogRhythmInterval);
+      case 'tempering':
+        return progressBadge(counters.merges, TACTIC_TUNING.temperingInterval);
+      case 'renewal':
+        return progressBadge(counters.heals, TACTIC_TUNING.renewalInterval);
+      case 'airMail':
+        return waveFlags.airMailUsed ? { kind: 'check', label: '✓' } : undefined;
+      case 'coreBoost':
+        return waveFlags.coreBoostUsed ? { kind: 'check', label: '✓' } : undefined;
+      case 'cornerBastion':
+        return waveFlags.cornerBastionUsed ? { kind: 'check', label: '✓' } : undefined;
+      default:
+        return undefined;
+    }
+  };
+}
+
+export interface StripItemsInput {
+  catalysts: readonly ActiveCatalystId[];
+  pickHistory: readonly OneTimeTacticId[];
+  tacticHistory?: readonly TacticId[];
+  catalystCounters?: GameState['catalystCounters'];
+  catalystWaveFlags?: GameState['catalystWaveFlags'];
+}
+
+/** Chronological catalyst/command/field order; falls back to catalysts-then-picks for old saves. */
+export function getStripItems(input: StripItemsInput): StripItem[] {
+  const badgeFor =
+    input.catalystCounters && input.catalystWaveFlags
+      ? makeBadgeLookup(input.catalystCounters, input.catalystWaveFlags)
+      : undefined;
+  const history = input.tacticHistory;
+  if (!history || history.length === 0) {
+    return [
+      ...getCatalystStripItems(input.catalysts, badgeFor),
+      ...getPickHistoryStripItems(input.pickHistory),
+    ];
+  }
+  const items: StripItem[] = [];
+  const seenCatalysts = new Set<ActiveCatalystId>();
+  let pickIndex = 0;
+  for (const id of history) {
+    const def = getTacticDef(id);
+    if (def.category === 'catalyst' || def.category === 'tempCatalyst') {
+      const activeId = id as ActiveCatalystId;
+      if (!input.catalysts.includes(activeId) || seenCatalysts.has(activeId)) {
+        continue;
+      }
+      seenCatalysts.add(activeId);
+      items.push(
+        createCatalystStripItem(
+          activeId,
+          def.category === 'catalyst' ? badgeFor?.(activeId) : undefined,
+        ),
+      );
+    } else {
+      items.push(createPickStripItem(id as OneTimeTacticId, pickIndex));
+      pickIndex += 1;
+    }
+  }
+  for (const id of input.catalysts) {
+    if (!seenCatalysts.has(id)) {
+      seenCatalysts.add(id);
+      items.push(createCatalystStripItem(id, badgeFor?.(id)));
+    }
+  }
+  return items;
 }
 
 export interface CatalystPulse {
@@ -145,11 +245,17 @@ export class CatalystStrip {
   private items = new Map<string, StripItem>();
   private pinnedKey: string | null = null;
   private statusTimer: number | null = null;
+  private readonly onPreviewChange: ((id: ActiveCatalystId | null) => void) | undefined;
 
-  constructor(root: HTMLElement, statusElement: HTMLElement | null = null) {
+  constructor(
+    root: HTMLElement,
+    statusElement: HTMLElement | null = null,
+    onPreviewChange?: (id: ActiveCatalystId | null) => void,
+  ) {
     this.root = root;
     this.container = root.closest<HTMLElement>('.hud-catalysts') ?? root;
     this.status = statusElement;
+    this.onPreviewChange = onPreviewChange;
 
     this.detail = document.createElement('div');
     this.detail.className = 'catalyst-detail';
@@ -176,17 +282,24 @@ export class CatalystStrip {
   update(
     catalysts: readonly ActiveCatalystId[],
     pickHistory: readonly OneTimeTacticId[] = [],
+    options: {
+      tacticHistory?: readonly TacticId[];
+      catalystCounters?: GameState['catalystCounters'];
+      catalystWaveFlags?: GameState['catalystWaveFlags'];
+    } = {},
   ): void {
-    const items: StripItem[] = [
-      ...getCatalystStripItems(catalysts),
-      ...getPickHistoryStripItems(pickHistory),
-    ];
+    const items: StripItem[] = getStripItems({
+      catalysts,
+      pickHistory,
+      ...options,
+    });
     this.items = new Map(items.map((item) => [item.key, item]));
 
     if (items.length === 0) {
       this.chips.clear();
       this.pinnedKey = null;
       this.detail.hidden = true;
+      this.notifyPreview(null);
       this.root.replaceChildren();
       return;
     }
@@ -252,6 +365,19 @@ export class CatalystStrip {
       item.kind === 'pick' ? 'pick-chip-glyph' : 'catalyst-chip-glyph',
     );
     chip.append(glyph);
+    if (item.badge) {
+      const badge = document.createElement('span');
+      badge.className = `catalyst-chip-badge catalyst-chip-badge-${item.badge.kind}`;
+      badge.textContent = item.badge.label;
+      badge.setAttribute('aria-hidden', 'true');
+      chip.append(badge);
+    }
+    if (item.badge) {
+      chip.setAttribute(
+        'aria-label',
+        `${chip.getAttribute('aria-label') ?? item.name} — ${item.badge.label}`,
+      );
+    }
 
     chip.addEventListener('pointerenter', () => {
       if (!this.pinnedKey) {
@@ -261,6 +387,7 @@ export class CatalystStrip {
     chip.addEventListener('pointerleave', () => {
       if (!this.pinnedKey) {
         this.detail.hidden = true;
+        this.notifyPreview(null);
       }
     });
     chip.addEventListener('focus', () => {
@@ -271,6 +398,7 @@ export class CatalystStrip {
     chip.addEventListener('blur', () => {
       if (!this.pinnedKey) {
         this.detail.hidden = true;
+        this.notifyPreview(null);
       }
     });
     chip.addEventListener('click', () => {
@@ -285,15 +413,22 @@ export class CatalystStrip {
   }
 
   private showDetail(key: string): void {
-    if (!this.items.has(key)) {
+    const item = this.items.get(key);
+    if (!item) {
       return;
     }
     this.detail.dataset.entry = key;
     this.renderDetail();
     this.detail.hidden = false;
+    this.notifyPreview(item.kind === 'catalyst' ? key : null);
     for (const [chipKey, chip] of this.chips) {
       chip.setAttribute('aria-expanded', String(chipKey === this.pinnedKey));
     }
+  }
+
+  private notifyPreview(key: string | null): void {
+    const item = key ? this.items.get(key) : undefined;
+    this.onPreviewChange?.(item?.kind === 'catalyst' ? item.id : null);
   }
 
   private renderDetail(): void {
@@ -332,6 +467,7 @@ export class CatalystStrip {
   private closeDetail(): void {
     this.pinnedKey = null;
     this.detail.hidden = true;
+    this.notifyPreview(null);
     for (const chip of this.chips.values()) {
       chip.setAttribute('aria-expanded', 'false');
     }
@@ -373,7 +509,7 @@ export class CatalystStrip {
     chip.classList.remove('is-triggered');
     void chip.offsetWidth;
     chip.classList.add('is-triggered');
-    window.setTimeout(() => chip.classList.remove('is-triggered'), 950);
+    window.setTimeout(() => chip.classList.remove('is-triggered'), 1250);
   }
 
   private showStatus(summary: string): void {
@@ -389,6 +525,6 @@ export class CatalystStrip {
     this.statusTimer = window.setTimeout(() => {
       status.classList.remove('is-visible');
       this.statusTimer = null;
-    }, 1750);
+    }, TRIGGER_STATUS_MS);
   }
 }

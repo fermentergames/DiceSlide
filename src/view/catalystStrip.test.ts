@@ -4,6 +4,7 @@ import {
   getCatalystPulsePlan,
   getCatalystStripItems,
   getPickHistoryStripItems,
+  getStripItems,
 } from './catalystStrip';
 
 describe('catalyst strip model', () => {
@@ -120,5 +121,41 @@ describe('catalyst strip model', () => {
     expect(getCatalystPulsePlan(events, [])).toEqual([
       { catalystId: 'warpath', delayMs: 0, summary: 'Warpath: +2 dmg' },
     ]);
+  });
+});
+
+describe('catalyst strip ordering and badges', () => {
+  it('interleaves commands with catalysts in chronological pick order', () => {
+    const items = getStripItems({
+      catalysts: ['heavyPips', 'tempering'],
+      pickHistory: ['battleCry', 'fieldExpansion'],
+      tacticHistory: ['heavyPips', 'battleCry', 'tempering', 'fieldExpansion'],
+    });
+    expect(items.map((item) => ({ id: item.id, kind: item.kind }))).toEqual([
+      { id: 'heavyPips', kind: 'catalyst' },
+      { id: 'battleCry', kind: 'pick' },
+      { id: 'tempering', kind: 'catalyst' },
+      { id: 'fieldExpansion', kind: 'pick' },
+    ]);
+  });
+
+  it('shows progress for periodic catalysts and a checkmark for used once-per-wave catalysts', () => {
+    const items = getStripItems({
+      catalysts: ['leapfrogRhythm', 'tempering', 'renewal', 'airMail', 'coreBoost'],
+      pickHistory: [],
+      tacticHistory: ['leapfrogRhythm', 'tempering', 'renewal', 'airMail', 'coreBoost'],
+      catalystCounters: { leapfrogs: 2, merges: 5, heals: 0 },
+      catalystWaveFlags: {
+        airMailUsed: true,
+        coreBoostUsed: false,
+        cornerBastionUsed: false,
+        intoTheBreachUsed: false,
+      },
+    });
+    expect(items[0]?.badge).toEqual({ kind: 'progress', label: '2/3', value: 2, max: 3 });
+    expect(items[1]?.badge).toEqual({ kind: 'progress', label: '2/3', value: 2, max: 3 });
+    expect(items[2]?.badge).toEqual({ kind: 'progress', label: '0/3', value: 0, max: 3 });
+    expect(items[3]?.badge).toEqual({ kind: 'check', label: '✓' });
+    expect(items[4]?.badge).toBeUndefined();
   });
 });

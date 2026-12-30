@@ -5,6 +5,7 @@ import {
   ABILITY_ICON_KEY,
   formatTriggerTargetLabel,
   getTriggerEffectColor,
+  getTriggerEffectIconKey,
   getTriggerSourceMeta,
   getTriggerSummary,
 } from './triggerMeta';
@@ -52,8 +53,8 @@ describe('trigger metadata', () => {
       formatTriggerTargetLabel({ kind: 'nextTurnPower', targets: [] }, { kind: 'die', amount: 2 }),
     ).toBe('+2 next turn');
     expect(
-      formatTriggerTargetLabel({ kind: 'extraAction', targets: [] }, { kind: 'action', amount: 1 }),
-    ).toBe('+1 action');
+      formatTriggerTargetLabel({ kind: 'stun', targets: [] }, { kind: 'enemy', amount: 2 }),
+    ).toBe('Stun 2');
     expect(
       formatTriggerTargetLabel({ kind: 'jump', targets: [] }, { kind: 'tile', pos: { c: 0, r: 0 } }),
     ).toBe('Jump');
@@ -81,6 +82,15 @@ describe('trigger metadata', () => {
     expect(getTriggerEffectColor('power')).toBeTruthy();
     expect(getTriggerEffectColor('leech')).toBeTruthy();
     expect(getTriggerEffectColor('stun')).toBeTruthy();
+  });
+
+  it('maps buff-like effects to subtle target icons while damage stays text-only', () => {
+    expect(getTriggerEffectIconKey('power')).toBe('powerNext');
+    expect(getTriggerEffectIconKey('nextTurnPower')).toBe('powerNextTurn');
+    expect(getTriggerEffectIconKey('armor')).toBe('armor');
+    expect(getTriggerEffectIconKey('stun')).toBe('stun');
+    expect(getTriggerEffectIconKey('specialize')).toBeNull();
+    expect(getTriggerEffectIconKey('damage')).toBeNull();
   });
 
   it('summarizes a trigger with source name and effect labels', () => {

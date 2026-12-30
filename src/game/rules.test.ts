@@ -2388,7 +2388,7 @@ describe('debug mode', () => {
 });
 
 describe('teleporter, rhino, and safe enemy spawns', () => {
-  it('teleporter jumps, becomes stunned, and wakes after two skipped enemy phases', () => {
+  it('teleporter jumps, becomes stunned, and wakes after three skipped enemy phases', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 2 }, 3, 3)],
       enemies: [makeEnemy('teleporter', 1, { c: 2, r: 3 }, { hp: 5, maxHp: 5, countdown: 2 })],
@@ -2404,7 +2404,7 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
     expect(enemy?.hp).toBe(4);
     expect(enemy?.pos.r).toBeLessThan(2);
     expect(enemy?.pos).not.toEqual({ c: 2, r: 3 });
-    expect(enemy).toMatchObject({ countdown: 0, intent: null, stunTurns: 2 });
+    expect(enemy).toMatchObject({ countdown: 0, intent: null, stunTurns: 2, stunFresh: true });
     expect(result.events.find((event) => event.type === 'enemyTeleported')).toMatchObject({
       enemyId: 1,
       enemyKind: 'teleporter',
@@ -2416,6 +2416,14 @@ describe('teleporter, rhino, and safe enemy spawns', () => {
       actsNextAction: false,
       plan: null,
       preview: null,
+    });
+
+    runEnemyPhase(result.state, []);
+    expect(result.state.enemies.find((candidate) => candidate.id === 1)).toMatchObject({
+      countdown: 0,
+      intent: null,
+      stunTurns: 2,
+      stunFresh: false,
     });
 
     runEnemyPhase(result.state, []);
@@ -3250,5 +3258,36 @@ describe('specialist effects', () => {
       to: { c: 1, r: 0 },
     });
     expect(result.changed).toBe(false);
+  });
+});
+
+describe('counterattack-off defeated die space', () => {
+  it('keeps the killer out of the dead die cell and blocks other enemies until next turn', () => {
+    COMBAT_TUNING.counterattack = false;
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 2, r: 3 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+        makeEnemy('grunt', 2, { c: 1, r: 4 }, {
+          hp: 5,
+          maxHp: 5,
+          attack: 2,
+          countdown: 1,
+          intent: { kind: 'move', path: [{ c: 2, r: 4 }] },
+        }),
+      ],
+    });
+    const events: GameEvent[] = [];
+    runEnemyPhase(state, events);
+    expect(state.dice).toEqual([]);
+    expect(state.enemies.find((enemy) => enemy.id === 1)?.pos).toEqual({ c: 2, r: 3 });
+    expect(state.enemies.find((enemy) => enemy.id === 2)?.pos).toEqual({ c: 1, r: 4 });
+    expect(state.defeatedDiceCells).toEqual([{ c: 2, r: 4 }]);
   });
 });

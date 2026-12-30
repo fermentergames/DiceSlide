@@ -66,7 +66,8 @@ describe('endless wave director', () => {
       expect(firstWaves.get('grunt')).toBe(1);
       expect(firstWaves.get('runner')).toBe(1);
 
-      const seen = new Set<EnemyKind>(['grunt', 'runner']);
+      const openingKinds = new Set<EnemyKind>(['grunt', 'runner', 'crawler']);
+      const seen = new Set<EnemyKind>(openingKinds);
       for (let waveIndex = 1; waveIndex < INTRO_WAVE_COUNT; waveIndex += 1) {
         const wave = getWaveForRun(seed, waveIndex);
         const kinds = new Set(wave.spawns.map((spawn) => spawn.kind));
@@ -79,7 +80,7 @@ describe('endless wave director', () => {
 
       const firstNewWave = Math.min(
         ...[...firstWaves.entries()]
-          .filter(([kind]) => kind !== 'grunt' && kind !== 'runner')
+          .filter(([kind]) => !openingKinds.has(kind))
           .map(([, waveNumber]) => waveNumber),
       );
       expect(firstNewWave).toBeLessThanOrEqual(5);
@@ -142,7 +143,7 @@ describe('endless wave director', () => {
         const leader = leaders[0];
         expect(leader?.hpBonus).toBe(expected.hpBonus);
         expect(leader?.attackBonus).toBe(expected.attackBonus);
-        expect(wave.spawns.length).toBeLessThanOrEqual(3);
+        expect(wave.spawns.length).toBeLessThanOrEqual(4);
         expect(wave.spawns.filter((spawn) => spawn.kind === leader?.kind)).toHaveLength(1);
       }
     }
@@ -298,6 +299,49 @@ describe('endless wave director', () => {
     expect(tailFodder / tailSpawns).toBeGreaterThanOrEqual(0.55);
     expect(tailMajor / tailSpawns).toBeGreaterThan(0);
     expect(tailMajor / tailSpawns).toBeLessThanOrEqual(0.2);
+  });
+
+  it('defines the Crawler as 1 HP / 1 attack / 2 countdown fodder', () => {
+    expect(ENEMY_STATS.crawler).toMatchObject({
+      hp: 1,
+      attack: 1,
+      speed: 2,
+      huntsDice: false,
+      behavior: 'walker',
+    });
+    expect(FODDER_ENEMY_KINDS).toContain('crawler');
+  });
+
+  it('fills wave 7+ non-boss intro waves to target count and adds fodder to boss waves', () => {
+    let sawCrawler = false;
+    for (const seed of [1, 2, 7, 99, 2026]) {
+      for (let waveNumber = 7; waveNumber <= INTRO_WAVE_COUNT; waveNumber += 1) {
+        const wave = getWaveForRun(seed, waveNumber - 1);
+        expect(validateWave(wave).ok, `seed ${seed} wave ${waveNumber}`).toBe(true);
+        if (wave.spawns.some((spawn) => spawn.kind === 'crawler')) {
+          sawCrawler = true;
+        }
+        if (wave.isBoss === true) {
+          const supports = wave.spawns.filter((spawn) => spawn.elite !== true);
+          expect(supports.length, `seed ${seed} wave ${waveNumber}`).toBeGreaterThanOrEqual(1);
+          expect(supports.length, `seed ${seed} wave ${waveNumber}`).toBeLessThanOrEqual(3);
+          expect(
+            supports.some((spawn) => FODDER_ENEMY_KINDS.includes(spawn.kind)),
+            `seed ${seed} wave ${waveNumber} fodder support`,
+          ).toBe(true);
+        } else {
+          const target = Math.min(
+            7,
+            2 + Math.floor((waveNumber - 4) / 3),
+            Math.max(1, getEdgeSpawnCells(wave.grid).length - 2),
+          );
+          expect(wave.spawns.length, `seed ${seed} wave ${waveNumber}`).toBeGreaterThanOrEqual(
+            target,
+          );
+        }
+      }
+    }
+    expect(sawCrawler).toBe(true);
   });
 
   it('keeps every generated wave valid and within fairness caps', () => {

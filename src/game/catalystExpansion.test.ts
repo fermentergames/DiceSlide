@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BALANCE, COMBAT_TUNING, ENEMY_STATS, GRID_PRESETS } from './balance';
-import { absorbIncomingDamage, getDieAttackDamage, getIncomingDamage, previewPlayerAttack } from './combat';
+import { absorbIncomingDamage, findAttackTargetInDirection, getDieAttackDamage, getIncomingDamage, getValidAttackTargets, isMultiAttackPreview, previewPlayerAttack } from './combat';
 import { getCorePos, isDeployCell } from './grid';
 import {
   createInitialState,
+  dispatch,
   dispatchPlayerAction,
   resolveEnemyPhase,
   runEnemyPhase,
@@ -14,6 +15,7 @@ import {
   applyTactic,
   CATALYST_FAMILY_BY_ID,
   emptyDieBuffs,
+  getTacticDef,
   TACTIC_DEFS,
   TACTIC_TUNING,
 } from './tactics';
@@ -102,10 +104,10 @@ const NEW_CATALYSTS = [
   'freshRoll',
   'drillSergeant',
   'leapfrogGambit',
+  'leapfrogAttack',
   'mendingEdge',
   'cauterizingPulse',
   'renewal',
-  'platedEdge',
   'slipstream',
   'brutality',
   'battleFocus',
@@ -314,7 +316,12 @@ describe('Air Mail and Leapfrog Rhythm', () => {
   it('does not drop a second care package in the same wave', () => {
     const state = makeState({
       catalysts: ['airMail'],
-      catalystWaveFlags: { airMailUsed: true, coreBoostUsed: false, cornerBastionUsed: false },
+      catalystWaveFlags: {
+        airMailUsed: true,
+        coreBoostUsed: false,
+        cornerBastionUsed: false,
+        intoTheBreachUsed: false,
+      },
       dice: [makeDie(1, { c: 2, r: 4 }, 1, 1), makeDie(2, { c: 2, r: 3 }, 1, 1)],
     });
     const result = dispatchPlayerAction(state, {
@@ -378,7 +385,12 @@ describe('Core Boost', () => {
   it('does not promote again once the wave flag is spent', () => {
     const state = makeState({
       catalysts: ['coreBoost'],
-      catalystWaveFlags: { airMailUsed: false, coreBoostUsed: true, cornerBastionUsed: false },
+      catalystWaveFlags: {
+        airMailUsed: false,
+        coreBoostUsed: true,
+        cornerBastionUsed: false,
+        intoTheBreachUsed: false,
+      },
       dice: [makeDie(1, { c: 1, r: 5 }, 1, 1)],
     });
     const result = dispatchPlayerAction(state, {
@@ -429,6 +441,27 @@ describe('merge catalysts', () => {
     expect(result.state.enemies[0]?.stunTurns).toBe(
       TACTIC_TUNING.concussiveMergeStunTurns * TACTIC_TUNING.familyMasteryMultiplier,
     );
+  });
+
+  it('keeps Concussive Merge stun active after the immediate enemy phase', () => {
+    const state = makeState({
+      catalysts: ['concussiveMerge'],
+      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1), makeDie(2, { c: 2, r: 3 }, 1, 1)],
+      enemies: [
+        makeEnemy('grunt', 1, { c: 1, r: 3 }, { hp: 5, maxHp: 5, attack: 1, countdown: 1 }),
+      ],
+    });
+    const result = dispatch(state, {
+      type: 'swipeMerge',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies.find((enemy) => enemy.id === 1)).toMatchObject({
+      stunTurns: TACTIC_TUNING.concussiveMergeStunTurns,
+      stunFresh: false,
+      countdown: 0,
+    });
   });
 
   it('grants the merged die Armor 3 every third merge with Tempering', () => {
@@ -548,6 +581,17 @@ describe('Toppling', () => {
     expect(result.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(20 - dieAttack);
     expect(result.state.enemies.find((enemy) => enemy.id === 2)?.hp).toBe(20 - expectedSplash);
     expect(result.state.enemies.find((enemy) => enemy.id === 3)?.hp).toBe(20);
+    const trigger = result.events.find(
+      (event) =>
+        event.type === 'tacticTriggered' &&
+        event.source.kind === 'catalyst' &&
+        event.source.id === 'toppling',
+    );
+    expect(trigger?.type).toBe('tacticTriggered');
+    if (trigger?.type === 'tacticTriggered') {
+      expect(trigger.effects[0]?.cellsShape).toBe('area');
+      expect(trigger.effects[0]?.cells?.length).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -582,8 +626,9 @@ describe('Centerpiece', () => {
     const state = makeState({
       catalysts: ['centerpiece'],
       dice: [makeDie(1, { c: 2, r: 3 }, 3, 3)],
+      enemies: [makeEnemy('grunt', 1, { c: 0, r: 0 }, { hp: 10, maxHp: 10, attack: 0, countdown: 99 })],
     });
-    const first = dispatchPlayerAction(state, { type: 'wait' });
+    const first = dispatch(state, { type: 'wait' });
     expect(first.changed).toBe(true);
     expect(first.state.dice[0]?.buffs).toMatchObject({
       powerNext: TACTIC_TUNING.centerpiecePower,
@@ -591,11 +636,11 @@ describe('Centerpiece', () => {
       centerPowerStacks: TACTIC_TUNING.centerpiecePower,
       centerArmorStacks: TACTIC_TUNING.centerpieceArmor,
     });
-    const second = dispatchPlayerAction(first.state, { type: 'wait' });
+    const second = dispatch(first.state, { type: 'wait' });
     expect(second.state.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.centerpiecePower * 2);
     expect(second.state.dice[0]?.buffs.armor).toBe(TACTIC_TUNING.centerpieceArmor * 2);
 
-    const away = dispatchPlayerAction(second.state, {
+    const away = dispatch(second.state, {
       type: 'moveDie',
       from: { c: 2, r: 3 },
       to: { c: 2, r: 2 },
@@ -669,6 +714,33 @@ describe('Concussive Shock', () => {
     expect(rhino.hp).toBe(10);
     expect(rhino.stunTurns).toBe(BALANCE.enemyStunTurns);
   });
+
+  it('allows recursive Kill Chain and Concussive Shock chains to resolve and terminate', () => {
+    const state = makeState({
+      catalysts: ['killChain', 'concussiveShock'],
+      dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
+      enemies: [
+        makeEnemy('runner', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, attack: 0, countdown: 3 }),
+        makeEnemy('runner', 2, { c: 1, r: 3 }, { hp: 1, maxHp: 1, attack: 0, countdown: 3 }),
+        makeEnemy('runner', 3, { c: 0, r: 3 }, { hp: 1, maxHp: 1, attack: 0, countdown: 3 }),
+        makeEnemy('runner', 4, { c: 0, r: 2 }, { hp: 1, maxHp: 1, attack: 0, countdown: 3 }),
+        makeEnemy('runner', 5, { c: 4, r: 5 }, { hp: 1, maxHp: 1, attack: 0, countdown: 3 }),
+      ],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 2 },
+      to: { c: 2, r: 3 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies.map((enemy) => enemy.id)).toEqual([5]);
+    expect(result.state.enemies[0]?.stunTurns).toBeUndefined();
+    expect(
+      result.events.filter(
+        (event) => event.type === 'enemyDamaged' && event.cause === 'concussiveShock',
+      ).length,
+    ).toBeGreaterThan(0);
+  });
 });
 
 describe('Roll Call', () => {
@@ -736,7 +808,7 @@ describe('Fresh Roll', () => {
     });
     const events: GameEvent[] = [];
     applyTactic(state, 'loadedDice', events);
-    expect(state.rack[1]?.die).toBe(3);
+    expect(state.rack[1]?.die).toBe(TACTIC_TUNING.loadedDiceValue);
     expect(state.dice[0]?.buffs.powerNext).toBe(TACTIC_TUNING.freshRollPower);
     expect(events).toContainEqual(
       expect.objectContaining({
@@ -963,11 +1035,14 @@ describe('Cauterizing Pulse', () => {
 });
 
 describe('Renewal', () => {
-  it('counts a multi-die command heal once and grants an extra action every third heal', () => {
+  it('counts a multi-die command heal once and stuns all enemies every third heal', () => {
     const state = makeState({
       catalysts: ['renewal'],
       catalystCounters: { leapfrogs: 0, merges: 0, heals: 2 },
       dice: [makeDie(1, { c: 2, r: 2 }, 3, 1), makeDie(2, { c: 3, r: 2 }, 3, 1)],
+      enemies: [
+        makeEnemy('grunt', 99, { c: 0, r: 0 }, { hp: 5, maxHp: 5, attack: 0, countdown: 2 }),
+      ],
       pendingCarePackage: {
         packageId: 1,
         pos: { c: 2, r: 2 },
@@ -982,7 +1057,10 @@ describe('Renewal', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice.every((die) => die.hp === die.level)).toBe(true);
     expect(result.state.catalystCounters.heals).toBe(3);
-    expect(result.state.extraActions).toBe(TACTIC_TUNING.renewalExtraActions);
+    expect(result.state.enemies[0]).toMatchObject({
+      stunTurns: TACTIC_TUNING.renewalStunTurns,
+      stunFresh: true,
+    });
   });
 
   it('counts Core healing once', () => {
@@ -1002,7 +1080,6 @@ describe('Renewal', () => {
     expect(result.state.core.hp).toBe(5 + TACTIC_TUNING.corePlatingHeal);
     expect(result.state.core.maxHp).toBe(BALANCE.coreHp + TACTIC_TUNING.corePlatingMaxHp);
     expect(result.state.catalystCounters.heals).toBe(3);
-    expect(result.state.extraActions).toBe(TACTIC_TUNING.renewalExtraActions);
   });
 
   it('counts Combat Experience promotion heals', () => {
@@ -1010,7 +1087,10 @@ describe('Renewal', () => {
       catalysts: ['combatExperience', 'renewal'],
       catalystCounters: { leapfrogs: 0, merges: 0, heals: 2 },
       dice: [makeDie(1, { c: 2, r: 2 }, 1, 1)],
-      enemies: [makeEnemy('runner', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, attack: 0 })],
+      enemies: [
+        makeEnemy('runner', 1, { c: 2, r: 3 }, { hp: 1, maxHp: 1, attack: 0 }),
+        makeEnemy('grunt', 2, { c: 0, r: 0 }, { hp: 5, maxHp: 5, attack: 0, countdown: 3 }),
+      ],
     });
     const result = dispatchPlayerAction(state, {
       type: 'attackEnemy',
@@ -1020,63 +1100,47 @@ describe('Renewal', () => {
     expect(result.changed).toBe(true);
     expect(result.state.dice.find((die) => die.id === 1)).toMatchObject({ level: 2, hp: 2 });
     expect(result.state.catalystCounters.heals).toBe(3);
-    expect(result.state.extraActions).toBe(TACTIC_TUNING.renewalExtraActions);
+    expect(result.state.enemies.find((enemy) => enemy.id === 2)).toMatchObject({
+      stunTurns: TACTIC_TUNING.renewalStunTurns,
+      stunFresh: true,
+    });
   });
 });
 
 describe('Plated Edge', () => {
-  const damageFor = (
-    buffs: Partial<ReturnType<typeof emptyDieBuffs>>,
-    catalysts: GameState['catalysts'] = ['platedEdge'],
-  ) => {
+  it('is a one-time Command granting next-attack power from current total Armor', () => {
+    expect(getTacticDef('platedEdge').category).toBe('command');
     const state = makeState({
-      catalysts,
-      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, buffs)],
-      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0 })],
+      dice: [
+        makeDie(1, { c: 2, r: 4 }, 1, 1, { armor: 4 }),
+        makeDie(2, { c: 0, r: 4 }, 1, 1, { armor: 1 }),
+      ],
     });
-    return getDieAttackDamage(
-      state,
-      state.dice[0] as PlayerDie,
-      state.enemies[0] as Enemy,
-      { c: 2, r: 4 },
-    );
-  };
-
-  it('adds floor half of total Armor, including formation Armor', () => {
-    const base = BALANCE.endlessDieBaseDamage;
-    expect(damageFor({})).toBe(base);
-    expect(damageFor({ armor: 1 })).toBe(base);
-    expect(damageFor({ armor: 2 })).toBe(base + 1);
-    expect(damageFor({ armor: 3 })).toBe(base + 1);
-    expect(damageFor({ armor: 4 })).toBe(base + 2);
-    expect(damageFor({ armor: 4, shieldWallArmor: 3 })).toBe(base + 3);
-    expect(damageFor({ shoulderGuardArmor: 4 })).toBe(base + 2);
+    applyTactic(state, 'platedEdge', []);
+    expect(state.dice[0]?.buffs.powerNext).toBe(2);
+    expect(state.dice[1]?.buffs.powerNext).toBe(0);
+    expect(state.catalysts).toEqual([]);
   });
 
-  it('feeds attack previews and stays inactive outside Endless', () => {
+  it('does not keep scaling later attacks', () => {
     const state = makeState({
-      catalysts: ['platedEdge'],
       dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, { armor: 4 })],
       enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0 })],
     });
-    expect(previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 3 })?.dieAttack).toBe(
-      BALANCE.endlessDieBaseDamage + 2,
-    );
-
-    const classic = makeState({
-      mode: 'classic',
-      catalysts: ['platedEdge'],
-      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1, { armor: 4 })],
-      enemies: [makeEnemy('grunt', 1, { c: 2, r: 3 }, { hp: 10, maxHp: 10, attack: 0 })],
-    });
+    applyTactic(state, 'platedEdge', []);
     expect(
-      getDieAttackDamage(
-        classic,
-        classic.dice[0] as PlayerDie,
-        classic.enemies[0] as Enemy,
-        { c: 2, r: 4 },
-      ),
-    ).toBe(1);
+      getDieAttackDamage(state, state.dice[0] as PlayerDie, state.enemies[0] as Enemy, {
+        c: 2,
+        r: 4,
+      }),
+    ).toBe(BALANCE.endlessDieBaseDamage + 2);
+    state.dice[0]!.buffs.powerNext = 0;
+    expect(
+      getDieAttackDamage(state, state.dice[0] as PlayerDie, state.enemies[0] as Enemy, {
+        c: 2,
+        r: 4,
+      }),
+    ).toBe(BALANCE.endlessDieBaseDamage);
   });
 });
 
@@ -1294,7 +1358,7 @@ describe('Battle Focus', () => {
       ],
     });
     const preview = previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 3 });
-    if (!preview || preview.kind === 'pierce') {
+    if (!preview || isMultiAttackPreview(preview)) {
       throw new Error('expected melee preview');
     }
     expect(preview.returnDamage).toBe(3);
@@ -1511,7 +1575,7 @@ describe('Razor Plate', () => {
         makeEnemy('grunt', 1, { c: 1, r: 2 }, { hp: 10, maxHp: 10, attack: 0, countdown: 5 }),
       ],
     });
-    const result = dispatchPlayerAction(state, { type: 'wait' });
+    const result = dispatch(state, { type: 'wait' });
     expect(result.changed).toBe(true);
     expect(result.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(9);
     expect(result.events).toContainEqual(
@@ -1535,5 +1599,127 @@ describe('Razor Plate', () => {
     expect(first.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(8);
     const second = resolveEnemyPhase(first.state);
     expect(second.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(8);
+  });
+});
+
+describe('Hazard damage vs armor', () => {
+  it('bypasses Armor and Resist but Deflect still negates the hit', () => {
+    const hazard = {
+      id: 1,
+      kind: 'poison' as const,
+      pos: { c: 1, r: 3 },
+      turnsLeft: 4,
+      damage: 1,
+      createdAtAction: 0,
+    };
+    const armored = makeState({
+      tempCatalysts: ['ironhide'],
+      dice: [makeDie(1, { c: 1, r: 3 }, 3, 3, { armor: 4 })],
+      hazards: [hazard],
+      enemies: [makeEnemy('grunt', 1, { c: 4, r: 0 }, { countdown: 99 })],
+    });
+    runEnemyPhase(armored, []);
+    expect(armored.dice[0]?.hp).toBe(2);
+    expect(armored.dice[0]?.buffs.armor).toBe(4);
+
+    const deflected = makeState({
+      dice: [makeDie(1, { c: 1, r: 3 }, 3, 3, { deflectCharges: 1, armor: 4 })],
+      hazards: [hazard],
+      enemies: [makeEnemy('grunt', 1, { c: 4, r: 0 }, { countdown: 99 })],
+    });
+    runEnemyPhase(deflected, []);
+    expect(deflected.dice[0]?.hp).toBe(3);
+    expect(deflected.dice[0]?.buffs.deflectCharges).toBe(0);
+  });
+});
+
+describe('Leapfrog Attack', () => {
+  const baseState = (overrides: Partial<GameState> = {}) =>
+    makeState({
+      catalysts: ['leapfrogAttack'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 1, 1), makeDie(2, { c: 2, r: 3 }, 1, 1)],
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { hp: 5, maxHp: 5, attack: 0 })],
+      ...overrides,
+    });
+
+  it('lets a die attack an enemy 2 cells away by leaping over a friendly die', () => {
+    const state = baseState();
+    const preview = previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 2 });
+    expect(preview?.kind).toBe('leapfrog');
+    expect(preview?.dieAttack).toBe(1 + TACTIC_TUNING.leapfrogAttackPower);
+  });
+
+  it('requires the catalyst', () => {
+    const state = baseState({ catalysts: [] });
+    expect(previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 2 })).toBeNull();
+  });
+
+  it('requires an adjacent friendly die or Core to leap over', () => {
+    const state = baseState({ dice: [makeDie(1, { c: 2, r: 4 }, 1, 1)] });
+    expect(previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 2 })).toBeNull();
+  });
+
+  it('doubles the bonus with Leapfrog Mastery', () => {
+    const state = baseState({ catalysts: ['leapfrogAttack', 'leapfrogMastery'] });
+    const preview = previewPlayerAttack(state, { c: 2, r: 4 }, { c: 2, r: 2 });
+    expect(preview?.dieAttack).toBe(1 + TACTIC_TUNING.leapfrogAttackPower * 2);
+  });
+
+  it('advances into the enemy cell on a kill', () => {
+    const state = baseState({
+      enemies: [makeEnemy('grunt', 1, { c: 2, r: 2 }, { hp: 2, maxHp: 2, attack: 0 })],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies).toHaveLength(0);
+    expect(result.state.dice.find((die) => die.id === 1)?.pos).toEqual({ c: 2, r: 2 });
+    const battle = result.events.find((event) => event.type === 'battle');
+    expect(battle).toMatchObject({ attackKind: 'leapfrog', dieTo: { c: 2, r: 2 } });
+  });
+
+  it('returns to its original space when the enemy survives', () => {
+    const state = baseState();
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.enemies.find((enemy) => enemy.id === 1)?.hp).toBe(3);
+    expect(result.state.dice.find((die) => die.id === 1)?.pos).toEqual({ c: 2, r: 4 });
+    const battle = result.events.find((event) => event.type === 'battle');
+    expect(battle).toMatchObject({ attackKind: 'leapfrog', dieTo: null });
+    expect(result.events).toContainEqual(
+      expect.objectContaining({
+        type: 'tacticTriggered',
+        source: { kind: 'catalyst', id: 'leapfrogAttack' },
+      }),
+    );
+  });
+
+  it('counts as a leapfrog for leapfrog catalysts and the leapfrog counter', () => {
+    const state = baseState({ catalysts: ['leapfrogAttack', 'leapfrogMomentum'] });
+    const result = dispatchPlayerAction(state, {
+      type: 'attackEnemy',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.state.catalystCounters.leapfrogs).toBe(1);
+    expect(result.state.dice.find((die) => die.id === 1)?.buffs.powerNext).toBe(
+      TACTIC_TUNING.leapfrogMomentumPower,
+    );
+  });
+
+  it('is a valid attack target and can be triggered by a swipe toward the hopped die', () => {
+    const state = baseState();
+    expect(getValidAttackTargets(state, { c: 2, r: 4 })).toContainEqual({ c: 2, r: 2 });
+    expect(findAttackTargetInDirection(state, { c: 2, r: 4 }, { c: 0, r: -1 })).toEqual({
+      c: 2,
+      r: 2,
+    });
   });
 });

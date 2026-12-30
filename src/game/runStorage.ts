@@ -5,7 +5,7 @@ import type { GameState } from './types';
 
 export const RUN_STORAGE_KEY = 'diceslide.run';
 /** Bump whenever the persisted GameState shape changes incompatibly. */
-export const RUN_SAVE_VERSION = 1;
+export const RUN_SAVE_VERSION = 2;
 
 export interface RunStorage {
   getItem(key: string): string | null;
@@ -23,6 +23,7 @@ const PHASES = new Set(['playing', 'reward', 'victory', 'defeat']);
 const ENEMY_KINDS = new Set([
   'grunt',
   'runner',
+  'crawler',
   'brute',
   'dasher',
   'striker',
@@ -54,6 +55,8 @@ const DIE_BUFF_NUMBER_KEYS = [
   'strideCharges',
   'diagonalCharges',
   'pierceCharges',
+  'tridentCharges',
+  'spinSlashCharges',
   'wildMergeCharges',
   'shieldWallArmor',
   'battleSquarePower',
@@ -195,6 +198,9 @@ function isEnemy(value: unknown): boolean {
   if (value.stunTurns !== undefined && !isNumber(value.stunTurns)) {
     return false;
   }
+  if (value.stunFresh !== undefined && !isBoolean(value.stunFresh)) {
+    return false;
+  }
   return true;
 }
 
@@ -286,7 +292,11 @@ function isGameState(value: unknown): value is GameState {
     !Array.isArray(value.carePackages) ||
     !value.carePackages.every(isCarePackage) ||
     !Array.isArray(value.terrain) ||
-    !value.terrain.every(isTerrainTile)
+    !value.terrain.every(isTerrainTile) ||
+    !Array.isArray(value.deploySpots) ||
+    !value.deploySpots.every(isPosition) ||
+    !Array.isArray(value.defeatedDiceCells) ||
+    !value.defeatedDiceCells.every(isPosition)
   ) {
     return false;
   }
@@ -306,7 +316,8 @@ function isGameState(value: unknown): value is GameState {
   if (
     !isTacticIdArray(value.catalysts, CATALYST_IDS) ||
     !isTacticIdArray(value.tempCatalysts, TEMP_CATALYST_IDS) ||
-    !isTacticIdArray(value.pickHistory, ONE_TIME_TACTIC_IDS)
+    !isTacticIdArray(value.pickHistory, ONE_TIME_TACTIC_IDS) ||
+    !isTacticIdArray(value.tacticHistory, TACTIC_IDS)
   ) {
     return false;
   }
@@ -318,7 +329,8 @@ function isGameState(value: unknown): value is GameState {
     !isRecord(value.catalystWaveFlags) ||
     !isBoolean(value.catalystWaveFlags.airMailUsed) ||
     !isBoolean(value.catalystWaveFlags.coreBoostUsed) ||
-    !isBoolean(value.catalystWaveFlags.cornerBastionUsed)
+    !isBoolean(value.catalystWaveFlags.cornerBastionUsed) ||
+    !isBoolean(value.catalystWaveFlags.intoTheBreachUsed)
   ) {
     return false;
   }
@@ -330,7 +342,7 @@ function isGameState(value: unknown): value is GameState {
   }
   if (
     !isNumber(value.actionsTaken) ||
-    !isNumber(value.extraActions) ||
+    !isNumber(value.pendingWaveStunTurns) ||
     !isNumber(value.waveIndex) ||
     (value.spawnTurnsRemaining !== null && !isNumber(value.spawnTurnsRemaining)) ||
     !isBoolean(value.debugMode) ||
@@ -360,6 +372,12 @@ function normalizeLoadedRunState(state: Record<string, unknown>): void {
       if (die.buffs.parryCharges === undefined) {
         die.buffs.parryCharges = 0;
       }
+      if (die.buffs.tridentCharges === undefined) {
+        die.buffs.tridentCharges = 0;
+      }
+      if (die.buffs.spinSlashCharges === undefined) {
+        die.buffs.spinSlashCharges = 0;
+      }
       if (die.buffs.cornerBastionGranted === undefined) {
         die.buffs.cornerBastionGranted = isNumber(die.buffs.cornerBastionArmor)
           ? die.buffs.cornerBastionArmor
@@ -373,6 +391,28 @@ function normalizeLoadedRunState(state: Record<string, unknown>): void {
     state.catalystWaveFlags.cornerBastionUsed === undefined
   ) {
     state.catalystWaveFlags.cornerBastionUsed = false;
+  }
+  if (
+    isRecord(state.catalystWaveFlags) &&
+    state.catalystWaveFlags.intoTheBreachUsed === undefined
+  ) {
+    state.catalystWaveFlags.intoTheBreachUsed = false;
+  }
+  if (isNumber(state.pendingWaveStunTurns) === false) {
+    state.pendingWaveStunTurns = 0;
+  }
+  if (!Array.isArray(state.deploySpots)) {
+    state.deploySpots = [];
+  }
+  if (!Array.isArray(state.defeatedDiceCells)) {
+    state.defeatedDiceCells = [];
+  }
+  if (!Array.isArray(state.tacticHistory)) {
+    state.tacticHistory = [
+      ...(Array.isArray(state.catalysts) ? state.catalysts : []),
+      ...(Array.isArray(state.tempCatalysts) ? state.tempCatalysts : []),
+      ...(Array.isArray(state.pickHistory) ? state.pickHistory : []),
+    ];
   }
 }
 

@@ -3,6 +3,7 @@ import type { EnemyBehavior, EnemyKind, GridPresetName, GridSize } from './types
 export type ClassicEnemyKind =
   | 'grunt'
   | 'runner'
+  | 'crawler'
   | 'dasher'
   | 'striker'
   | 'gunner'
@@ -26,6 +27,7 @@ export const CLASSIC_BALANCE = {
   unlockCycle: {
     grunt: 0,
     runner: 0,
+    crawler: 1,
     dasher: 3,
     striker: 6,
     gunner: 8,
@@ -35,6 +37,7 @@ export const CLASSIC_BALANCE = {
   costs: {
     grunt: 2,
     runner: 1,
+    crawler: 1,
     dasher: 2,
     striker: 2,
     gunner: 2,
@@ -70,6 +73,8 @@ export const BALANCE = {
   endlessDieBaseDamage: 1,
   /** Path cost for stepping into a cell with a player die: empty = 1. */
   diceStepCost: 4,
+  /** Walker enemies pursue and attack any die within this many path steps, regardless of matchup. */
+  nearbyDiceAggroSteps: 2,
   /** Bottom rows of the grid that form the deploy zone (Core excluded). */
   deployRows: 2,
   startingSeed: 0x51de2026,
@@ -150,6 +155,23 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
   runner: {
     name: 'Runner',
     speed: 1,
+    hp: 1,
+    attack: 1,
+    huntsDice: false,
+    moveSteps: 1,
+    behavior: 'walker',
+    projectileSpeed: 0,
+    leavesFire: false,
+    leavesPoison: false,
+    deathPoisonRadius: 0,
+    diagonalMovement: false,
+    deathBombFuse: 0,
+    deathBombDamage: 0,
+    deathSpawnKind: null,
+  },
+  crawler: {
+    name: 'Crawler',
+    speed: 2,
     hp: 1,
     attack: 1,
     huntsDice: false,
@@ -408,7 +430,22 @@ export const ENEMY_STATS: Record<EnemyKind, EnemyStats> = {
 export const FODDER_ENEMY_KINDS: readonly EnemyKind[] = [
   'grunt',
   'runner',
+  'crawler',
   'dasher',
+];
+
+/** Walkers that attack any die within nearby aggro range, even when the matchup is unfavorable. */
+export const NEARBY_DICE_AGGRO_ENEMY_KINDS: readonly EnemyKind[] = [
+  'grunt',
+  'runner',
+  'crawler',
+  'brute',
+  'dasher',
+  'torch',
+  'toxic',
+  'bombDropper',
+  'mother',
+  'teleporter',
 ];
 
 export const MAJOR_ENEMY_KINDS: readonly EnemyKind[] = [

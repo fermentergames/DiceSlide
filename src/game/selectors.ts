@@ -145,8 +145,7 @@ export function getEnemyIntents(state: GameState): EnemyIntent[] {
 
   return state.enemies.map((enemy) => {
     const stunned = isEnemyStunned(enemy);
-    const actsNextAction =
-      !stunned && state.extraActions === 0 && enemy.countdown === 1;
+    const actsNextAction = !stunned && enemy.countdown === 1;
     return {
       enemyId: enemy.id,
       countdown: stunned ? 0 : enemy.countdown,

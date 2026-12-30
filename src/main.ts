@@ -23,6 +23,7 @@ import { getRackAvailability, hasFieldDiceCapacity, isValidPlacementCell } from 
 import { getTacticDef, type CommandId, type TacticId } from './game/tactics';
 import type { EnemyKind, GameAction, GameEvent, GameState, Pos, ReducerResult } from './game/types';
 import { ARENA_EXPAND_ANIM_MS, BoardRenderer, EXPAND_ZOOM_MS } from './view/boardRenderer';
+import { getCatalystPreview } from './view/catalystPreview';
 import {
   COMBAT_LUNGE_MS,
   combatPresentationDurationMs,
@@ -36,7 +37,11 @@ import { BoardInput } from './view/input';
 import { RackUi } from './view/rackUi';
 import type { BlockedPlacementReason } from './view/placementFeedback';
 import { Tooltip, buildCoreTooltip, buildDieTooltip, buildEnemyTooltip } from './view/tooltip';
-import { getCoreLinkLeadMs, TRIGGER_FX_MS } from './view/triggerPresentation';
+import {
+  getCoreLinkLeadMs,
+  TRIGGER_FX_MS,
+  TRIGGER_REDUCED_FX_MS,
+} from './view/triggerPresentation';
 
 function getEl<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -74,6 +79,7 @@ function baseAnimationLockMs(events: GameEvent[]): number {
         event.type === 'coreDamaged' ||
         event.type === 'battle' ||
         event.type === 'pierce' ||
+        event.type === 'areaAttack' ||
         event.type === 'mergeBlast' ||
         event.type === 'enemyShot' ||
         event.type === 'enemyFlame' ||
@@ -116,7 +122,11 @@ function baseAnimationLockMs(events: GameEvent[]): number {
   if (events.some((event) => event.type === 'dieMoved')) {
     return 220;
   }
-  if (events.every((event) => event.type === 'rackSlotFilled')) {
+  if (
+    events.every(
+      (event) => event.type === 'rackSlotFilled' || event.type === 'rackSlotCleared',
+    )
+  ) {
     return 0;
   }
   return 160;
@@ -151,7 +161,7 @@ const TRANSITION_BEAT_GAP_MS = 180;
 
 function triggerFxDurationMs(events: readonly GameEvent[]): number {
   const reducedMotion = prefersReducedMotion();
-  const fxDuration = reducedMotion ? 550 : TRIGGER_FX_MS;
+  const fxDuration = reducedMotion ? TRIGGER_REDUCED_FX_MS : TRIGGER_FX_MS;
   let end = 0;
   for (const timing of getTacticTriggerTimings(events)) {
     const event = events[timing.eventIndex];
@@ -349,6 +359,9 @@ const undoHistory = new UndoHistory();
 const hud = new Hud({
   onWait: () => handleWait(),
   onUndo: () => handleUndo(),
+  onCatalystPreview: (id) => {
+    renderer.setCatalystPreview(id ? getCatalystPreview(state, id) : null);
+  },
 });
 
 function updateUi(uiBusy: boolean): void {
@@ -562,6 +575,7 @@ function handleEvents(events: GameEvent[]): void {
     }
     switch (event.type) {
       case 'rackSlotFilled':
+      case 'rackSlotCleared':
         sfx.play('ui');
         break;
       case 'diePlaced':
@@ -616,7 +630,8 @@ function handleEvents(events: GameEvent[]): void {
         }
         break;
       }
-      case 'pierce': {
+      case 'pierce':
+      case 'areaAttack': {
         sfx.play('hit');
         const dead = new Set<number>();
         let hurtPlayed = false;

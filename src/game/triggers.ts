@@ -35,6 +35,7 @@ export function pushTacticTrigger(
         ...(target.pos ? { pos: { ...target.pos } } : {}),
       })),
       ...(effect.cells ? { cells: effect.cells.map((cell) => ({ ...cell })) } : {}),
+      ...(effect.cellsShape ? { cellsShape: effect.cellsShape } : {}),
     })),
   });
 }
@@ -102,14 +103,6 @@ export function rackTriggerTarget(
   return {
     kind: 'rack',
     slot,
-    ...(amount !== undefined ? { amount } : {}),
-    ...(label !== undefined ? { label } : {}),
-  };
-}
-
-export function actionTriggerTarget(amount?: number, label?: string): TacticTriggerTarget {
-  return {
-    kind: 'action',
     ...(amount !== undefined ? { amount } : {}),
     ...(label !== undefined ? { label } : {}),
   };

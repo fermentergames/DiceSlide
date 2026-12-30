@@ -5,7 +5,8 @@ import { planEnemyIntent } from '../game/pathing';
 import { createInitialState } from '../game/rules';
 import { getEnemyIntents, type EnemyIntent } from '../game/selectors';
 import type { Enemy, EnemyKind, GameState, Pos } from '../game/types';
-import { coreLinkFrame, enemyVisualScale, getCornerStrideCueCells, hpSegmentDividers, resolveIntentArrow, STUN_SPIN_PERIOD_MS, stunSpinAngle, triggerHighlightFrame } from './boardRenderer';
+import { coreLinkFrame, enemyVisualScale, getCornerStrideCueCells, hpSegmentDividers, resolveIntentArrow, STUN_SPIN_PERIOD_MS, stunSpinAngle, triggerAreaFrame, triggerHighlightFrame } from './boardRenderer';
+import { getDieLevelTint } from './theme';
 import {
   CORE_LINK_BEAT_MS,
   CORE_LINK_TRAIL_MS,
@@ -58,6 +59,20 @@ describe('boss visual scaling', () => {
     expect(enemyVisualScale(1, true)).toBeCloseTo(1.3);
     expect(enemyVisualScale(0.5, true)).toBeCloseTo(0.65);
     expect(enemyVisualScale(1.25, false)).toBe(1.25);
+  });
+});
+
+describe('getDieLevelTint', () => {
+  it('uses a distinct light tint for each pip level 1-6', () => {
+    const tints = [1, 2, 3, 4, 5, 6].map((level) => getDieLevelTint(level));
+    expect(new Set(tints).size).toBe(6);
+  });
+
+  it('deepens to gold for Lv7-12 and red for Lv13+', () => {
+    expect(getDieLevelTint(7)).toBe(getDieLevelTint(12));
+    expect(getDieLevelTint(13)).toBe(getDieLevelTint(25));
+    expect(getDieLevelTint(7)).not.toBe(getDieLevelTint(13));
+    expect(getDieLevelTint(0)).toBe(getDieLevelTint(1));
   });
 });
 
@@ -185,6 +200,20 @@ describe('resolveIntentArrow', () => {
       preview: { kind: 'wait' },
     };
     expect(resolveIntentArrow(state, { c: 2, r: 3 }, intent).target).toBeNull();
+  });
+});
+
+describe('triggerAreaFrame', () => {
+  it('holds the footprint readable for most of its life, then fades to zero', () => {
+    const start = triggerAreaFrame(0);
+    const held = triggerAreaFrame(0.6);
+    const fading = triggerAreaFrame(0.85);
+    const end = triggerAreaFrame(1);
+    expect(start.tileFillAlpha).toBeGreaterThan(0);
+    expect(held.tileFillAlpha).toBeGreaterThan(0);
+    expect(fading.tileFillAlpha).toBeLessThan(held.tileFillAlpha);
+    expect(end.tileFillAlpha).toBe(0);
+    expect(end.tileStrokeAlpha).toBe(0);
   });
 });
 

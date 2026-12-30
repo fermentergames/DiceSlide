@@ -14,6 +14,7 @@ function makeDrag(overrides: Partial<DragVisual> = {}): DragVisual {
     moveTargets: [],
     attackTargets: [],
     safeAttackTargets: [],
+    reachCells: [],
     hoveredTarget: null,
     ...overrides,
   };

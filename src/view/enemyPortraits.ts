@@ -61,6 +61,16 @@ function appendRunner(svg: SVGSVGElement): void {
   appendEyes(svg, { cy: 16.2, spread: 3.2, r: 2.1, pupil: 0.95 });
 }
 
+function appendCrawler(svg: SVGSVGElement): void {
+  const look = ENEMY_LOOKS.crawler;
+  svg.append(
+    bodyShape('ellipse', { cx: 16, cy: 19, rx: 9, ry: 6.2 }, look.fill),
+    bodyShape('circle', { cx: 10.8, cy: 12.6, r: 2.4 }, look.dark, COLORS.ink, 1.8),
+    bodyShape('circle', { cx: 21.2, cy: 12.6, r: 2.4 }, look.dark, COLORS.ink, 1.8),
+  );
+  appendEyes(svg, { cy: 19, spread: 3.1, r: 1.95, pupil: 0.85 });
+}
+
 function appendBrute(svg: SVGSVGElement): void {
   const look = ENEMY_LOOKS.brute;
   svg.append(
@@ -223,6 +233,9 @@ function appendEnemyFigure(svg: SVGSVGElement, kind: EnemyKind): void {
       break;
     case 'runner':
       appendRunner(svg);
+      break;
+    case 'crawler':
+      appendCrawler(svg);
       break;
     case 'brute':
       appendBrute(svg);

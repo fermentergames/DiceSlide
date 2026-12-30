@@ -21,6 +21,14 @@ export const COLORS = {
   dice: '#FFFDF8',
   diceTier2: '#FFE9A8',
   diceTier3: '#FFD0C6',
+  defenseArmor: '#3E78B8',
+  defenseArmorSoft: '#D9EBFF',
+  defenseDeflect: '#0D9488',
+  defenseDeflectSoft: '#D2F5EF',
+  defenseResist: '#7C3AED',
+  defenseResistSoft: '#EADFFF',
+  powerBoostFill: '#FFE9A8',
+  powerBoostBorder: '#B7791F',
   fire: '#FF9B54',
   fireSoft: '#FFE0C9',
   poison: '#63B86B',
@@ -37,9 +45,30 @@ export const COLORS = {
   white: '#FFFFFF',
 } as const;
 
+export const DIE_LEVEL_TINTS = {
+  1: '#D8F2CF',
+  2: '#D3E8FF',
+  3: '#FFEEB3',
+  4: '#E7DBFF',
+  5: '#FFD9B7',
+  6: '#FFC9C4',
+  highGold: '#F3C95E',
+  highRed: '#EE9489',
+} as const;
+
+/** Light pastel tint per pip level (1-6); higher levels deepen to gold then red. */
+export function getDieLevelTint(level: number): string {
+  const clamped = Math.max(1, Math.floor(level));
+  if (clamped <= 6) {
+    return DIE_LEVEL_TINTS[clamped as 1 | 2 | 3 | 4 | 5 | 6];
+  }
+  return clamped <= 12 ? DIE_LEVEL_TINTS.highGold : DIE_LEVEL_TINTS.highRed;
+}
+
 export const ENEMY_LOOKS = {
   grunt: { fill: '#FF8A7A', dark: '#E45F53' },
   runner: { fill: '#7FC8F5', dark: '#3E9BDC' },
+  crawler: { fill: '#9CCB86', dark: '#5C944A' },
   brute: { fill: '#B59BF2', dark: '#8A6CDD' },
   dasher: { fill: '#FFC94A', dark: '#C9982C' },
   striker: { fill: '#F78FB3', dark: '#C95C83' },

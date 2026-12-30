@@ -17,6 +17,12 @@ interface WaveRng {
   shuffle: <T>(items: T[]) => T[];
 }
 
+/** Ranged enemies spawn away from the core column when possible. */
+export function isRangedSpawnKind(kind: EnemyKind): boolean {
+  const behavior = ENEMY_STATS[kind].behavior;
+  return behavior === 'gunner' || behavior === 'launcher' || behavior === 'flamer';
+}
+
 function makeWaveRng(seed: number, waveIndex: number): WaveRng {
   let state = (seed ^ Math.imul(waveIndex + 1, 0x9e3779b1) ^ 0xa5a5a5a5) >>> 0;
   const next = (): number => {
@@ -119,7 +125,7 @@ interface WaveTwist {
 
 const WAVE_TWISTS: readonly WaveTwist[] = [
   { id: 'ranged', label: 'Ranged lanes', bias: { gunner: 3, launcher: 3, flameThrower: 2 } },
-  { id: 'swarm', label: 'Swarm rush', bias: { runner: 4, dasher: 2, mother: 1 } },
+  { id: 'swarm', label: 'Swarm rush', bias: { runner: 4, crawler: 4, dasher: 2, mother: 1 } },
   {
     id: 'hazards',
     label: 'Hazardous ground',
@@ -131,6 +137,7 @@ const WAVE_TWISTS: readonly WaveTwist[] = [
 const ENEMY_KINDS: readonly EnemyKind[] = [
   'grunt',
   'runner',
+  'crawler',
   'brute',
   'dasher',
   'striker',
@@ -150,6 +157,7 @@ const ENEMY_KINDS: readonly EnemyKind[] = [
 const ENEMY_COST: Record<EnemyKind, number> = {
   grunt: 1,
   runner: 1,
+  crawler: 1,
   brute: 5,
   dasher: 2,
   striker: 2,
@@ -169,6 +177,7 @@ const ENEMY_COST: Record<EnemyKind, number> = {
 const ENEMY_KIND_CAP: Record<EnemyKind, number> = {
   grunt: 6,
   runner: 6,
+  crawler: 6,
   dasher: 4,
   striker: 2,
   torch: 2,
@@ -188,6 +197,7 @@ const ENEMY_KIND_CAP: Record<EnemyKind, number> = {
 const ENEMY_BASE_WEIGHT: Record<EnemyKind, number> = {
   grunt: 1.8,
   runner: 2,
+  crawler: 2.1,
   dasher: 1.3,
   striker: 0.6,
   torch: 0.6,
@@ -213,13 +223,14 @@ const INTRO_START_WAVE = OPENING_WAVE_COUNT + 1;
 const INTRO_PLAN_RNG_SALT = 0x6d2b79f5;
 const INTRO_TARGET_UNIQUE_MIN = 8;
 const INTRO_TARGET_UNIQUE_SPREAD = 4;
-const INTRO_OPENING_KINDS: readonly EnemyKind[] = ['grunt', 'runner'];
+const INTRO_OPENING_KINDS: readonly EnemyKind[] = ['grunt', 'runner', 'crawler'];
 const INTRO_DEBUT_CANDIDATES: readonly EnemyKind[] = ENEMY_KINDS.filter(
   (kind) => !INTRO_OPENING_KINDS.includes(kind),
 );
 const INTRO_MIN_DEBUT_WAVE: Record<EnemyKind, number> = {
   grunt: 0,
   runner: 0,
+  crawler: 0,
   dasher: 4,
   striker: 4,
   torch: 4,
@@ -257,8 +268,10 @@ const INTRO_MID_BOSS_POOL: readonly EnemyKind[] = [
   'trident',
   'cross',
 ];
-const INTRO_LATE_BOSS_POOL: readonly EnemyKind[] = ENEMY_KINDS.filter((kind) => kind !== 'runner');
-const INTRO_FODDER_KINDS: readonly EnemyKind[] = ['grunt', 'runner', 'dasher'];
+const INTRO_LATE_BOSS_POOL: readonly EnemyKind[] = ENEMY_KINDS.filter(
+  (kind) => kind !== 'runner' && kind !== 'crawler',
+);
+const INTRO_FODDER_KINDS: readonly EnemyKind[] = ['grunt', 'runner', 'crawler', 'dasher'];
 const INTRO_BOSS_BONUSES: readonly BossBonus[] = [
   { hpBonus: 2, attackBonus: 1 },
   { hpBonus: 2, attackBonus: 1 },
@@ -325,6 +338,7 @@ function introTargetCount(waveNumber: number): number {
 
 function introCompositionWeight(kind: EnemyKind): number {
   if (kind === 'grunt' || kind === 'runner') return 1.5;
+  if (kind === 'crawler') return 1.6;
   if (kind === 'dasher') return 1.2;
   return Math.max(0.7, ENEMY_BASE_WEIGHT[kind] * 2.2);
 }
@@ -489,10 +503,16 @@ function assignPositions(
       }
       return true;
     });
-    const pool =
+    let pool =
       available.length > 0
         ? available
         : candidates.filter((cell) => !used.has(keyOf(cell)));
+    if (isRangedSpawnKind(entry.def.kind)) {
+      const offColumn = pool.filter((cell) => cell.c !== core.c);
+      if (offColumn.length > 0) {
+        pool = offColumn;
+      }
+    }
     const chosen = pool[0];
     if (!chosen) {
       continue;
@@ -566,8 +586,8 @@ function makeSeededIntroWave(seed: number, waveIndex: number, plan: IntroWavePla
     defs.push(makeSpawnDef(leader.kind, true, leader));
     counts[leader.kind] = 1;
 
-    const maxSupport = waveNumber >= 15 ? 2 : 1;
-    const minSupport = waveNumber >= 9 ? 1 : 0;
+    const minSupport = waveNumber >= 6 ? 1 : 0;
+    const maxSupport = waveNumber >= 18 ? 3 : waveNumber >= 9 ? 2 : 1;
     const supportCount = minSupport + rng.int(maxSupport - minSupport + 1);
     const supportPool = INTRO_FODDER_KINDS.filter(
       (kind) => kind !== leader.kind && plan.unlocked.includes(kind),
@@ -603,7 +623,7 @@ function makeSeededIntroWave(seed: number, waveIndex: number, plan: IntroWavePla
       counts[kind] = (counts[kind] ?? 0) + 1;
       remainingBudget -= cost;
     }
-    const minimumCount = Math.min(2, targetCount);
+    const minimumCount = waveNumber >= 7 ? targetCount : Math.min(2, targetCount);
     const fillPool = INTRO_FODDER_KINDS.filter((kind) => plan.unlocked.includes(kind));
     while (defs.length < minimumCount) {
       const kind = pickWeightedKind(rng, counts, null, 99, fillPool);
@@ -659,7 +679,7 @@ function pickWeightedKind(
   });
   const fodderFallback = allowedKinds.filter(
     (kind) =>
-      (kind === 'grunt' || kind === 'runner') &&
+      (kind === 'grunt' || kind === 'runner' || kind === 'crawler') &&
       (counts[kind] ?? 0) < ENEMY_KIND_CAP[kind],
   );
   const pool: EnemyKind[] =

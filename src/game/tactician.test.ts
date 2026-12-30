@@ -31,7 +31,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
     tempCatalysts: [],
     pendingTacticOffers: null,
     actionsTaken: 0,
-    extraActions: 0,
+    pendingWaveStunTurns: 0,
     waveIndex: 0,
     phase: 'playing',
     ...overrides,

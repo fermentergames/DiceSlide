@@ -1,11 +1,12 @@
-import type { Enemy, EnemyDamageCause, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos, SpecialDieKind } from '../game/types';
+import type { DieCombatSummary } from '../game/combat';
+import type { AttackKind, Enemy, EnemyDamageCause, EnemyKind, EnemyStrikeKind, GameEvent, PlayerDie, Pos, SpecialDieKind } from '../game/types';
 import { getTriggerBeatMs, TRIGGER_FIRST_DELAY_MS } from './triggerPresentation';
 
 export const COMBAT_LUNGE_MS = 150;
 export const COMBAT_IMPACT_HOLD_MS = 130;
 export const COMBAT_RETURN_MS = 160;
-export const COMBAT_ENEMY_DEATH_MS = 320;
-export const COMBAT_BEAT_GAP_MS = 60;
+export const COMBAT_ENEMY_DEATH_MS = 400;
+export const COMBAT_BEAT_GAP_MS = 70;
 export const COMBAT_STRIKE_MS = COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS + COMBAT_RETURN_MS;
 /** Let the strike slash lead the enemy's slide by a small beat. */
 export const ENEMY_STRIKE_LEAD_MS = 80;
@@ -14,7 +15,7 @@ export const AREA_DAMAGE_LEAD_MS = 100;
 export const AREA_DAMAGE_STEP_MS = 70;
 export const DEATH_BLAST_DELAY_MS = 80;
 export const CHAIN_DAMAGE_GAP_MS = 80;
-export const ENEMY_HIT_FEEDBACK_MS = 360;
+export const ENEMY_HIT_FEEDBACK_MS = 470;
 
 const DAMAGE_TRIGGER_SOURCE_BY_CAUSE: Record<EnemyDamageCause, string> = {
   leapfrogQuake: 'leapfrogLine',
@@ -62,6 +63,8 @@ export interface EnemyBattleDie {
   endPos: Pos;
   killed: boolean;
   special?: SpecialDieKind;
+  /** Snapshot of the die's power/defense at the moment the exchange began. */
+  combat?: DieCombatSummary;
 }
 
 export interface EnemyBattleBeat {
@@ -325,6 +328,63 @@ export function buildEnemyStrikeBeats(events: readonly GameEvent[]): EnemyStrike
       enemyKind: event.enemyKind,
       origin: { ...event.enemyPos },
       cells: event.cells.map((cell) => ({ ...cell })),
+    });
+  }
+  return beats;
+}
+
+export interface PlayerStrikeBeat {
+  eventIndex: number;
+  startMs: number;
+  lungeEndMs: number;
+  holdEndMs: number;
+  endMs: number;
+  origin: Pos;
+  cells: Pos[];
+  attackKind: AttackKind;
+}
+
+/** Slash beats for player-initiated attacks (melee, diagonal, pierce, trident, spin). */
+export function buildPlayerStrikeBeats(events: readonly GameEvent[]): PlayerStrikeBeat[] {
+  const beats: PlayerStrikeBeat[] = [];
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+    const event = events[eventIndex];
+    if (!event) {
+      continue;
+    }
+    let origin: Pos;
+    let cells: Pos[];
+    let attackKind: AttackKind;
+    if (event.type === 'battle') {
+      if (event.attacker !== 'die') {
+        continue;
+      }
+      origin = { ...event.diePos };
+      cells = [{ ...event.enemyPos }];
+      attackKind = event.attackKind;
+    } else if (event.type === 'pierce') {
+      origin = { ...event.diePos };
+      cells = event.targets.map((target) => ({ ...target.enemyPos }));
+      attackKind = 'pierce';
+    } else if (event.type === 'areaAttack') {
+      origin = { ...event.diePos };
+      cells = event.cells.map((cell) => ({ ...cell }));
+      attackKind = event.attackKind;
+    } else {
+      continue;
+    }
+    if (cells.length === 0) {
+      continue;
+    }
+    beats.push({
+      eventIndex,
+      startMs: 0,
+      lungeEndMs: COMBAT_LUNGE_MS,
+      holdEndMs: COMBAT_LUNGE_MS + COMBAT_IMPACT_HOLD_MS,
+      endMs: COMBAT_STRIKE_MS,
+      origin,
+      cells,
+      attackKind,
     });
   }
   return beats;

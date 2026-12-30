@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BALANCE, ENEMY_STATS, GRID_PRESETS } from './balance';
+import { BALANCE, ENEMY_STATS, GRID_PRESETS, NEARBY_DICE_AGGRO_ENEMY_KINDS } from './balance';
 import { getCorePos } from './grid';
 import {
   chooseEnemyStep,
@@ -146,23 +146,74 @@ describe('pathfinding', () => {
     expect(chooseEnemyStep(state, brute)).toEqual({ c: 1, r: 0 });
   });
 
-  it('ignores equal or stronger dice and keeps non-hunters Core-focused', () => {
+  it('pursues any die within 2 path steps regardless of matchup', () => {
     const equalState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 3, 3)] });
     const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
-    expect(chooseEnemyStep(equalState, grunt)).toEqual(nextStep(equalState, grunt.pos));
+    expect(chooseEnemyStep(equalState, grunt)).toEqual({ c: 1, r: 0 });
 
-    const runnerState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1, 1)] });
+    const runnerState = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 5, 5)] });
     const runner = makeEnemy(2, { c: 0, r: 0 }, 'runner');
-    expect(chooseEnemyStep(runnerState, runner)).toEqual(nextStep(runnerState, runner.pos));
+    expect(chooseEnemyStep(runnerState, runner)).toEqual({ c: 1, r: 0 });
   });
 
-  it('ignores dice that would survive the counterattack', () => {
+  it('keeps non-hunters Core-focused when dice are beyond 2 path steps', () => {
+    const state = makeState({ dice: [makeDie(1, { c: 3, r: 0 }, 1, 1)] });
+    const runner = makeEnemy(2, { c: 0, r: 0 }, 'runner');
+    expect(chooseEnemyStep(state, runner)).toEqual(nextStep(state, runner.pos));
+  });
+
+  it('keeps puzzle-mode walkers on their legacy Core routes', () => {
+    const state = makeState({
+      mode: 'puzzle',
+      dice: [makeDie(1, { c: 2, r: 0 }, 5, 5)],
+    });
+    const runner = makeEnemy(2, { c: 0, r: 0 }, 'runner');
+    expect(chooseEnemyStep(state, runner)).toEqual(nextStep(state, runner.pos));
+  });
+
+  it('pursues a nearby die even when it would survive the counterattack', () => {
     const state = makeState({
       dice: [makeDie(1, { c: 2, r: 0 }, 4, 1)],
       catalysts: ['lastStand'],
     });
     const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
-    expect(chooseEnemyStep(state, grunt)).toEqual(nextStep(state, grunt.pos));
+    expect(chooseEnemyStep(state, grunt)).toEqual({ c: 1, r: 0 });
+  });
+
+  it('prioritizes a nearby die over a distant beatable die', () => {
+    const state = makeState({
+      dice: [
+        makeDie(1, { c: 2, r: 0 }, 5, 5),
+        makeDie(2, { c: 0, r: 3 }, 1, 1),
+      ],
+    });
+    const grunt = makeEnemy(1, { c: 0, r: 0 }, 'grunt');
+    expect(chooseEnemyStep(state, grunt)).toEqual({ c: 1, r: 0 });
+  });
+
+  it('does not count a die as nearby when the 2-step path is blocked', () => {
+    const state = makeState({
+      dice: [makeDie(1, { c: 2, r: 0 }, 1, 1)],
+      terrain: [{ pos: { c: 1, r: 0 }, kind: 'wall' }],
+    });
+    const runner = makeEnemy(1, { c: 0, r: 0 }, 'runner');
+    expect(chooseEnemyStep(state, runner)).toEqual(nextStep(state, runner.pos));
+  });
+
+  it('gives every walker kind nearby aggro, including Runner', () => {
+    for (const kind of NEARBY_DICE_AGGRO_ENEMY_KINDS) {
+      const enemy = makeEnemy(1, { c: 0, r: 0 }, kind);
+      const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 5, 5)], enemies: [enemy] });
+      expect(chooseEnemyStep(state, enemy), kind).toEqual({ c: 1, r: 0 });
+    }
+  });
+
+  it('does not apply walker nearby aggro to excluded special attackers', () => {
+    for (const kind of ['gunner', 'launcher', 'flameThrower', 'trident', 'cross', 'rhino'] as const) {
+      const enemy = makeEnemy(1, { c: 0, r: 0 }, kind);
+      const state = makeState({ dice: [makeDie(1, { c: 2, r: 0 }, 1, 1)], enemies: [enemy] });
+      expect(chooseEnemyStep(state, enemy), kind).toEqual(nextStep(state, enemy.pos));
+    }
   });
 
   it('picks the nearest beatable die when a hunter has several prey', () => {
@@ -213,6 +264,18 @@ describe('enemy plans', () => {
     });
     const state = makeState({ enemies: [grunt] });
     expect(planEnemyIntent(state, grunt)).toBeNull();
+  });
+
+  it('plans a Runner into a nearby die before heading for the Core', () => {
+    const runner = makeEnemy(1, { c: 1, r: 0 }, 'runner');
+    const state = makeState({
+      enemies: [runner],
+      dice: [makeDie(1, { c: 2, r: 0 }, 5, 5)],
+    });
+    expect(planEnemyIntent(state, runner)).toEqual({
+      kind: 'move',
+      path: [{ c: 2, r: 0 }],
+    });
   });
 
   it('sends a rhino toward the nearest die when tied with the Core', () => {
@@ -323,5 +386,33 @@ describe('enemy plans', () => {
     });
     const plan = planEnemyIntent(state, gunner);
     expect(plan?.kind).toBe('move');
+  });
+});
+
+describe('gunner positioning', () => {
+  it('sidesteps to line up on the nearest die before shooting', () => {
+    const grid = { ...GRID_PRESETS.large };
+    const core = getCorePos(grid);
+    const gunner = makeEnemy(1, { c: 0, r: 0 }, 'gunner');
+    const die = makeDie(1, { c: 2, r: 1 }, 5);
+    const state = makeState({
+      grid,
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
+      enemies: [gunner],
+      dice: [die],
+    });
+    expect(planEnemyIntent(state, gunner)).toEqual({ kind: 'move', path: [{ c: 0, r: 1 }] });
+
+    const lined = makeEnemy(1, { c: 0, r: 1 }, 'gunner');
+    const linedState = makeState({
+      grid,
+      core: { pos: core, hp: BALANCE.coreHp, maxHp: BALANCE.coreHp, deflectCharges: 0 },
+      enemies: [lined],
+      dice: [die],
+    });
+    expect(planEnemyIntent(linedState, lined)).toEqual({
+      kind: 'shoot',
+      dir: { c: 1, r: 0 },
+    });
   });
 });

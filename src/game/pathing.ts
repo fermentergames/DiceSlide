@@ -1,4 +1,4 @@
-import { BALANCE, ENEMY_STATS } from './balance';
+import { BALANCE, ENEMY_STATS, NEARBY_DICE_AGGRO_ENEMY_KINDS } from './balance';
 import { canEnemyBeatDie, findLineTarget, isEnemyStunned } from './combat';
 import {
   addPos,
@@ -16,6 +16,7 @@ import {
   manhattan,
   NEIGHBOR_ORDER,
 } from './grid';
+import { isPuzzleMode } from './modes';
 import type { Enemy, EnemyIntentPlan, GameState, PlayerDie, Pos } from './types';
 
 export type DistanceField = Map<string, number>;
@@ -208,9 +209,77 @@ function bestEffortDiagonalStep(
   return best;
 }
 
+interface NearbyDie {
+  die: PlayerDie;
+  steps: number;
+}
+
+/** Finds dice reachable in at most `maxSteps` moves, stopping paths at dice, the Core, and enemies. */
+function findNearbyDice(
+  state: GameState,
+  enemy: Enemy,
+  from: Pos,
+  maxSteps: number,
+): NearbyDie[] {
+  const mode: StepMode = ENEMY_STATS[enemy.kind].diagonalMovement ? 'diagonal' : 'orthogonal';
+  const results: NearbyDie[] = [];
+  const visited = new Set<string>([keyOf(from)]);
+  let frontier: Pos[] = [{ ...from }];
+
+  for (let steps = 1; steps <= maxSteps && frontier.length > 0; steps += 1) {
+    const nextFrontier: Pos[] = [];
+    for (const current of frontier) {
+      for (const neighbor of stepNeighbors(state, current, mode)) {
+        if (blockedForStep(state, neighbor)) {
+          continue;
+        }
+        if (mode === 'diagonal' && !canStepDiagonal(state, current, neighbor)) {
+          continue;
+        }
+        const neighborKey = keyOf(neighbor);
+        if (visited.has(neighborKey)) {
+          continue;
+        }
+        visited.add(neighborKey);
+        const die = findDieAt(state.dice, neighbor);
+        if (die) {
+          results.push({ die, steps });
+          continue;
+        }
+        if (isSamePos(neighbor, state.core.pos) || findEnemyAt(state.enemies, neighbor)) {
+          continue;
+        }
+        nextFrontier.push(neighbor);
+      }
+    }
+    frontier = nextFrontier;
+  }
+
+  return results.sort(
+    (a, b) => a.steps - b.steps || a.die.hp - b.die.hp || a.die.id - b.die.id,
+  );
+}
+
+function stepTowardGoals(
+  state: GameState,
+  from: Pos,
+  goals: readonly Pos[],
+  mode: StepMode,
+  avoidEnemies: boolean,
+): Pos | null {
+  const field = buildDistanceField(state, goals, mode);
+  const step = nextStepToward(state, from, field, goals, mode, avoidEnemies);
+  if (step) {
+    return step;
+  }
+  return mode === 'diagonal' ? bestEffortDiagonalStep(state, from, goals, avoidEnemies) : null;
+}
+
 /**
- * Picks an enemy's next step. Hunter types first pursue the nearest player die
- * they would strictly beat; otherwise (or for non-hunters) they head for the Core.
+ * Picks an enemy's next step. Walker types first pursue any die within nearby
+ * aggro range (even unfavorable matchups); hunters then pursue the nearest
+ * player die they would strictly beat; otherwise (or for other types) they
+ * head for the Core.
  */
 export function chooseEnemyStep(
   state: GameState,
@@ -220,20 +289,24 @@ export function chooseEnemyStep(
 ): Pos | null {
   const stats = ENEMY_STATS[enemy.kind];
   const mode: StepMode = stats.diagonalMovement ? 'diagonal' : 'orthogonal';
+  // Puzzle mode keeps its legacy walker targeting until its deferred pass.
+  if (!isPuzzleMode(state) && NEARBY_DICE_AGGRO_ENEMY_KINDS.includes(enemy.kind)) {
+    const nearby = findNearbyDice(state, enemy, from, BALANCE.nearbyDiceAggroSteps);
+    if (nearby.length > 0) {
+      const goals = nearby.map((entry) => entry.die.pos);
+      const step = stepTowardGoals(state, from, goals, mode, avoidEnemies);
+      if (step) {
+        return step;
+      }
+    }
+  }
   if (stats.huntsDice) {
     const prey = state.dice.filter((die) => canEnemyBeatDie(state, enemy, die));
     if (prey.length > 0) {
       const goals = prey.map((die) => die.pos);
-      const field = buildDistanceField(state, goals, mode);
-      const step = nextStepToward(state, from, field, goals, mode, avoidEnemies);
+      const step = stepTowardGoals(state, from, goals, mode, avoidEnemies);
       if (step) {
         return step;
-      }
-      if (mode === 'diagonal') {
-        const fallback = bestEffortDiagonalStep(state, from, goals, avoidEnemies);
-        if (fallback) {
-          return fallback;
-        }
       }
     }
   }
@@ -505,6 +578,112 @@ function planEnemyMove(
   return path.length > 0 ? { kind: 'move', path } : null;
 }
 
+function canShootFrom(state: GameState, pos: Pos, target: Pos, targetKind: 'die' | 'core'): boolean {
+  const dc = target.c - pos.c;
+  const dr = target.r - pos.r;
+  if (dc !== 0 && dr !== 0) {
+    return false;
+  }
+  if (dc === 0 && dr === 0) {
+    return false;
+  }
+  const hit = findLineTarget(state, pos, { c: Math.sign(dc), r: Math.sign(dr) });
+  if (!hit) {
+    return false;
+  }
+  return targetKind === 'core'
+    ? hit.target === 'core' && isSamePos(hit.pos, state.core.pos)
+    : hit.target === 'die' && isSamePos(hit.pos, target);
+}
+
+function firingPositions(state: GameState, target: Pos, targetKind: 'die' | 'core'): Pos[] {
+  const positions: Pos[] = [];
+  for (let r = 0; r < state.grid.rows; r += 1) {
+    for (let c = 0; c < state.grid.cols; c += 1) {
+      const pos = { c, r };
+      if (isSamePos(pos, target)) {
+        continue;
+      }
+      if (isTerrainBlocked(state.terrain, pos) || isBombHazardAt(state, pos)) {
+        continue;
+      }
+      if (findEnemyAt(state.enemies, pos) || findDieAt(state.dice, pos)) {
+        continue;
+      }
+      if (canShootFrom(state, pos, target, targetKind)) {
+        positions.push(pos);
+      }
+    }
+  }
+  return positions;
+}
+
+function nearestFiringPlan(
+  state: GameState,
+  enemy: Enemy,
+  goals: readonly Pos[],
+  avoidEnemies: boolean,
+  moveSteps: number,
+): EnemyIntentPlan | null {
+  if (goals.length === 0) {
+    return null;
+  }
+  const field = buildDistanceField(state, goals, 'orthogonal');
+  if (!Number.isFinite(field.get(keyOf(enemy.pos)) ?? Number.POSITIVE_INFINITY)) {
+    return null;
+  }
+  const path: Pos[] = [];
+  let cursor = enemy.pos;
+  for (let stepIndex = 0; stepIndex < moveSteps; stepIndex += 1) {
+    const step = nextStepToward(state, cursor, field, goals, 'orthogonal', avoidEnemies);
+    if (!step || isSamePos(step, cursor)) {
+      break;
+    }
+    path.push(step);
+    cursor = step;
+    if (goals.some((goal) => isSamePos(goal, cursor))) {
+      break;
+    }
+  }
+  return path.length > 0 ? { kind: 'move', path } : null;
+}
+
+/** Gunner repositioning: line up on the nearest die, else the Core. */
+function planGunnerReposition(
+  state: GameState,
+  enemy: Enemy,
+  avoidEnemies: boolean,
+): EnemyIntentPlan | null {
+  const stats = ENEMY_STATS[enemy.kind];
+  let bestDie: PlayerDie | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const die of state.dice) {
+    const goals = firingPositions(state, die.pos, 'die');
+    if (goals.length === 0) {
+      continue;
+    }
+    const field = buildDistanceField(state, goals, 'orthogonal');
+    const distance = field.get(keyOf(enemy.pos)) ?? Number.POSITIVE_INFINITY;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestDie = die;
+    }
+  }
+  if (bestDie) {
+    const goals = firingPositions(state, bestDie.pos, 'die');
+    const plan = nearestFiringPlan(state, enemy, goals, avoidEnemies, stats.moveSteps);
+    if (plan) {
+      return plan;
+    }
+  }
+  const coreGoals = firingPositions(state, state.core.pos, 'core');
+  const corePlan = nearestFiringPlan(state, enemy, coreGoals, avoidEnemies, stats.moveSteps);
+  if (corePlan) {
+    return corePlan;
+  }
+  return null;
+}
+
 /** Locks an enemy's next action. Plans are recomputed only when spawned or after acting. */
 export function planEnemyIntent(
   state: GameState,
@@ -527,6 +706,10 @@ export function planEnemyIntent(
       const dir = chooseRangedDirection(state, enemy);
       if (dir) {
         return { kind: 'shoot', dir };
+      }
+      const reposition = planGunnerReposition(state, enemy, options.avoidEnemies === true);
+      if (reposition) {
+        return reposition;
       }
       break;
     }

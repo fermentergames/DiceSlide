@@ -95,7 +95,11 @@ describe('tooltip content', () => {
       { icon: 'stride', text: 'Stride 2' },
     ]);
     const max = buildDieTooltip(classicState, makeDie(4, 6, 6));
-    expect(max.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual(['attack6', 'hp6/6']);
+    expect(max.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual([
+      'attack6',
+      'hp6/6',
+      'resist1',
+    ]);
     expect(max.chips).toEqual([
       { icon: 'jump', text: 'Leapfrog' },
       { icon: 'diagonal', text: 'Diag' },
@@ -183,6 +187,56 @@ describe('tooltip content', () => {
     );
     expect(tip.chips).toContainEqual({ icon: 'powerNext', text: 'Formation power +2' });
     expect(tip.chips).toContainEqual({ icon: 'armor', text: 'Formation Armor 2' });
+  });
+
+  it('shows effective attack with a bonus breakdown and temporary power chips', () => {
+    const state = createInitialState(1);
+    const die = makeDie(2, 4, 2, {
+      powerNext: 3,
+      battleSquarePower: 2,
+      backstabNext: 1,
+    });
+    const tip = buildDieTooltip(state, die);
+    expect(tip.stats[0]).toMatchObject({ icon: 'attack', text: '7' });
+    expect(tip.stats[0]?.label).toBe('Attack 7 (base 1 + 6 bonus)');
+    expect(tip.chips).toContainEqual({ icon: 'powerNext', text: 'Next attack +3' });
+    expect(tip.chips).toContainEqual({ icon: 'powerNext', text: 'Formation power +2' });
+    expect(tip.chips).toContainEqual({ icon: 'backstab', text: 'Backstab +1' });
+  });
+
+  it('summarizes Armor, Deflect, and every Resist source in die stats and chips', () => {
+    const state = createInitialState(1);
+    state.catalysts = ['battleFocus'];
+    state.tempCatalysts = ['ironhide'];
+    const die = makeDie(1, 4, 4, {
+      armor: 3,
+      deflectCharges: 2,
+      timedResist: [{ amount: 1, expiresOnTurn: 5 }],
+      powerNext: 2,
+    });
+    const tip = buildDieTooltip(state, die);
+    expect(tip.stats.map((stat) => `${stat.icon}${stat.text}`)).toEqual([
+      'attack3',
+      'hp4/4',
+      'armor3',
+      'deflect×2',
+      'resist3',
+    ]);
+    expect(tip.chips).toContainEqual({ icon: 'resist', text: 'Resist 1 (wave)' });
+    expect(tip.chips).toContainEqual({ icon: 'resist', text: 'Resist 1 (5 turns)' });
+    expect(tip.chips).toContainEqual({ icon: 'resist', text: 'Battle Focus Resist 1' });
+    expect(tip.chips).toContainEqual({ icon: 'armor', text: 'Armor 3' });
+    expect(tip.chips).toContainEqual({ icon: 'deflect', text: 'Deflect ×2' });
+  });
+
+  it('includes nearby Warden aura Resist in the defense summary', () => {
+    const state = createInitialState(1);
+    const target = makeDie(1, 4, 4);
+    const warden = { ...makeDie(2, 1, 1), pos: { c: 1, r: 1 }, special: 'warden' as const };
+    state.dice = [target, warden];
+    const tip = buildDieTooltip(state, target);
+    expect(tip.stats).toContainEqual({ icon: 'resist', text: '1', label: 'Resist 1' });
+    expect(tip.chips).toContainEqual({ icon: 'resist', text: 'Warden aura Resist 1' });
   });
 
   it('describes a specialist die by its role and aura', () => {

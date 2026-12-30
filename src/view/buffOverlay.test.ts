@@ -40,17 +40,7 @@ describe('die buff overlay badges', () => {
     expect(getDieBuffBadges(makeDie())).toEqual([]);
   });
 
-  it('shows persistent base-power bonuses ahead of temporary buffs', () => {
-    expect(getDieBuffBadges(makeDie(), 3)).toEqual([
-      { key: 'powerPersistent', label: '+3' },
-    ]);
-    expect(getDieBuffBadges(makeDie({ powerNext: 2 }), 2)).toEqual([
-      { key: 'powerPersistent', label: '+2' },
-      { key: 'powerNext', label: '+2' },
-    ]);
-  });
-
-  it('aggregates every temporary buff and charge into one numeric badge', () => {
+  it('keeps non-stat buffs and drops power and defense badges', () => {
     const badges = getDieBuffBadges(
       makeDie({
         powerNext: 5,
@@ -69,26 +59,25 @@ describe('die buff overlay badges', () => {
         strideCharges: 2,
         diagonalCharges: 1,
         pierceCharges: 1,
+        tridentCharges: 2,
+        spinSlashCharges: 1,
+        wildMergeCharges: 2,
       }),
     );
     expect(badges).toEqual([
-      { key: 'powerNext', label: '+5' },
-      { key: 'powerNextTurn', label: '+7' },
-      { key: 'rampage', label: '+2' },
-      { key: 'backstab', label: '+5' },
-      { key: 'armor', label: '3' },
-      { key: 'deflect', label: '×1' },
       { key: 'parry', label: '×2' },
-      { key: 'resist', label: '1' },
       { key: 'stun', label: '2' },
       { key: 'leech', label: '+4' },
       { key: 'stride', label: '×2' },
       { key: 'diagonal', label: '×1' },
       { key: 'pierce', label: '×1' },
+      { key: 'pierce', label: 'T×2' },
+      { key: 'rampage', label: 'S×1' },
+      { key: 'wildMerge', label: '×2' },
     ]);
   });
 
-  it('includes formation power and Armor in die badges', () => {
+  it('excludes formation power and Armor from overlay badges', () => {
     expect(
       getDieBuffBadges(
         makeDie({
@@ -97,9 +86,6 @@ describe('die buff overlay badges', () => {
           shoulderGuardArmor: 2,
         }),
       ),
-    ).toEqual([
-      { key: 'powerNext', label: '+3' },
-      { key: 'armor', label: '2' },
-    ]);
+    ).toEqual([]);
   });
 });

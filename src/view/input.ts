@@ -1,5 +1,5 @@
-import { BALANCE } from '../game/balance';
-import { findDieAt, findEnemyAt, isSamePos } from '../game/grid';
+import { isMultiAttackPreview } from '../game/combat';
+import { getAdjacent8Cells, findDieAt, findEnemyAt, isSamePos, rayCellsUntilWall } from '../game/grid';
 import {
   getMergeHighlights,
   getValidAttackTargets,
@@ -7,7 +7,7 @@ import {
   previewPlayerAttack,
 } from '../game/selectors';
 import type { GameState, Pos } from '../game/types';
-import { getDieAbilities } from '../game/tactics';
+import { getDieAbilities, getPierceReach } from '../game/tactics';
 import type { BoardRenderer, DragVisual } from './boardRenderer';
 
 export interface InputCallbacks {
@@ -336,7 +336,7 @@ export class BoardInput {
       if (!preview) {
         return false;
       }
-      return preview.kind === 'pierce'
+      return isMultiAttackPreview(preview)
         ? preview.targets.every((entry) => entry.returnDamage === 0)
         : preview.returnDamage === 0;
     });
@@ -349,10 +349,44 @@ export class BoardInput {
       moveTargets,
       attackTargets,
       safeAttackTargets,
+      reachCells: this.computeReachCells(state, from),
       hoveredTarget: null,
     };
     visual.hoveredTarget = resolveDragHoverTarget(visual, slot);
     return visual;
+  }
+
+  private computeReachCells(state: GameState, from: Pos): Pos[] {
+    const die = findDieAt(state.dice, from);
+    if (!die) {
+      return [];
+    }
+    const cells: Pos[] = [];
+    const push = (pos: Pos): void => {
+      if (!cells.some((cell) => isSamePos(cell, pos))) {
+        cells.push({ ...pos });
+      }
+    };
+    if (die.buffs.spinSlashCharges > 0 || die.buffs.tridentCharges > 0) {
+      for (const cell of getAdjacent8Cells(state.grid, from)) {
+        push(cell);
+      }
+    }
+    const abilities = getDieAbilities(state, die);
+    if (abilities.pierce) {
+      const range = getPierceReach(state, die);
+      for (const dir of [
+        { c: 0, r: -1 },
+        { c: 1, r: 0 },
+        { c: 0, r: 1 },
+        { c: -1, r: 0 },
+      ]) {
+        for (const cell of rayCellsUntilWall(state.grid, state.terrain, from, dir, range)) {
+          push(cell);
+        }
+      }
+    }
+    return cells;
   }
 
   private maxDragOffset(state: GameState, from: Pos, slot: number): number {
@@ -369,7 +403,7 @@ export class BoardInput {
       reach = Math.max(reach, abilities.strideDistance);
     }
     if (abilities.pierce) {
-      reach = Math.max(reach, BALANCE.pierceLength);
+      reach = Math.max(reach, getPierceReach(state, die));
     }
     return slot * (reach + 0.35);
   }

@@ -1,4 +1,4 @@
-import { enemyIntentThreatensPos, isEnemyStunned, previewPlayerAttack } from './combat';
+import { enemyIntentThreatensPos, isEnemyStunned, isMultiAttackPreview, previewPlayerAttack } from './combat';
 import {
   findDieAt,
   findEnemyAt,
@@ -77,6 +77,7 @@ interface MergeChoice {
 const ENEMY_THREAT: Record<EnemyKind, number> = {
   grunt: 1.5,
   runner: 2,
+  crawler: 1.8,
   brute: 5,
   dasher: 2.5,
   striker: 2.8,
@@ -282,24 +283,25 @@ function chooseBestAttack(state: GameState): AttackChoice | null {
       if (!preview) {
         continue;
       }
-      if (preview.kind === 'pierce') {
-        const key = `${preview.dir.c},${preview.dir.r}`;
+      if (isMultiAttackPreview(preview)) {
+        const key = preview.dir
+          ? `${preview.kind}:${preview.dir.c},${preview.dir.r}`
+          : preview.kind;
         if (seenPierce.has(key)) {
           continue;
         }
         seenPierce.add(key);
       }
-      const targets =
-        preview.kind === 'pierce'
-          ? preview.targets
-          : [
-              {
-                enemyId: preview.enemyId,
-                enemyHpBefore: preview.enemyHpBefore,
-                enemyHpAfter: preview.enemyHpAfter,
-                enemyRemoved: preview.enemyRemoved,
-              },
-            ];
+      const targets = isMultiAttackPreview(preview)
+        ? preview.targets
+        : [
+            {
+              enemyId: preview.enemyId,
+              enemyHpBefore: preview.enemyHpBefore,
+              enemyHpAfter: preview.enemyHpAfter,
+              enemyRemoved: preview.enemyRemoved,
+            },
+          ];
       let kills = 0;
       let score = 0;
       for (const target of targets) {
@@ -315,8 +317,9 @@ function chooseBestAttack(state: GameState): AttackChoice | null {
           score += 100;
         }
       }
-      const returnDamage =
-        preview.kind === 'pierce' ? preview.totalReturnDamage : preview.returnDamage;
+      const returnDamage = isMultiAttackPreview(preview)
+        ? preview.totalReturnDamage
+        : preview.returnDamage;
       const dieLost = preview.dieRemoved;
       const safe = returnDamage === 0;
       if (dieLost) {
@@ -327,12 +330,11 @@ function chooseBestAttack(state: GameState): AttackChoice | null {
       if (safe) {
         score += 70;
       }
-      const advancePos =
-        preview.kind === 'pierce'
-          ? preview.dieTo
-          : preview.dieAdvances
-            ? preview.enemyPos
-            : null;
+      const advancePos = isMultiAttackPreview(preview)
+        ? preview.dieTo
+        : preview.dieAdvances
+          ? preview.enemyPos
+          : null;
       if (advancePos && isGuardCell(state, die.pos) && !isGuardCell(state, advancePos)) {
         score -= 35;
       }
@@ -574,6 +576,7 @@ export function countDiceLost(event: GameEvent): number {
     case 'battle':
       return event.dieHpAfter <= 0 ? 1 : 0;
     case 'pierce':
+    case 'areaAttack':
       return event.dieRemoved ? 1 : 0;
     case 'diceDestroyed':
       return event.dieIds.length;
@@ -876,6 +879,11 @@ function activeTacticScore(state: GameState, id: TacticId): number {
         : state.dice.every((die) => die.level < 3)
           ? 36 + diceCount * 4
           : 8;
+    case 'dirtySlate': {
+      const readyRack = state.rack.filter((slot) => slot.die !== null).length;
+      const canBuff = state.dice.some((die) => die.special === undefined);
+      return readyRack > 0 && canBuff ? 40 + readyRack * 10 : 6;
+    }
     case 'counterweight':
       return 58;
     case 'soulHarvest':
@@ -946,6 +954,8 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return eliteDice > 0 ? 84 + eliteDice * 12 : 46;
     case 'lastStand':
       return 54 + diceCount * 2;
+    case 'woundedPips':
+      return 54 + diceCount * 2 + missingHp * 2;
     case 'waveRunner':
       return 56 + diceCount * 3;
     case 'recoveryStride':
@@ -968,6 +978,18 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return state.dice.some((die) => die.level >= TACTIC_TUNING.diagonalMinLevel) ? 56 : 18;
     case 'piercingTips':
       return state.dice.some((die) => die.level >= TACTIC_TUNING.pierceMinLevel) ? 60 : 18;
+    case 'extendedPierce':
+      return state.dice.some(
+        (die) => die.level >= TACTIC_TUNING.pierceMinLevel && die.buffs.pierceCharges > 0,
+      )
+        ? 58
+        : 20;
+    case 'tridentStrike':
+      return 60;
+    case 'spinSlash':
+      return enemyCount > 1 ? 68 + enemyCount * 2 : 34;
+    case 'outpost':
+      return 48;
     case 'combatExperience':
       return levelOneDice > 0 ? 20 + levelOneDice * 2 : 8;
     case 'waveMending':
@@ -1043,6 +1065,8 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return state.dice.some((die) => die.level >= 3) ? 54 : 30;
     case 'leapfrogGambit':
       return 48 + diceCount * 2;
+    case 'leapfrogAttack':
+      return enemyCount > 0 ? 48 + enemyCount * 2 : 14;
     case 'mendingEdge':
       return missingHp > 0 ? 46 + missingHp * 6 : 14;
     case 'cauterizingPulse':
@@ -1233,7 +1257,7 @@ export function runSimulation(
           wavesCleared += 1;
         } else if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
           killsByAttack += 1;
-        } else if (event.type === 'pierce') {
+        } else if (event.type === 'pierce' || event.type === 'areaAttack') {
           for (const target of event.targets) {
             if (target.enemyRemoved) {
               killsByAttack += 1;
@@ -1286,7 +1310,7 @@ export function runClassicSimulation(
       for (const event of events) {
         if (event.type === 'battle' && event.attacker === 'die' && event.enemyHpAfter <= 0) {
           killsByAttack += 1;
-        } else if (event.type === 'pierce') {
+        } else if (event.type === 'pierce' || event.type === 'areaAttack') {
           for (const target of event.targets) {
             if (target.enemyRemoved) {
               killsByAttack += 1;

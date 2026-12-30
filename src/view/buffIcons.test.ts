@@ -110,7 +110,7 @@ describe('tactic buff icon metadata', () => {
   });
 
   it('tokenizes lowercase and capitalized Leapfrog terms with the jump icon', () => {
-    const text = 'Dice can leapfrog over enemies; Leapfrog effects trigger.';
+    const text = 'Dice can leapfrog over enemies; Leapfrog effects trigger; Leapfrogs count.';
     const segments = tokenizeTacticDescription(text);
     expect(segments.map((segment) => segment.text).join('')).toBe(text);
     expect(
@@ -120,6 +120,21 @@ describe('tactic buff icon metadata', () => {
     ).toEqual([
       { word: 'leapfrog', icon: 'jump' },
       { word: 'Leapfrog', icon: 'jump' },
+      { word: 'Leapfrogs', icon: 'jump' },
+    ]);
+  });
+
+  it('tokenizes the Leapfrog catalyst trigger phrasing', () => {
+    const text = 'On Leapfrog: jumper gains 1 Stride charge.';
+    const segments = tokenizeTacticDescription(text);
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text, icon: segment.icon })),
+    ).toEqual([
+      { word: 'Leapfrog', icon: 'jump' },
+      { word: '1 Stride charge', icon: 'stride' },
     ]);
   });
 });

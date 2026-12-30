@@ -45,6 +45,7 @@ export interface PlayerDie {
 export type EnemyKind =
   | 'grunt'
   | 'runner'
+  | 'crawler'
   | 'brute'
   | 'dasher'
   | 'striker'
@@ -98,6 +99,8 @@ export interface Enemy {
   heading?: Pos;
   /** Turns the enemy remains stunned, doing nothing with no intent or countdown. */
   stunTurns?: number;
+  /** A player-applied stun that has not yet skipped its free enemy phase. */
+  stunFresh?: boolean;
 }
 
 export interface Projectile {
@@ -226,6 +229,10 @@ export interface GameState {
   carePackages: CarePackage[];
   pendingCarePackage: PendingCarePackage | null;
   terrain: TerrainTile[];
+  /** Extra deploy tiles granted by Commands; add to the grid deploy zone. */
+  deploySpots: Pos[];
+  /** Cells of dice defeated this turn; enemy movement cannot enter them until next turn. */
+  defeatedDiceCells: Pos[];
   rack: RackSlot[];
   catalysts: CatalystId[];
   /** Wave-scoped catalysts; cleared when the wave is cleared. */
@@ -241,13 +248,16 @@ export interface GameState {
     airMailUsed: boolean;
     coreBoostUsed: boolean;
     cornerBastionUsed: boolean;
+    intoTheBreachUsed: boolean;
   };
   /** Chronological Field card and Command picks for this run. */
   pickHistory: OneTimeTacticId[];
+  /** Every tactic pick (catalysts, temp catalysts, commands, fields) in pick order for the HUD tray. */
+  tacticHistory: TacticId[];
   pendingTacticOffers: TacticId[] | null;
   actionsTaken: number;
-  /** Number of upcoming player actions that skip the enemy phase. */
-  extraActions: number;
+  /** Turns of mass stun queued for the next wave (Tactical Reserve). */
+  pendingWaveStunTurns: number;
   waveIndex: number;
   /** Turns until the next Classic surge spawns; null outside Classic. */
   spawnTurnsRemaining: number | null;
@@ -278,7 +288,7 @@ export type GameAction =
 
 export type BattleOutcome = 'enemyWins' | 'dieWins' | 'tie' | 'bothSurvive';
 
-export type AttackKind = 'melee' | 'diagonal' | 'pierce';
+export type AttackKind = 'melee' | 'diagonal' | 'leapfrog' | 'pierce' | 'trident' | 'spin';
 
 export type EnemyStrikeKind = 'melee' | 'diagonal' | 'trident' | 'cross';
 
@@ -302,7 +312,6 @@ export type TacticTriggerEffectKind =
   | 'heal'
   | 'stun'
   | 'damage'
-  | 'extraAction'
   | 'coreMaxHp'
   | 'promote'
   | 'rackFill'
@@ -315,7 +324,7 @@ export type TacticTriggerEffectKind =
   | 'resist'
   | 'specialize';
 
-export type TacticTriggerTargetKind = 'die' | 'enemy' | 'core' | 'tile' | 'rack' | 'action';
+export type TacticTriggerTargetKind = 'die' | 'enemy' | 'core' | 'tile' | 'rack';
 
 export interface TacticTriggerTarget {
   kind: TacticTriggerTargetKind;
@@ -327,11 +336,15 @@ export interface TacticTriggerTarget {
   label?: string;
 }
 
+export type TacticTriggerCellsShape = 'path' | 'area';
+
 export interface TacticTriggerEffect {
   kind: TacticTriggerEffectKind;
   targets: TacticTriggerTarget[];
   /** Path or area cells used for trail/area highlighting. */
   cells?: Pos[];
+  /** How `cells` should be visualized; defaults to a path trail. */
+  cellsShape?: TacticTriggerCellsShape;
   label?: string;
 }
 
@@ -417,6 +430,7 @@ export interface EnemyDamagedEvent {
 
 export type GameEvent =
   | { type: 'rackSlotFilled'; slot: number; value: number }
+  | { type: 'rackSlotCleared'; slot: number; value: number }
   | { type: 'diePlaced'; dieId: number; pos: Pos; level: number; hp: number }
   | { type: 'diceDestroyed'; dieIds: number[] }
   | {
@@ -533,6 +547,20 @@ export type GameEvent =
       dieAttack: number;
     }
   | {
+      type: 'areaAttack';
+      attackKind: 'trident' | 'spin';
+      dieId: number;
+      diePos: Pos;
+      dieTo: Pos | null;
+      dieLevel: number;
+      dieHpBefore: number;
+      dieHpAfter: number;
+      cells: Pos[];
+      targets: PierceTargetResult[];
+      dieRemoved: boolean;
+      dieAttack: number;
+    }
+  | {
       type: 'enemyShot';
       enemyId: number;
       enemyPos: Pos;
@@ -621,7 +649,6 @@ export type GameEvent =
   | { type: 'tacticChosen'; tacticId: TacticId }
   | TacticTriggeredEvent
   | EnemyDamagedEvent
-  | { type: 'extraActionSpent'; remaining: number }
   | {
       type: 'enemyTeleported';
       enemyId: number;

@@ -85,7 +85,6 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
   heal: COLORS.mint,
   stun: COLORS.inkSoft,
   damage: COLORS.coralDark,
-  extraAction: '#D29A12',
   coreMaxHp: COLORS.coralDark,
   promote: COLORS.lilacDark,
   rackFill: COLORS.mint,
@@ -101,6 +100,37 @@ export const TRIGGER_EFFECT_COLORS: Record<TacticTriggerEffectKind, string> = {
 
 export function getTriggerEffectColor(kind: TacticTriggerEffectKind): string {
   return TRIGGER_EFFECT_COLORS[kind];
+}
+
+export const TRIGGER_EFFECT_ICON_KEYS: Record<TacticTriggerEffectKind, BuffIconKey | null> = {
+  power: 'powerNext',
+  nextTurnPower: 'powerNextTurn',
+  backstab: 'backstab',
+  leech: 'leech',
+  armor: 'armor',
+  deflect: 'deflect',
+  parry: 'parry',
+  stride: 'stride',
+  heal: 'heal',
+  stun: 'stun',
+  damage: null,
+  coreMaxHp: null,
+  promote: 'levelUp',
+  rackFill: 'extraAction',
+  carePackage: 'carePackage',
+  wildMerge: 'wildMerge',
+  reinforce: 'levelUp',
+  jump: 'jump',
+  diagonal: 'diagonal',
+  pierce: 'pierce',
+  resist: 'resist',
+  specialize: null,
+};
+
+export function getTriggerEffectIconKey(
+  kind: TacticTriggerEffectKind,
+): BuffIconKey | null {
+  return TRIGGER_EFFECT_ICON_KEYS[kind];
 }
 
 export function getTriggerEffectPalette(kind: TacticTriggerEffectKind): readonly string[] {
@@ -146,8 +176,6 @@ export function formatTriggerTargetLabel(
       return amount !== undefined ? `Stun ${amount}` : 'Stun';
     case 'damage':
       return amount !== undefined ? `+${amount} dmg` : 'Damage';
-    case 'extraAction':
-      return amount !== undefined ? `+${amount} action` : 'Extra action';
     case 'coreMaxHp':
       return amount !== undefined ? `+${amount} max HP` : 'Max HP';
     case 'promote':

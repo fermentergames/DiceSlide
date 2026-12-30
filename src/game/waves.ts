@@ -20,6 +20,7 @@ function makeLabWave(kind: EnemyKind): WaveDef {
 export const LAB_WAVES: Record<EnemyKind, WaveDef> = {
   grunt: makeLabWave('grunt'),
   runner: makeLabWave('runner'),
+  crawler: makeLabWave('crawler'),
   brute: makeLabWave('brute'),
   dasher: makeLabWave('dasher'),
   striker: makeLabWave('striker'),

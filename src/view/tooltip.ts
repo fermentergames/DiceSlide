@@ -1,9 +1,9 @@
 import { ENEMY_STATS } from '../game/balance';
+import { getDieDefenseSummary, getDiePowerSummary, type DieDefenseSummary } from '../game/combat';
 import { isClassicMode, usesAutomaticAbilities } from '../game/modes';
 import { getSpecialDef } from '../game/specials';
 import {
   getDieAbilities,
-  getDieBasePower,
   getDiePersistentPowerBonus,
   getFormationArmorCharge,
   getFormationPowerCharge,
@@ -15,13 +15,13 @@ import {
 } from '../game/tactics';
 import { CLASSIC_UNLOCKS, TIER_UNLOCKS } from '../game/upgrades';
 import type { CoreState, Enemy, EnemyKind, GameState, PlayerDie } from '../game/types';
-import type { BuffIconKey } from './buffIcons';
+import { createBuffIcon, type BuffIconKey } from './buffIcons';
 import { renderBuffKeyword } from './richText';
 import { ABILITY_ICON_KEY } from './triggerMeta';
-import { createUiIcon, type UiIconKey } from './uiIcons';
+import { createUiIcon, isUiIconKey, type UiIconKey } from './uiIcons';
 
 export interface TooltipStat {
-  icon: UiIconKey;
+  icon: UiIconKey | BuffIconKey;
   text: string;
   label: string;
 }
@@ -50,9 +50,10 @@ interface EnemyTooltipInfo {
 }
 
 const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
-  grunt: { gimmick: 'Hunts weaker dice' },
-  runner: { gimmick: 'Rushes the Core' },
-  brute: { gimmick: 'Hunts; heavy hitter' },
+  grunt: { gimmick: 'Hunts weaker or nearby dice' },
+  runner: { gimmick: 'Rushes the Core; attacks nearby dice' },
+  crawler: { gimmick: 'Slowly shuffles to the Core' },
+  brute: { gimmick: 'Hunts nearby or weaker dice; heavy hitter' },
   dasher: { gimmick: 'Moves 2 cells straight' },
   striker: { gimmick: 'Moves & attacks diagonally' },
   gunner: { gimmick: 'Line shot' },
@@ -120,17 +121,50 @@ export function buildEnemyKindTooltip(
   };
 }
 
+function buildDefenseStats(defense: DieDefenseSummary): TooltipStat[] {
+  const stats: TooltipStat[] = [];
+  if (defense.armor > 0) {
+    stats.push({ icon: 'armor', text: String(defense.armor), label: `Armor ${defense.armor}` });
+  }
+  if (defense.deflect > 0) {
+    stats.push({
+      icon: 'deflect',
+      text: `×${defense.deflect}`,
+      label: `Deflect ${defense.deflect} ${defense.deflect === 1 ? 'charge' : 'charges'}`,
+    });
+  }
+  if (defense.resist > 0) {
+    stats.push({ icon: 'resist', text: String(defense.resist), label: `Resist ${defense.resist}` });
+  }
+  return stats;
+}
+
+function buildAttackStat(power: {
+  base: number;
+  bonus: number;
+  effective: number;
+}): TooltipStat {
+  const label =
+    power.bonus > 0
+      ? `Attack ${power.effective} (base ${power.base} + ${power.bonus} bonus)`
+      : `Attack ${power.effective}`;
+  return { icon: 'attack', text: String(power.effective), label };
+}
+
 export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipContent {
+  const power = getDiePowerSummary(state, die);
+  const defense = getDieDefenseSummary(state, die);
+  const defenseStats = buildDefenseStats(defense);
   if (die.special !== undefined) {
     const special = getSpecialDef(die.special);
-    const attackPower = getDieBasePower(state, die);
     return {
       titleIcon: 'die',
       title: special.name,
       badge: 'Specialist',
       stats: [
-        { icon: 'attack', text: String(attackPower), label: `Attack ${attackPower}` },
+        buildAttackStat(power),
         { icon: 'hp', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
+        ...defenseStats,
       ],
       note: { text: special.description },
       chipsTitle: null,
@@ -138,7 +172,6 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     };
   }
   const abilities = getDieAbilities(state, die);
-  const attackPower = getDieBasePower(state, die);
   const persistentPower = getDiePersistentPowerBonus(state, die);
   const fixedTier = usesAutomaticAbilities(state);
   const classic = isClassicMode(state);
@@ -160,10 +193,19 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     if (persistentPower > 0) {
       chips.push({ icon: 'powerPersistent', text: `Base power +${persistentPower}` });
     }
+    if (power.clericAura > 0) {
+      chips.push({ icon: 'powerPersistent', text: `Cleric aura +${power.clericAura}` });
+    }
     if (waveResist > 0) chips.push({ icon: 'resist', text: `Resist ${waveResist} (wave)` });
     if (timedResist > 0) {
       const turns = `${timedResistTurns} ${timedResistTurns === 1 ? 'turn' : 'turns'}`;
       chips.push({ icon: 'resist', text: `Resist ${timedResist} (${turns})` });
+    }
+    if (defense.wardenResist > 0) {
+      chips.push({ icon: 'resist', text: `Warden aura Resist ${defense.wardenResist}` });
+    }
+    if (defense.catalystResist > 0) {
+      chips.push({ icon: 'resist', text: `Battle Focus Resist ${defense.catalystResist}` });
     }
     if (waveLeech > 0) chips.push({ icon: 'leech', text: `Wave leech ${waveLeech}` });
     if (buffs.powerNext > 0) {
@@ -219,6 +261,12 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
           : '';
       chips.push({ icon: 'pierce', text: `Pierce ×${buffs.pierceCharges}${gate}` });
     }
+    if (buffs.tridentCharges > 0) {
+      chips.push({ icon: 'pierce', text: `Trident ×${buffs.tridentCharges}` });
+    }
+    if (buffs.spinSlashCharges > 0) {
+      chips.push({ icon: 'rampage', text: `Spin Slash ×${buffs.spinSlashCharges}` });
+    }
     if (buffs.wildMergeCharges > 0) {
       chips.push({ icon: 'wildMerge', text: `Wild merge ×${buffs.wildMergeCharges}` });
     }
@@ -228,8 +276,9 @@ export function buildDieTooltip(state: GameState, die: PlayerDie): TooltipConten
     title: 'Die',
     badge: `Lv ${die.level}`,
     stats: [
-      { icon: 'attack', text: String(attackPower), label: `Attack ${attackPower}` },
+      buildAttackStat(power),
       { icon: 'hp', text: `${die.hp}/${die.level}`, label: `HP ${die.hp} of ${die.level}` },
+      ...defenseStats,
     ],
     note: null,
     chipsTitle: fixedTier
@@ -349,10 +398,11 @@ export class Tooltip {
     for (const stat of content.stats) {
       const item = document.createElement('span');
       item.className = 'tt-stat';
+      item.dataset.key = stat.icon;
       item.setAttribute('aria-label', stat.label);
       const icon = document.createElement('span');
       icon.className = 'tt-icon';
-      icon.append(createUiIcon(stat.icon));
+      icon.append(isUiIconKey(stat.icon) ? createUiIcon(stat.icon) : createBuffIcon(stat.icon));
       const value = document.createElement('span');
       value.textContent = stat.text;
       item.append(icon, value);

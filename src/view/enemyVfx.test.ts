@@ -35,8 +35,8 @@ describe('enemySpawnFxFrame', () => {
     expect(enemySpawnFxFrame(ENEMY_SPAWN_FX_MS)).toBeNull();
 
     const start = enemySpawnFxFrame(0)!;
-    const hopPeak = enemySpawnFxFrame(130)!;
-    const settled = enemySpawnFxFrame(300)!;
+    const hopPeak = enemySpawnFxFrame(Math.round(ENEMY_SPAWN_FX_MS * 0.27))!;
+    const settled = enemySpawnFxFrame(Math.round(ENEMY_SPAWN_FX_MS * 0.8))!;
     const nearEnd = enemySpawnFxFrame(ENEMY_SPAWN_FX_MS - 1)!;
 
     expect(start.hop).toBeCloseTo(0);
@@ -67,7 +67,7 @@ describe('enemyDeathFxFrame', () => {
     expect(enemyDeathFxFrame(ENEMY_DEATH_FX_MS)).toBeNull();
 
     const start = enemyDeathFxFrame(0)!;
-    const flashEnd = enemyDeathFxFrame(95)!;
+    const flashEnd = enemyDeathFxFrame(Math.round(ENEMY_DEATH_FX_MS / 3))!;
     const mid = enemyDeathFxFrame(ENEMY_DEATH_FX_MS / 2)!;
     const nearEnd = enemyDeathFxFrame(ENEMY_DEATH_FX_MS - 1)!;
 

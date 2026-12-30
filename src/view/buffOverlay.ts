@@ -1,9 +1,3 @@
-import {
-  getFormationArmorCharge,
-  getFormationPowerCharge,
-  getNextTurnPower,
-  getTimedResist,
-} from '../game/tactics';
 import type { PlayerDie } from '../game/types';
 import { createBuffIcon, type BuffIconKey } from './buffIcons';
 
@@ -12,39 +6,12 @@ export interface DieBuffBadge {
   label: string;
 }
 
-export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBadge[] {
+/** Non-stat buffs shown under the die; power and defense live on the die face and tooltip. */
+export function getDieBuffBadges(die: PlayerDie): DieBuffBadge[] {
   const badges: DieBuffBadge[] = [];
   const buffs = die.buffs;
-  if (persistentPower > 0) {
-    badges.push({ key: 'powerPersistent', label: `+${persistentPower}` });
-  }
-  const nextTurn = getNextTurnPower(die);
-  const formationPower = getFormationPowerCharge(die);
-  if (buffs.powerNext + formationPower > 0) {
-    badges.push({ key: 'powerNext', label: `+${buffs.powerNext + formationPower}` });
-  }
-  if (nextTurn > 0) {
-    badges.push({ key: 'powerNextTurn', label: `+${nextTurn}` });
-  }
-  if (buffs.rampageStreak > 0) {
-    badges.push({ key: 'rampage', label: `+${buffs.rampageStreak}` });
-  }
-  if (buffs.backstabNext > 0) {
-    badges.push({ key: 'backstab', label: `+${buffs.backstabNext}` });
-  }
-  const armor = buffs.armor + getFormationArmorCharge(die);
-  if (armor > 0) {
-    badges.push({ key: 'armor', label: String(armor) });
-  }
-  if (buffs.deflectCharges > 0) {
-    badges.push({ key: 'deflect', label: `×${buffs.deflectCharges}` });
-  }
   if (buffs.parryCharges > 0) {
     badges.push({ key: 'parry', label: `×${buffs.parryCharges}` });
-  }
-  const timedResist = getTimedResist(die);
-  if (timedResist > 0) {
-    badges.push({ key: 'resist', label: String(timedResist) });
   }
   if (buffs.stunNext > 0) {
     badges.push({ key: 'stun', label: String(buffs.stunNext) });
@@ -60,6 +27,12 @@ export function getDieBuffBadges(die: PlayerDie, persistentPower = 0): DieBuffBa
   }
   if (buffs.pierceCharges > 0) {
     badges.push({ key: 'pierce', label: `×${buffs.pierceCharges}` });
+  }
+  if (buffs.tridentCharges > 0) {
+    badges.push({ key: 'pierce', label: `T×${buffs.tridentCharges}` });
+  }
+  if (buffs.spinSlashCharges > 0) {
+    badges.push({ key: 'rampage', label: `S×${buffs.spinSlashCharges}` });
   }
   if (buffs.wildMergeCharges > 0) {
     badges.push({ key: 'wildMerge', label: `×${buffs.wildMergeCharges}` });
@@ -101,9 +74,8 @@ export class DieBuffOverlay {
     centerX: number,
     centerY: number,
     dieSize: number,
-    persistentPower = 0,
   ): void {
-    const badges = getDieBuffBadges(die, persistentPower);
+    const badges = getDieBuffBadges(die);
     let node = this.nodes.get(die.id);
     if (badges.length === 0) {
       if (node) {
@@ -121,8 +93,9 @@ export class DieBuffOverlay {
     }
     this.seen.add(die.id);
     node.root.hidden = false;
-    node.root.style.setProperty('--x', `${centerX.toFixed(2)}px`);
-    node.root.style.setProperty('--y', `${(centerY + dieSize * 0.46).toFixed(2)}px`);
+    node.root.style.setProperty('--x', `${(centerX - dieSize * 0.3).toFixed(2)}px`);
+    // Tag the top-left corner so bottom-edge stat pills and the die above stay clear.
+    node.root.style.setProperty('--y', `${(centerY - dieSize * 0.42).toFixed(2)}px`);
     node.root.style.setProperty('--die-size', `${Math.max(18, dieSize).toFixed(2)}px`);
     const signature = badges.map((badge) => `${badge.key}:${badge.label}`).join('|');
     if (node.signature !== signature) {

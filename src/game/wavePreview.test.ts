@@ -10,12 +10,13 @@ describe('next wave preview', () => {
     expect(wave.isBoss).toBe(true);
     const composition = getWaveEnemyComposition(wave);
 
-    expect(composition).toHaveLength(2);
     const eliteEntry = composition.find((entry) => entry.elite);
-    const supportEntry = composition.find((entry) => !entry.elite);
+    const supportEntries = composition.filter((entry) => !entry.elite);
+    const supportSpawns = wave.spawns.filter((spawn) => spawn.elite !== true);
     expect(eliteEntry).toBeDefined();
-    expect(supportEntry).toBeDefined();
-    if (!eliteEntry || !supportEntry) {
+    expect(supportEntries.length).toBeGreaterThanOrEqual(1);
+    expect(composition).toHaveLength(1 + supportEntries.length);
+    if (!eliteEntry) {
       return;
     }
     const eliteSpawn = wave.spawns.find((spawn) => spawn.elite === true);
@@ -25,7 +26,9 @@ describe('next wave preview', () => {
     }
     const base = ENEMY_STATS[eliteSpawn.kind];
     expect(eliteEntry.count).toBe(1);
-    expect(supportEntry.count).toBe(1);
+    expect(supportEntries.reduce((total, entry) => total + entry.count, 0)).toBe(
+      supportSpawns.length,
+    );
     expect(eliteEntry.kind).toBe(eliteSpawn.kind);
     expect(eliteEntry.hp).toBe(base.hp + (eliteSpawn.hpBonus ?? 0));
     expect(eliteEntry.attack).toBe(base.attack + (eliteSpawn.attackBonus ?? 0));

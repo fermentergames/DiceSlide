@@ -2,6 +2,7 @@ import {
   enemyIntentThreatensPos,
   getValidAttackTargets,
   isEnemyDueThisTurn,
+  isMultiAttackPreview,
   previewPlayerAttack,
   type AttackPreview,
 } from './combat';
@@ -42,6 +43,7 @@ import type {
 const ENEMY_THREAT: Record<EnemyKind, number> = {
   grunt: 1.5,
   runner: 2,
+  crawler: 1.8,
   brute: 5,
   dasher: 2.5,
   striker: 2.8,
@@ -691,18 +693,17 @@ function scoreMove(
 }
 
 function scoreAttack(state: GameState, die: PlayerDie, preview: AttackPreview): number {
-  const targets =
-    preview.kind === 'pierce'
-      ? preview.targets
-      : [
-          {
-            enemyId: preview.enemyId,
-            enemyPos: preview.enemyPos,
-            enemyHpBefore: preview.enemyHpBefore,
-            enemyHpAfter: preview.enemyHpAfter,
-            enemyRemoved: preview.enemyRemoved,
-          },
-        ];
+  const targets = isMultiAttackPreview(preview)
+    ? preview.targets
+    : [
+        {
+          enemyId: preview.enemyId,
+          enemyPos: preview.enemyPos,
+          enemyHpBefore: preview.enemyHpBefore,
+          enemyHpAfter: preview.enemyHpAfter,
+          enemyRemoved: preview.enemyRemoved,
+        },
+      ];
   let kills = 0;
   let score = 0;
   let anyAbove = false;
@@ -752,8 +753,9 @@ function scoreAttack(state: GameState, die: PlayerDie, preview: AttackPreview): 
     }
   }
 
-  const returnDamage =
-    preview.kind === 'pierce' ? preview.totalReturnDamage : preview.returnDamage;
+  const returnDamage = isMultiAttackPreview(preview)
+    ? preview.totalReturnDamage
+    : preview.returnDamage;
   const dieLost = preview.dieRemoved;
   const safe = returnDamage === 0;
   if (dieLost) {
@@ -767,12 +769,11 @@ function scoreAttack(state: GameState, die: PlayerDie, preview: AttackPreview): 
   if (!dieLost && (safe || kills > 0)) {
     score += 320;
   }
-  const advancePos =
-    preview.kind === 'pierce'
-      ? preview.dieTo
-      : preview.dieAdvances
-        ? preview.enemyPos
-        : null;
+  const advancePos = isMultiAttackPreview(preview)
+    ? preview.dieTo
+    : preview.dieAdvances
+      ? preview.enemyPos
+      : null;
   if (advancePos && isGuardCell(state, die.pos) && !isGuardCell(state, advancePos)) {
     score -= 35;
   }
@@ -803,7 +804,7 @@ function scoreAttack(state: GameState, die: PlayerDie, preview: AttackPreview): 
     if (hasCatalyst(state, 'pressForward')) {
       score += 18;
     }
-    if (hasCatalyst(state, 'intoTheBreach')) {
+    if (hasCatalyst(state, 'intoTheBreach') && !state.catalystWaveFlags.intoTheBreachUsed) {
       score += 48;
     }
   }
@@ -836,8 +837,7 @@ function scoreAttack(state: GameState, die: PlayerDie, preview: AttackPreview): 
 
 function scoreWait(state: GameState): number {
   let score = -20;
-  const safeWindow =
-    state.extraActions > 0 || !state.enemies.some((enemy) => isEnemyDueThisTurn(enemy));
+  const safeWindow = !state.enemies.some((enemy) => isEnemyDueThisTurn(enemy));
   if (!safeWindow) {
     return score;
   }
@@ -918,8 +918,10 @@ export function chooseTacticianAction(state: GameState): GameAction {
       if (!preview) {
         continue;
       }
-      if (preview.kind === 'pierce') {
-        const key = `${preview.dir.c},${preview.dir.r}`;
+      if (isMultiAttackPreview(preview)) {
+        const key = preview.dir
+          ? `${preview.kind}:${preview.dir.c},${preview.dir.r}`
+          : preview.kind;
         if (seenPierce.has(key)) {
           continue;
         }

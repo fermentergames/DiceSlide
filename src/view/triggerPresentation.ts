@@ -8,19 +8,21 @@ import type {
 import { getTriggerEffectColor } from './triggerMeta';
 
 /** Deliberate pause allocated to each catalyst/ability trigger beat. */
-export const TRIGGER_BEAT_MS = 380;
+export const TRIGGER_BEAT_MS = 520;
 /** Short lead-in so the causing action starts before its trigger callout. */
-export const TRIGGER_FIRST_DELAY_MS = 160;
+export const TRIGGER_FIRST_DELAY_MS = 220;
 /** How long particles/highlights/icon bubbles linger after they appear. */
-export const TRIGGER_FX_MS = 1200;
+export const TRIGGER_FX_MS = 1700;
+/** Shorter-but-readable lifetime used when reduced motion is enabled. */
+export const TRIGGER_REDUCED_FX_MS = 720;
 /** How long the trigger status caption remains readable in the HUD. */
-export const TRIGGER_STATUS_MS = 1700;
+export const TRIGGER_STATUS_MS = 2350;
 /** Hold on the core-to-die connection before the buff VFX land. */
-export const CORE_LINK_BEAT_MS = 220;
+export const CORE_LINK_BEAT_MS = 300;
 /** How quickly the glowing trail head travels from the Core to a die. */
-export const CORE_LINK_TRAVEL_MS = 140;
+export const CORE_LINK_TRAVEL_MS = 190;
 /** Total lifetime of a core link trail, including its fade-out. */
-export const CORE_LINK_TRAIL_MS = 620;
+export const CORE_LINK_TRAIL_MS = 840;
 
 const CORE_BUFF_EFFECT_KINDS: ReadonlySet<TacticTriggerEffectKind> = new Set([
   'power',

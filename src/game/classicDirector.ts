@@ -2,7 +2,7 @@ import { CLASSIC_BALANCE, ENEMY_STATS, GRID_PRESETS, MAJOR_ENEMY_KINDS, type Cla
 import { getCorePos, keyOf, manhattan } from './grid';
 import { nextRandom } from './rng';
 import type { GridPresetName, GridSize, Pos, WaveDef, WaveSpawnDef } from './types';
-import { getEdgeSpawnCells } from './waveDirector';
+import { getEdgeSpawnCells, isRangedSpawnKind } from './waveDirector';
 
 interface ClassicRng {
   next: () => number;
@@ -92,10 +92,16 @@ function assignPositions(
       }
       return true;
     });
-    const pool =
+    let pool =
       available.length > 0
         ? available
         : candidates.filter((cell) => !used.has(keyOf(cell)));
+    if (isRangedSpawnKind(entry.kind)) {
+      const offColumn = pool.filter((cell) => cell.c !== core.c);
+      if (offColumn.length > 0) {
+        pool = offColumn;
+      }
+    }
     const chosen = pool[0];
     if (!chosen) {
       continue;
@@ -132,6 +138,7 @@ function weightedPick(
 const CLASSIC_KINDS: readonly ClassicEnemyKind[] = [
   'grunt',
   'runner',
+  'crawler',
   'dasher',
   'striker',
   'gunner',
@@ -142,6 +149,7 @@ const CLASSIC_KINDS: readonly ClassicEnemyKind[] = [
 const CLASSIC_KIND_CAPS: Record<ClassicEnemyKind, number> = {
   grunt: 3,
   runner: 3,
+  crawler: 3,
   dasher: 2,
   striker: 2,
   gunner: 2,

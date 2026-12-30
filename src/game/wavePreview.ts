@@ -6,6 +6,7 @@ import { getWaveForRun } from './waveDirector';
 export const ENEMY_PREVIEW_ORDER: readonly EnemyKind[] = [
   'grunt',
   'runner',
+  'crawler',
   'brute',
   'dasher',
   'striker',

@@ -5,6 +5,7 @@ import { createUiIcon } from './uiIcons';
 const ENEMY_ORDER: readonly EnemyKind[] = [
   'grunt',
   'runner',
+  'crawler',
   'brute',
   'dasher',
   'striker',

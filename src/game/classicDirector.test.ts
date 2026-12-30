@@ -47,7 +47,8 @@ describe('classic spawn director', () => {
         seen.add(kind);
       }
     }
-    expect(seen.size).toBe(7);
+    expect(seen.size).toBe(8);
+    expect(seen.has('crawler')).toBe(true);
     expect(seen.has('brute')).toBe(true);
   });
 
