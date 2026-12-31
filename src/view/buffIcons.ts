@@ -17,6 +17,8 @@ export type BuffIconKey =
   | 'stride'
   | 'diagonal'
   | 'pierce'
+  | 'adjacent4'
+  | 'adjacent8'
   | 'jump'
   | 'wildMerge'
   | 'extraAction'
@@ -64,6 +66,32 @@ export const BUFF_ICON_PATHS: Record<BuffIconKey, readonly string[]> = {
   stride: ['M4 7l5 5-5 5', 'M11 7l5 5-5 5'],
   diagonal: ['M5 19 19 5', 'M11 5h8v8'],
   pierce: ['M4 12h13', 'M13 7l5 5-5 5', 'M5 8l3 4-3 4', 'M9 8l3 4-3 4'],
+  adjacent4: [
+    'M12 4v16',
+    'M4 12h16',
+    'M8.5 7.5 12 4l3.5 3.5',
+    'M16.5 8.5 20 12l-3.5 3.5',
+    'M8.5 16.5 12 20l3.5-3.5',
+    'M7.5 8.5 4 12l3.5 3.5',
+  ],
+  adjacent8: [
+    'M12 9V4',
+    'M9 7l3-3 3 3',
+    'M15 12h5',
+    'M17 9l3 3-3 3',
+    'M12 15v5',
+    'M9 17l3 3 3-3',
+    'M9 12H4',
+    'M7 9l-3 3 3 3',
+    'M14.5 9.5 18 6',
+    'M14 6h4v4',
+    'M14.5 14.5 18 18',
+    'M18 14v4h-4',
+    'M9.5 14.5 6 18',
+    'M10 18H6v-4',
+    'M9.5 9.5 6 6',
+    'M10 6H6v4',
+  ],
   jump: ['M5 19h14', 'M12 16V5', 'M7.5 9.5 12 5l4.5 4.5'],
   wildMerge: [
     'M4 6h6v12H4Z',
@@ -181,6 +209,9 @@ export const TACTIC_BUFF_ICON: Record<TacticId, BuffIconKey> = {
   mendingEdge: 'powerNext',
   cauterizingPulse: 'rampage',
   renewal: 'stun',
+  overflow: 'armor',
+  secondWind: 'powerNext',
+  sanguinePact: 'powerNext',
   extendedPierce: 'pierce',
   platedEdge: 'armor',
   tridentStrike: 'pierce',
@@ -254,6 +285,8 @@ interface KeywordRule {
 }
 
 const KEYWORD_RULES: readonly KeywordRule[] = [
+  { icon: 'adjacent4', pattern: /\b4-adjacent\b/gi },
+  { icon: 'adjacent8', pattern: /\b8-adjacent\b/gi },
   { icon: 'wildMerge', pattern: /\bWild\s+Merge\b/gi },
   { icon: 'jump', pattern: /\bLeapfrogs?\b/gi },
   { icon: 'stride', pattern: /\b(?:\d+\s+)?Stride(?:\s+(?:\d+|charge|move))?\b/gi },

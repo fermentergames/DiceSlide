@@ -3238,11 +3238,32 @@ describe('specialist effects', () => {
     const result = dispatchPlayerAction(state, { type: 'chooseTactic', tacticId: 'aegis' });
     expect(result.changed).toBe(true);
     const inside = result.state.dice.find((die) => die.id === 3)!;
-    expect(inside.hp).toBe(2);
+    expect(inside.hp).toBe(3);
     expect(inside.buffs.strideCharges).toBe(1);
     const outside = result.state.dice.find((die) => die.id === 4)!;
     expect(outside.hp).toBe(1);
     expect(outside.buffs.strideCharges).toBe(0);
+  });
+
+  it('routes Mender aura healing through healing catalysts', () => {
+    const state = makeState({
+      phase: 'reward',
+      pendingTacticOffers: ['aegis'],
+      waveIndex: 0,
+      catalysts: ['mendingEdge'],
+      dice: [
+        { ...makeDie(1, { c: 1, r: 2 }, 1, 1), special: 'mender' },
+        makeDie(2, { c: 2, r: 2 }, 3, 1),
+      ],
+    });
+    const result = dispatchPlayerAction(state, { type: 'chooseTactic', tacticId: 'aegis' });
+    expect(result.changed).toBe(true);
+    const healed = result.state.dice.find((die) => die.id === 2)!;
+    expect(healed.hp).toBe(3);
+    expect(healed.buffs.powerNext).toBe(TACTIC_TUNING.mendingEdgePower);
+    expect(result.events).toContainEqual(
+      expect.objectContaining({ type: 'dieHealed', dieId: 2, amount: 2 }),
+    );
   });
 
   it('specialist dice cannot merge', () => {

@@ -645,6 +645,9 @@ const BUNKER_TACTIC_PRIORITY: readonly TacticId[] = [
   'combatExperience',
   'supplyDrop',
   'waveMending',
+  'overflow',
+  'secondWind',
+  'sanguinePact',
   'deathBlast',
   'formation',
   'giantSlayer',
@@ -1073,6 +1076,12 @@ function activeTacticScore(state: GameState, id: TacticId): number {
       return enemyCount > 0 ? 48 + Math.min(enemyCount, 4) * 4 : 12;
     case 'renewal':
       return missingHp + missingCore > 0 ? 54 + (missingHp + missingCore) * 5 : 16;
+    case 'overflow':
+      return 38 + diceCount * 2;
+    case 'secondWind':
+      return missingHp > 0 ? 42 + Math.min(missingHp, diceCount * 2) * 2 : 18;
+    case 'sanguinePact':
+      return missingHp > 0 ? 50 + missingHp * 3 : 22;
     case 'platedEdge':
       return hasArmorSource ? 56 + Math.max(armorDice, 1) * 4 : 30 + diceCount;
     case 'slipstream':

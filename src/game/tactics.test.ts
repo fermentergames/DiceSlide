@@ -3,7 +3,7 @@ import { BALANCE, COMBAT_TUNING, ENEMY_STATS, GRID_PRESETS } from './balance';
 import { absorbIncomingDamage, getDieAttackDamage, getDieCombatSummary, getDieDefenseSummary, getDiePowerSummary, getIncomingDamage, getValidAttackTargets, previewPlayerAttack } from './combat';
 import { getCorePos, getDeployCells } from './grid';
 import { canMoveDie, getValidMoveTargets } from './movement';
-import { createInitialState, dispatch, dispatchPlayerAction, resolveEnemyPhase, runEnemyPhase } from './rules';
+import { chooseTacticStages, createInitialState, dispatch, dispatchPlayerAction, resolveEnemyPhase, runEnemyPhase } from './rules';
 import { isValidPlacementCell } from './supply';
 import {
   addNextTurnPower,
@@ -1237,12 +1237,11 @@ describe('new endless power, stride, and extra-action catalysts', () => {
     expect(canMoveDie(nonCorner, { c: 1, r: 1 }, { c: 2, r: 2 })).toBe(false);
   });
 
-  it('describes Corner Stride as a corner-space bonus that ends on leaving', () => {
+  it('describes Corner Stride as a bonus while on a corner', () => {
     const description = getTacticDef('cornerStride').description;
-    expect(description).toContain(
-      `Corner spaces give dice Stride ${TACTIC_TUNING.positionalStrideDistance} while on them`,
+    expect(description).toBe(
+      `While on a corner: the die has Stride ${TACTIC_TUNING.positionalStrideDistance}.`,
     );
-    expect(description).toContain('it ends when they leave');
   });
 
   it('applies Head Start mass stun and Wave Runner when the next wave spawns', () => {
@@ -1748,6 +1747,26 @@ describe('rarity pool expansion', () => {
       { die: 1, fillTurns: 0 },
     ]);
     expect(events).toContainEqual({ type: 'rackSlotFilled', slot: 1, value: 3 });
+  });
+
+  it('advances the reward to the next wave when Rack Tune is chosen', () => {
+    const state = makeState({
+      phase: 'reward',
+      enemies: [],
+      pendingTacticOffers: ['rackTune'],
+      rack: [
+        { die: 3, fillTurns: 0 },
+        { die: 1, fillTurns: 0 },
+        { die: 2, fillTurns: 0 },
+      ],
+    });
+    const stages = chooseTacticStages(state, 'rackTune');
+    expect(stages).toHaveLength(2);
+    expect(stages[0]?.state.phase).toBe('transition');
+    expect(stages[0]?.state.rack.map((slot) => slot.die)).toEqual([3, 3, 2]);
+    const spawned = stages[1]?.state;
+    expect(spawned?.phase).toBe('playing');
+    expect(spawned?.enemies.length).toBeGreaterThan(0);
   });
 });
 

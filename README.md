@@ -304,9 +304,9 @@ Puzzles and the lab keep the original fixed, cumulative unlocks by die level (se
 
 | Enemy | Speed (turns between actions) | HP | Attack | Behavior | Look |
 | --- | --- | --- | --- | --- | --- |
-| Grunt | 2 | 3 | 2 | Attacks nearby dice within 2 path steps; otherwise hunts dice it can kill and survive countering, then heads for the Core | Coral round blob |
-| Runner | 1 | 1 | 1 | Attacks any die within 2 path steps; otherwise Core-focused | Blue egg |
-| Brute | 3 | 6 | 6 | Slow hunter of nearby dice within 2 path steps and dice it can kill and survive countering | Purple square with ears |
+| Grunt | 2 | 3 | 2 | Attacks nearby dice closer than the Core (within 2 path steps); otherwise hunts dice it can kill and survive countering, then heads for the Core | Coral round blob |
+| Runner | 1 | 1 | 1 | Attacks any die within 2 path steps when it is closer than the Core; otherwise Core-focused | Blue egg |
+| Brute | 3 | 6 | 6 | Slow hunter of nearby dice closer than the Core and dice it can kill and survive countering | Purple square with ears |
 | Dasher | 2 | 2 | 2 | Moves up to 2 path cells in one action; stops at blockers, dice, or the Core | Yellow teardrop |
 | Striker | 2 | 3 | 2 | Diagonal walker: moves and attacks only diagonally; can bypass adjacent units | Pink diamond |
 | Gunner | 3 | 2 | 2 | Fires a line shot at the first die or the Core in its cardinal lane; other enemies do not block the shot | Teal square with barrel |
@@ -322,7 +322,7 @@ Puzzles and the lab keep the original fixed, cumulative unlocks by die level (se
 | Rhino | 2 | 5 | 3 | Moves 1 cell straight per action in its heading; hitting a wall/edge makes it rest 1–2 turns, then turn to a new heading | Tan horned beast |
 
 - **Endless and lab major-threat bonus:** Endless waves and the lab apply an extra bonus on top of the base table: Brute +2 HP / +1 attack (8 HP, 7 attack), Gunner +1 HP (3 HP, 2 attack), Launcher +1 HP (4 HP, 2 attack), Flame Thrower +1 HP (4 HP, 2 attack), Mother +2 HP / +1 attack (7 HP, 4 attack), and Rhino +1 HP / +1 attack (6 HP, 4 attack). Classic and puzzles use the base table.
-- **Walker aggression:** Grunt, Brute, Runner, Crawler, Dasher, Torch, Toxic, Bomb Dropper, Mother, and Teleporter pursue and attack any die within 2 path steps (using their own movement mode), regardless of whether they can kill it or survive its counterattack. A nearby die takes priority over the Core route and over a hunter's distant prey. Special attackers (Striker, Gunner, Launcher, Flame Thrower, Trident, Cross) and Rhino keep their own targeting rules.
+- **Walker aggression:** Grunt, Brute, Runner, Crawler, Dasher, Torch, Toxic, Bomb Dropper, Mother, and Teleporter pursue and attack any die within 2 path steps (using their own movement mode), regardless of whether they can kill it or survive its counterattack, when that die is strictly closer than the Core. If the Core is the same path distance or closer, the enemy goes for the Core instead. A closer nearby die takes priority over a hunter's distant prey. Special attackers (Striker, Gunner, Launcher, Flame Thrower, Trident, Cross) and Rhino keep their own targeting rules.
 - **Hunters:** When no die is within 2 path steps, Grunt and Brute target the nearest die they **strictly beat** — their attack (after the die's Resist) is at least the die's HP, and the die's counterattack would not kill them. If no such die exists, they fall back to the Core route. Runners otherwise head for the Core. In Classic, Brute is rebalanced to 5 HP / 4 attack through its spawn definition only; Endless and the lab add the major-threat bonus above, and puzzles keep 6/6.
 - **Gunner shots:** A gunner aims along a cardinal lane at the first die or the Core (ignoring other enemies) and deals its attack with no counterattack. If no lane has a target, it moves toward the Core instead. A die standing in the lane blocks the shot from reaching the Core.
 - **Launcher projectiles:** A launcher fires a projectile into the next cell in its lane. Projectiles advance one cell per enemy phase, never turn, and are removed on the first die, Core, or wall they touch. A die must block them; the projectile deals its stored damage to that die (Resist applies) and dies on contact. Projectiles also block placement.

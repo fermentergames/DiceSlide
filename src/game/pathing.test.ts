@@ -162,6 +162,26 @@ describe('pathfinding', () => {
     expect(chooseEnemyStep(state, runner)).toEqual(nextStep(state, runner.pos));
   });
 
+  it('goes for the Core when it is the same path distance as a nearby die', () => {
+    for (const kind of ['runner', 'grunt'] as const) {
+      const enemy = makeEnemy(1, { c: 2, r: 3 }, kind);
+      const state = makeState({
+        enemies: [enemy],
+        dice: [makeDie(1, { c: 0, r: 3 }, 1, 1)],
+      });
+      expect(chooseEnemyStep(state, enemy), kind).toEqual({ c: 2, r: 4 });
+    }
+  });
+
+  it('goes for the Core when it is closer than a nearby die', () => {
+    const enemy = makeEnemy(1, { c: 2, r: 4 }, 'runner');
+    const state = makeState({
+      enemies: [enemy],
+      dice: [makeDie(1, { c: 0, r: 4 }, 5, 5)],
+    });
+    expect(chooseEnemyStep(state, enemy)).toEqual({ c: 2, r: 5 });
+  });
+
   it('keeps puzzle-mode walkers on their legacy Core routes', () => {
     const state = makeState({
       mode: 'puzzle',

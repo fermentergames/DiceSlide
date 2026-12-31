@@ -214,15 +214,21 @@ interface NearbyDie {
   steps: number;
 }
 
-/** Finds dice reachable in at most `maxSteps` moves, stopping paths at dice, the Core, and enemies. */
-function findNearbyDice(
+interface NearbyTargets {
+  dice: NearbyDie[];
+  coreSteps: number;
+}
+
+/** Finds reachable dice and the Core within `maxSteps` moves, stopping paths at dice, the Core, and enemies. */
+function findNearbyTargets(
   state: GameState,
   enemy: Enemy,
   from: Pos,
   maxSteps: number,
-): NearbyDie[] {
+): NearbyTargets {
   const mode: StepMode = ENEMY_STATS[enemy.kind].diagonalMovement ? 'diagonal' : 'orthogonal';
   const results: NearbyDie[] = [];
+  let coreSteps = Number.POSITIVE_INFINITY;
   const visited = new Set<string>([keyOf(from)]);
   let frontier: Pos[] = [{ ...from }];
 
@@ -246,7 +252,11 @@ function findNearbyDice(
           results.push({ die, steps });
           continue;
         }
-        if (isSamePos(neighbor, state.core.pos) || findEnemyAt(state.enemies, neighbor)) {
+        if (isSamePos(neighbor, state.core.pos)) {
+          coreSteps = Math.min(coreSteps, steps);
+          continue;
+        }
+        if (findEnemyAt(state.enemies, neighbor)) {
           continue;
         }
         nextFrontier.push(neighbor);
@@ -255,9 +265,12 @@ function findNearbyDice(
     frontier = nextFrontier;
   }
 
-  return results.sort(
-    (a, b) => a.steps - b.steps || a.die.hp - b.die.hp || a.die.id - b.die.id,
-  );
+  return {
+    dice: results.sort(
+      (a, b) => a.steps - b.steps || a.die.hp - b.die.hp || a.die.id - b.die.id,
+    ),
+    coreSteps,
+  };
 }
 
 function stepTowardGoals(
@@ -277,9 +290,10 @@ function stepTowardGoals(
 
 /**
  * Picks an enemy's next step. Walker types first pursue any die within nearby
- * aggro range (even unfavorable matchups); hunters then pursue the nearest
- * player die they would strictly beat; otherwise (or for other types) they
- * head for the Core.
+ * aggro range that is strictly closer than the Core (even unfavorable matchups);
+ * a same-distance or closer Core wins. Hunters then pursue the nearest player
+ * die they would strictly beat; otherwise (or for other types) they head for
+ * the Core.
  */
 export function chooseEnemyStep(
   state: GameState,
@@ -289,18 +303,24 @@ export function chooseEnemyStep(
 ): Pos | null {
   const stats = ENEMY_STATS[enemy.kind];
   const mode: StepMode = stats.diagonalMovement ? 'diagonal' : 'orthogonal';
+  let deferToCore = false;
   // Puzzle mode keeps its legacy walker targeting until its deferred pass.
   if (!isPuzzleMode(state) && NEARBY_DICE_AGGRO_ENEMY_KINDS.includes(enemy.kind)) {
-    const nearby = findNearbyDice(state, enemy, from, BALANCE.nearbyDiceAggroSteps);
-    if (nearby.length > 0) {
-      const goals = nearby.map((entry) => entry.die.pos);
-      const step = stepTowardGoals(state, from, goals, mode, avoidEnemies);
-      if (step) {
-        return step;
+    const nearby = findNearbyTargets(state, enemy, from, BALANCE.nearbyDiceAggroSteps);
+    if (nearby.dice.length > 0) {
+      const closerDice = nearby.dice.filter((entry) => entry.steps < nearby.coreSteps);
+      if (closerDice.length > 0) {
+        const goals = closerDice.map((entry) => entry.die.pos);
+        const step = stepTowardGoals(state, from, goals, mode, avoidEnemies);
+        if (step) {
+          return step;
+        }
+      } else if (Number.isFinite(nearby.coreSteps)) {
+        deferToCore = true;
       }
     }
   }
-  if (stats.huntsDice) {
+  if (!deferToCore && stats.huntsDice) {
     const prey = state.dice.filter((die) => canEnemyBeatDie(state, enemy, die));
     if (prey.length > 0) {
       const goals = prey.map((die) => die.pos);

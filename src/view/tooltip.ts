@@ -50,10 +50,10 @@ interface EnemyTooltipInfo {
 }
 
 const ENEMY_TOOLTIP_INFO: Record<EnemyKind, EnemyTooltipInfo> = {
-  grunt: { gimmick: 'Hunts weaker or nearby dice' },
-  runner: { gimmick: 'Rushes the Core; attacks nearby dice' },
+  grunt: { gimmick: 'Hunts weaker or closer nearby dice' },
+  runner: { gimmick: 'Rushes the Core; attacks closer nearby dice' },
   crawler: { gimmick: 'Slowly shuffles to the Core' },
-  brute: { gimmick: 'Hunts nearby or weaker dice; heavy hitter' },
+  brute: { gimmick: 'Hunts closer nearby or weaker dice; heavy hitter' },
   dasher: { gimmick: 'Moves 2 cells straight' },
   striker: { gimmick: 'Moves & attacks diagonally' },
   gunner: { gimmick: 'Line shot' },

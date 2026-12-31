@@ -113,7 +113,7 @@ describe('new catalyst batch', () => {
     expect(second.state.dice.find((die) => die.id === 1)?.level).toBe(2);
   });
 
-  it('heals every live die 1 HP on wave clear with Wave Mending', () => {
+  it('heals every live die 2 HP on wave clear with Wave Mending', () => {
     const state = makeState({
       catalysts: ['waveMending'],
       enemies: [],
@@ -124,7 +124,7 @@ describe('new catalyst batch', () => {
     });
     const result = resolveEnemyPhase(state);
     expect(result.state.phase).toBe('reward');
-    expect(result.state.dice.find((die) => die.id === 1)?.hp).toBe(2);
+    expect(result.state.dice.find((die) => die.id === 1)?.hp).toBe(3);
     expect(result.state.dice.find((die) => die.id === 2)?.hp).toBe(1);
   });
 

@@ -1107,6 +1107,124 @@ describe('Renewal', () => {
   });
 });
 
+describe('Overflow', () => {
+  it('grants armor on at-full heals and respects the armor cap', () => {
+    const state = makeState({
+      catalysts: ['overflow'],
+      dice: [
+        makeDie(1, { c: 2, r: 2 }, 2, 2, { armor: 4 }),
+        makeDie(2, { c: 3, r: 2 }, 2, 2),
+        makeDie(3, { c: 4, r: 2 }, 3, 1),
+      ],
+      pendingCarePackage: {
+        packageId: 1,
+        pos: { c: 2, r: 2 },
+        dieId: 1,
+        offers: ['fieldMending'],
+      },
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'chooseCarePackageCommand',
+      commandId: 'fieldMending',
+    });
+    expect(result.changed).toBe(true);
+    expect(result.state.dice.find((die) => die.id === 1)?.buffs.armor).toBe(4);
+    expect(result.state.dice.find((die) => die.id === 2)?.buffs.armor).toBe(1);
+    expect(result.state.dice.find((die) => die.id === 3)?.buffs.armor).toBe(0);
+    const trigger = result.events.find(
+      (event) =>
+        event.type === 'tacticTriggered' &&
+        event.source.kind === 'catalyst' &&
+        event.source.id === 'overflow',
+    );
+    expect(
+      trigger?.type === 'tacticTriggered'
+        ? trigger.effects[0]?.targets.map((target) => target.id)
+        : [],
+    ).toEqual([2]);
+  });
+});
+
+describe('Second Wind', () => {
+  it('grants next-attack power when a heal reaches full HP', () => {
+    const state = makeState({
+      catalysts: ['secondWind'],
+      dice: [makeDie(1, { c: 2, r: 2 }, 3, 1)],
+      pendingCarePackage: {
+        packageId: 1,
+        pos: { c: 2, r: 2 },
+        dieId: 1,
+        offers: ['fieldMending'],
+      },
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'chooseCarePackageCommand',
+      commandId: 'fieldMending',
+    });
+    expect(result.changed).toBe(true);
+    const die = result.state.dice.find((candidate) => candidate.id === 1) as PlayerDie;
+    expect(die.hp).toBe(3);
+    expect(die.buffs.powerNext).toBe(TACTIC_TUNING.secondWindPower);
+  });
+
+  it('does not trigger when the heal leaves the die wounded', () => {
+    const state = makeState({
+      catalysts: ['leapfrogVitality', 'secondWind'],
+      dice: [makeDie(1, { c: 2, r: 4 }, 6, 1), makeDie(2, { c: 2, r: 3 }, 6, 1)],
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'moveDie',
+      from: { c: 2, r: 4 },
+      to: { c: 2, r: 2 },
+    });
+    expect(result.changed).toBe(true);
+    const jumper = result.state.dice.find((die) => die.id === 1) as PlayerDie;
+    expect(jumper.hp).toBe(4);
+    expect(jumper.buffs.powerNext).toBe(0);
+  });
+});
+
+describe('Sanguine Pact', () => {
+  it('converts would-be healing into capped power without healing or double-triggering', () => {
+    const state = makeState({
+      catalysts: ['sanguinePact', 'mendingEdge'],
+      dice: [makeDie(1, { c: 2, r: 2 }, 4, 1)],
+      pendingCarePackage: {
+        packageId: 1,
+        pos: { c: 2, r: 2 },
+        dieId: 1,
+        offers: ['fieldMending'],
+      },
+    });
+    const result = dispatchPlayerAction(state, {
+      type: 'chooseCarePackageCommand',
+      commandId: 'fieldMending',
+    });
+    expect(result.changed).toBe(true);
+    const die = result.state.dice.find((candidate) => candidate.id === 1) as PlayerDie;
+    expect(die.hp).toBe(1);
+    expect(die.buffs.powerNext).toBe(TACTIC_TUNING.sanguinePactPowerCap);
+    expect(result.state.catalystCounters.heals).toBe(1);
+    expect(result.events.some((event) => event.type === 'dieHealed')).toBe(false);
+    expect(
+      result.events.some(
+        (event) =>
+          event.type === 'tacticTriggered' &&
+          event.source.kind === 'catalyst' &&
+          event.source.id === 'sanguinePact',
+      ),
+    ).toBe(true);
+    expect(
+      result.events.some(
+        (event) =>
+          event.type === 'tacticTriggered' &&
+          event.source.kind === 'catalyst' &&
+          event.source.id === 'mendingEdge',
+      ),
+    ).toBe(false);
+  });
+});
+
 describe('Plated Edge', () => {
   it('is a one-time Command granting next-attack power from current total Armor', () => {
     expect(getTacticDef('platedEdge').category).toBe('command');

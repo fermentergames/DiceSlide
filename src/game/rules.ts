@@ -53,9 +53,9 @@ import {
 import { findMergePair, getMergeResultLevel } from './merging';
 import {
   createHealingBatch,
-  hasHealing,
+  hasHealingEffect,
+  hasRestoredHealing,
   healCore,
-  healDie,
   recordPromotionHeal,
   type HealingEventBatch,
 } from './healing';
@@ -132,6 +132,7 @@ import {
   hasCatalyst,
   hasFormationAlly,
   hasTempCatalyst,
+  healDieWithCatalysts,
   isAdjacentToCore,
   isCornerPos,
   isEndless,
@@ -884,13 +885,19 @@ function applyHealingCatalysts(
   batch: HealingEventBatch,
   events: GameEvent[],
 ): void {
-  if (!isEndless(state) || !hasHealing(batch)) {
+  if (!isEndless(state) || !hasHealingEffect(batch)) {
     return;
   }
-  const healedDice = batch.healedDice.filter((die) =>
-    state.dice.some((candidate) => candidate.id === die.id),
-  );
-  state.catalystCounters.heals += 1;
+  const stillLive = (die: PlayerDie): boolean =>
+    state.dice.some((candidate) => candidate.id === die.id);
+  const healedDice = batch.healedDice.filter(stillLive);
+  const fullHealedDice = batch.fullHealedDice.filter(stillLive);
+  const atFullDice = batch.atFullDice.filter(stillLive);
+  const convertedDice = batch.convertedDice.filter((entry) => stillLive(entry.die));
+  const countsAsHeal = hasRestoredHealing(batch);
+  if (countsAsHeal) {
+    state.catalystCounters.heals += 1;
+  }
 
   if (healedDice.length > 0 && hasCatalyst(state, 'mendingEdge')) {
     const amount = TACTIC_TUNING.mendingEdgePower;
@@ -932,7 +939,51 @@ function applyHealingCatalysts(
     );
   }
 
+  if (atFullDice.length > 0 && hasCatalyst(state, 'overflow')) {
+    const gainedDice: PlayerDie[] = [];
+    const targets: TacticTriggerTarget[] = [];
+    for (const die of atFullDice) {
+      const gained = addArmorToDie(die, TACTIC_TUNING.overflowArmor);
+      if (gained > 0) {
+        gainedDice.push(die);
+        targets.push(dieTriggerTarget(die, gained));
+      }
+    }
+    if (targets.length > 0) {
+      pushTacticTrigger(
+        events,
+        { kind: 'catalyst', id: 'overflow' },
+        [{ kind: 'armor', targets }],
+      );
+      triggerRazorPlate(state, gainedDice, events);
+    }
+  }
+
+  if (fullHealedDice.length > 0 && hasCatalyst(state, 'secondWind')) {
+    const amount = TACTIC_TUNING.secondWindPower;
+    const targets: TacticTriggerTarget[] = [];
+    for (const die of fullHealedDice) {
+      die.buffs.powerNext += amount;
+      targets.push(dieTriggerTarget(die, amount));
+    }
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'secondWind' },
+      [{ kind: 'power', targets }],
+    );
+  }
+
+  if (convertedDice.length > 0 && hasCatalyst(state, 'sanguinePact')) {
+    const targets = convertedDice.map((entry) => dieTriggerTarget(entry.die, entry.power));
+    pushTacticTrigger(
+      events,
+      { kind: 'catalyst', id: 'sanguinePact' },
+      [{ kind: 'power', targets }],
+    );
+  }
+
   if (
+    countsAsHeal &&
     hasCatalyst(state, 'renewal') &&
     state.catalystCounters.heals > 0 &&
     state.catalystCounters.heals % TACTIC_TUNING.renewalInterval === 0
@@ -1937,12 +1988,12 @@ function applyLeapfrogTriggerSet(
     );
     const batch = createHealingBatch();
     const targets: TacticTriggerTarget[] = [];
-    const healedJumper = healDie(die, amount, events, batch);
+    const healedJumper = healDieWithCatalysts(state, die, amount, events, batch);
     if (healedJumper > 0) {
       targets.push(dieTriggerTarget(die, healedJumper));
     }
     for (const hopped of hoppedDice) {
-      const healed = healDie(hopped, amount, events, batch);
+      const healed = healDieWithCatalysts(state, hopped, amount, events, batch);
       if (healed > 0) {
         targets.push(dieTriggerTarget(hopped, healed));
       }
@@ -2705,11 +2756,17 @@ function applyWaveStartSpecialAuras(
 ): void {
   const menderTargets: TacticTriggerTarget[] = [];
   const beaconTargets: TacticTriggerTarget[] = [];
+  const menderBatch = createHealingBatch();
   for (const die of state.dice) {
     if (hasSpecialAura(state, 'mender', die.pos)) {
-      const healed = Math.min(die.level - die.hp, SPECIAL_TUNING.menderHeal);
+      const healed = healDieWithCatalysts(
+        state,
+        die,
+        SPECIAL_TUNING.menderHeal,
+        events,
+        menderBatch,
+      );
       if (healed > 0) {
-        die.hp += healed;
         menderTargets.push(dieTriggerTarget(die, healed));
       }
     }
@@ -2725,6 +2782,9 @@ function applyWaveStartSpecialAuras(
       [{ kind: 'heal', targets: menderTargets }],
       coreActor,
     );
+  }
+  if (hasHealingEffect(menderBatch)) {
+    applyHealingCatalysts(state, menderBatch, events);
   }
   if (beaconTargets.length > 0) {
     pushTacticTrigger(
@@ -3333,18 +3393,18 @@ function applyPlayerAttack(
       }
       if (leechAmount > 0 && anyDamage) {
         const batch = createHealingBatch();
-        healDie(die, leechAmount, events, batch);
+        healDieWithCatalysts(state, die, leechAmount, events, batch);
         applyHealingCatalysts(state, batch, triggerEvents);
       }
       if (tempCatalystLeech > 0 && anyDamage) {
         const batch = createHealingBatch();
-        const healed = healDie(die, tempCatalystLeech, events, batch);
+        const healed = healDieWithCatalysts(state, die, tempCatalystLeech, events, batch);
         if (healed > 0) {
           pushTempCatalyst('sanguineRite', [
             { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
           ]);
-          applyHealingCatalysts(state, batch, triggerEvents);
         }
+        applyHealingCatalysts(state, batch, triggerEvents);
       }
       if (hasCatalyst(state, 'opportunist') && anyOutside) {
         die.buffs.powerNext += TACTIC_TUNING.opportunistPower;
@@ -3520,18 +3580,18 @@ function applyPlayerAttack(
     }
     if (leechAmount > 0 && anyDamage) {
       const batch = createHealingBatch();
-      healDie(die, leechAmount, events, batch);
+      healDieWithCatalysts(state, die, leechAmount, events, batch);
       applyHealingCatalysts(state, batch, triggerEvents);
     }
     if (tempCatalystLeech > 0 && anyDamage) {
       const batch = createHealingBatch();
-      const healed = healDie(die, tempCatalystLeech, events, batch);
+      const healed = healDieWithCatalysts(state, die, tempCatalystLeech, events, batch);
       if (healed > 0) {
         pushTempCatalyst('sanguineRite', [
           { kind: 'heal', targets: [dieTriggerTarget(die, healed)] },
         ]);
-        applyHealingCatalysts(state, batch, triggerEvents);
       }
+      applyHealingCatalysts(state, batch, triggerEvents);
     }
     if (hasCatalyst(state, 'opportunist') && anyOutside) {
       die.buffs.powerNext += TACTIC_TUNING.opportunistPower;
@@ -4555,7 +4615,13 @@ function advanceAfterClear(state: GameState, events: GameEvent[]): void {
     const batch = createHealingBatch();
     const targets: TacticTriggerTarget[] = [];
     for (const die of state.dice) {
-      const healed = healDie(die, TACTIC_TUNING.waveMendingHeal, events, batch);
+      const healed = healDieWithCatalysts(
+        state,
+        die,
+        TACTIC_TUNING.waveMendingHeal,
+        events,
+        batch,
+      );
       if (healed > 0) {
         targets.push(dieTriggerTarget(die, healed));
       }

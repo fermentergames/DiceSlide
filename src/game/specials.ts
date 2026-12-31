@@ -22,7 +22,7 @@ export const SPECIAL_TUNING = {
   timekeeperAura: { halfW: 2, halfH: 1 },
   clericPower: 2,
   wardenResist: 1,
-  menderHeal: 1,
+  menderHeal: 2,
   forgemasterBonusLevels: 1,
   martyrDamage: 2,
   martyrStun: 1,

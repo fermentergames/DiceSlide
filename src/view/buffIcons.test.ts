@@ -124,6 +124,21 @@ describe('tactic buff icon metadata', () => {
     ]);
   });
 
+  it('tokenizes 4-adjacent and 8-adjacent spatial keywords', () => {
+    const text = 'Hits 4-adjacent enemies, then splashes to 8-adjacent enemies.';
+    const segments = tokenizeTacticDescription(text);
+
+    expect(segments.map((segment) => segment.text).join('')).toBe(text);
+    expect(
+      segments
+        .filter((segment) => segment.icon !== undefined)
+        .map((segment) => ({ word: segment.text.toLowerCase(), icon: segment.icon })),
+    ).toEqual([
+      { word: '4-adjacent', icon: 'adjacent4' },
+      { word: '8-adjacent', icon: 'adjacent8' },
+    ]);
+  });
+
   it('tokenizes the Leapfrog catalyst trigger phrasing', () => {
     const text = 'On Leapfrog: jumper gains 1 Stride charge.';
     const segments = tokenizeTacticDescription(text);

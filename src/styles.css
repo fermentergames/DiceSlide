@@ -25,6 +25,8 @@
   --buff-stride: #0284c7;
   --buff-diagonal: #9333ea;
   --buff-pierce: #ea580c;
+  --buff-adjacent-4: #1d4ed8;
+  --buff-adjacent-8: #6d28d9;
   --buff-wild-merge: var(--ink);
   --buff-jump: #0f766e;
   --buff-armor: #3e78b8;
@@ -1547,6 +1549,9 @@ button:focus-visible {
 .modal.is-tactic-choice {
   padding: clamp(8px, 2.4vw, 18px);
   background: rgba(36, 50, 74, 0.16);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  transition: -webkit-backdrop-filter 150ms ease, backdrop-filter 150ms ease;
 }
 
 .modal-card.is-tactic-choice {
@@ -1587,6 +1592,14 @@ button:focus-visible {
   font-size: clamp(1.45rem, 6vw, 2rem);
   line-height: 1.08;
   text-shadow: 0 1px 0 rgba(255, 253, 248, 0.9), 0 0 12px rgba(255, 253, 248, 0.95);
+}
+
+.modal-card.is-tactic-choice .modal-body > .modal-subtitle-row {
+  margin: 0;
+}
+
+.modal-card.is-tactic-choice .modal-body > .modal-help-popover {
+  margin: 0 auto;
 }
 
 .modal-card.is-tactic-choice .modal-help-btn {
@@ -1641,7 +1654,7 @@ button:focus-visible {
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: 0 3px 0 rgba(36, 50, 74, 0.18);
+  box-shadow: var(--shadow);
   transition: transform 70ms ease, background-color 100ms ease, box-shadow 70ms ease;
 }
 
@@ -1651,7 +1664,7 @@ button:focus-visible {
 
 .upgrade-choice:active {
   transform: translateY(2px);
-  box-shadow: 0 1px 0 rgba(36, 50, 74, 0.18);
+  box-shadow: 0 1px 0 var(--ink);
 }
 
 .upgrade-choice-head {
@@ -1687,16 +1700,16 @@ button:focus-visible {
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  border: 2px solid rgba(36, 50, 74, 0.18);
+  /* border: 2px solid rgba(36, 50, 74, 0.18); */
   border-radius: 14px;
-  background: var(--card);
+  background: rgba(255,255,255,0.4);
   color: var(--ink);
   text-align: left;
 }
 
 .wave-preview.is-boss {
-  border-color: rgba(228, 95, 83, 0.48);
-  background: linear-gradient(180deg, var(--card) 0%, #fff0ea 100%);
+  /* border-color: rgba(228, 95, 83, 0.48);
+  background: linear-gradient(180deg, var(--card) 0%, #fff0ea 100%); */
 }
 
 .wave-preview-head {
@@ -1729,7 +1742,7 @@ button:focus-visible {
 .wave-preview-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 7px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1739,13 +1752,13 @@ button:focus-visible {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 7px 3px 4px;
+  gap: 6px;
+  padding: 4px 10px 4px 5px;
   border: 2px solid rgba(36, 50, 74, 0.22);
   border-radius: 999px;
   background: var(--card);
   color: var(--ink);
-  font-size: 0.78rem;
+  font-size: 0.9rem;
   font-weight: 700;
   line-height: 1;
   cursor: default;
@@ -1771,53 +1784,53 @@ button:focus-visible {
 .wave-preview-portrait {
   display: block;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   overflow: visible;
 }
 
 .wave-preview-count {
-  font-size: 0.75rem;
+  font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .wave-preview-elite {
   position: absolute;
-  top: -5px;
-  right: -3px;
+  top: -6px;
+  right: -4px;
   display: grid;
   place-items: center;
-  width: 15px;
-  height: 15px;
-  border: 1.5px solid var(--ink);
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--ink);
   border-radius: 50%;
   background: var(--sunny);
   color: var(--ink);
-  font-size: 0.56rem;
+  font-size: 0.64rem;
   line-height: 1;
 }
 
 .modal-card.is-tactic-choice .wave-preview {
   width: 100%;
   padding: clamp(6px, 1.6vw, 10px) clamp(8px, 2vw, 12px);
-  background: rgba(255, 253, 248, 0.9);
-  box-shadow: 0 2px 0 rgba(36, 50, 74, 0.12);
+  /* background: rgba(255, 253, 248, 0.9);
+  box-shadow: 0 2px 0 rgba(36, 50, 74, 0.12); */
 }
 
 .modal-card.is-tactic-choice .wave-preview.is-boss {
-  background: linear-gradient(180deg, rgba(255, 253, 248, 0.94) 0%, #fff0ea 100%);
+  /* background: linear-gradient(180deg, rgba(255, 253, 248, 0.94) 0%, #fff0ea 100%); */
 }
 
 @media (max-width: 420px) {
   .wave-preview-chip {
-    gap: 3px;
-    padding: 2px 6px 2px 3px;
+    gap: 5px;
+    padding: 3px 8px 3px 4px;
   }
 
   .wave-preview-portrait {
-    width: 24px;
-    height: 24px;
+    width: 30px;
+    height: 30px;
   }
 }
 
@@ -2067,6 +2080,14 @@ button:focus-visible {
   --keyword-color: var(--buff-pierce);
 }
 
+.tactic-keyword[data-key='adjacent4'] {
+  --keyword-color: var(--buff-adjacent-4);
+}
+
+.tactic-keyword[data-key='adjacent8'] {
+  --keyword-color: var(--buff-adjacent-8);
+}
+
 .tactic-keyword[data-key='wildMerge'] {
   --keyword-color: var(--buff-wild-merge);
 }
@@ -2124,11 +2145,11 @@ button:focus-visible {
 }
 
 .upgrade-choice.tactic-choice.rarity-epic {
-  box-shadow: 0 0 12px 2px var(--tactic-glow), 0 3px 0 rgba(36, 50, 74, 0.18);
+  box-shadow: 0 0 12px 2px var(--tactic-glow), var(--shadow);
 }
 
 .upgrade-choice.tactic-choice.rarity-epic:active {
-  box-shadow: 0 0 12px 2px var(--tactic-glow), 0 1px 0 rgba(36, 50, 74, 0.18);
+  box-shadow: 0 0 12px 2px var(--tactic-glow), 0 1px 0 var(--ink);
 }
 
 .modal-card.is-tactic-choice .modal-header,
@@ -2234,9 +2255,13 @@ button:focus-visible {
 
 .modal.is-tactic-choice.is-peeking {
   background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .modal.is-tactic-choice.is-peeking .modal-header,
+.modal.is-tactic-choice.is-peeking .modal-subtitle-row,
+.modal.is-tactic-choice.is-peeking .wave-preview,
 .modal.is-tactic-choice.is-peeking .modal-help-popover,
 .modal.is-tactic-choice.is-peeking .tactic-choice-grid,
 .modal.is-tactic-choice.is-peeking .tactic-undo-btn {
